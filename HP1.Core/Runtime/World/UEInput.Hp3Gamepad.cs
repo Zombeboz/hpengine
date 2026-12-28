@@ -123,8 +123,7 @@ namespace HP1.UEScript
 
             // the right stick: MouseX / MouseY as the DirectInput mouse's axes (Y up = +); in a menu the cursor moves with them
             float look = (menu ? 8f : _lookSpeed) * 60f * _pollDelta;
-            float mx = JoystickAxis((uint)(g.RightX + 32768), look, true);
-            float my = JoystickAxis((uint)(g.RightY + 32768), -look, true);
+            var (mx, my) = GamepadRightStick(g.RightX, g.RightY, look, menu ? 1.6f : 2.2f);
             if (menu && (mx != 0f || my != 0f))
             {
                 float sens = ctl.GetF("MenuMouseSens");

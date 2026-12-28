@@ -74,8 +74,34 @@ Finger(SDL_EventType.SDL_EVENT_FINGER_UP,.14f,.76f);
 layout.Floating=true;
 Finger(SDL_EventType.SDL_EVENT_FINGER_DOWN,.14f,.76f);
 Check(Read().LeftX==0,"floating origin");
-Finger(SDL_EventType.SDL_EVENT_FINGER_UP,.14f,.76f);
+// Tethered floating stick: dragging far right pulls origin along so a slight pullback reverses immediately.
+Finger(SDL_EventType.SDL_EVENT_FINGER_MOTION,.40f,.76f);
+Check(Read().LeftX > 32000, "tethered stick full deflection");
+Finger(SDL_EventType.SDL_EVENT_FINGER_MOTION,.35f,.76f);
+Check(Read().LeftX > 0 && Read().LeftX < 10000, "tethered stick quick pullback");
+Finger(SDL_EventType.SDL_EVENT_FINGER_UP,.35f,.76f);
+
+float lookDx = 0, lookDy = 0;
+TouchControls.MouseMotion = (dx, dy) => { lookDx += dx; lookDy += dy; };
 Finger(SDL_EventType.SDL_EVENT_FINGER_DOWN,.7f,.5f);
 Finger(SDL_EventType.SDL_EVENT_FINGER_MOTION,.715f,.5f);
-Check(Read().RightX is > 16000 and < 17000,"camera gain");
+Check(lookDx > 0 && Read().RightX == 0, "direct touch-drag camera");
+Check((Read().Buttons & (1u<<UEInput.PadWest)) == 0, "look finger never auto-casts");
+var discs = new List<TouchControls.OverlayDisc>();
+TouchControls.CollectOverlay(discs, 1000, 500, false, true);
+var playQuads = new List<HudQuad>();
+TouchControls.AppendOverlay(playQuads, 1000, 500, false, true);
+Check(discs.Count == playQuads.Count && discs.Count == 4, "shared overlay discs match quads in play");
+Finger(SDL_EventType.SDL_EVENT_FINGER_UP,.715f,.5f);
+
+// Dragging on Cast button steers camera while keeping Cast held.
+lookDx = 0; lookDy = 0;
+var castBtn = layout.Circle(Cast, 1000, 500);
+Finger(SDL_EventType.SDL_EVENT_FINGER_DOWN, castBtn.X / 1000f, castBtn.Y / 500f);
+Finger(SDL_EventType.SDL_EVENT_FINGER_MOTION, (castBtn.X + 20f) / 1000f, castBtn.Y / 500f);
+Check((Read().Buttons & (1u<<UEInput.PadWest)) != 0 && lookDx > 0, "drag-to-look while holding Cast");
+Finger(SDL_EventType.SDL_EVENT_FINGER_UP, (castBtn.X + 20f) / 1000f, castBtn.Y / 500f);
+
+TouchControls.CollectOverlay(discs, 1000, 500, false, false);
+Check(discs.Count == 1, "menu overlay shows only pause disc");
 Console.WriteLine("Touch layout tests passed");

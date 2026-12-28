@@ -55,7 +55,10 @@ namespace HPEngine.Hp3
                         SDL_PixelFormat.SDL_PIXELFORMAT_ARGB2101010 => 0x23,
                         _ => 0,
                     };
-                    modes.Add(((int)MathF.Round(list[i]->w * list[i]->pixel_density), (int)MathF.Round(list[i]->h * list[i]->pixel_density), fmt));
+                    int mw = (int)MathF.Round(list[i]->w * list[i]->pixel_density);
+                    int mh = (int)MathF.Round(list[i]->h * list[i]->pixel_density);
+                    if (OperatingSystem.IsIOS() && mw < mh) (mw, mh) = (mh, mw);
+                    modes.Add((mw, mh, fmt));
                 }
                 SDL_free(list);
             }
@@ -122,14 +125,18 @@ namespace HPEngine.Hp3
             // the desktop's size in pixels (a platform input, as HP1/HP2's SdlViewport.Desktop): a fullscreen viewport takes it
             // (Core: UEHp3Boot.ViewportSizeFor, NOT ORIGINAL). A hidden check run or a --size window gives none: the asked mode.
             (int W, int H) deskPx = desk == null ? (0, 0) : ((int)MathF.Round(desk->w * desk->pixel_density), (int)MathF.Round(desk->h * desk->pixel_density));
+            // On iOS the app is locked to landscape (Info.plist / SDL_ORIENTATIONS), while SDL_GetDesktopDisplayMode
+            // reports the panel's native portrait mode before a window exists. Normalize to landscape so Core and the
+            // Metal swapchain match instead of stretching a portrait frame across the landscape screen.
+            if (OperatingSystem.IsIOS() && deskPx.W < deskPx.H) deskPx = (deskPx.H, deskPx.W);
             UEHp3ActorNatives.DesktopSize = !hidden && debugSize is null && deskPx.W > 0 && deskPx.H > 0 ? () => deskPx : null;
             (bool Fullscreen, int SizeX, int SizeY) mode;
             // the settings overlay goes to the data directory (the store appInit binds before the first ini read)
             try { mode = UEHp3Boot.StartupViewport(root, null, new UEConfig.FileStore(dataDir)); }
             catch (NotSupportedException e) { Console.Error.WriteLine("[HP3] STOP: " + e.Message); return 1; }
-            var vs = UEHp3Boot.ViewportSizeFor(debugSize is null && mode.Fullscreen, mode.SizeX, mode.SizeY);
+            bool fullscreen = debugSize is null && (mode.Fullscreen || OperatingSystem.IsIOS());
+            var vs = UEHp3Boot.ViewportSizeFor(fullscreen, mode.SizeX, mode.SizeY);
             int w = debugSize?.W ?? vs.W, h = debugSize?.H ?? vs.H;
-            bool fullscreen = debugSize is null && mode.Fullscreen;
             Console.WriteLine(debugSize is null ? $"[HP3] viewport {w}x{h}{(mode.Fullscreen ? " fullscreen" : " windowed")} (the ini's startup mode{((w, h) != (mode.SizeX, mode.SizeY) ? $" {mode.SizeX}x{mode.SizeY}, at the desktop's size" : "")})"
                 : $"[HP3] viewport {w}x{h} (--size, a debug window; the ini's startup mode is {mode.SizeX}x{mode.SizeY}{(mode.Fullscreen ? " fullscreen" : " windowed")})");
             string saves = saveDir ?? Path.Combine(dataDir, "Save");
@@ -180,6 +187,19 @@ namespace HPEngine.Hp3
                 catch (Exception e) { Console.Error.WriteLine($"[HP3] STOP: {e.GetType().Name}: {e.Message}"); return 1; }
                 window = SDL_CreateWindow(caption, w, h, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WindowFlags.SDL_WINDOW_FULLSCREEN : 0));
                 if (window == null || !dev.ClaimWindow(window)) { Console.Error.WriteLine("[HP3] window: " + (window == null ? SDL_GetError() : UE2GpuDevice.Error)); return 2; }
+                if (OperatingSystem.IsIOS())
+                {
+                    int pw, ph;
+                    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+                    if (pw > 0 && ph > 0 && (pw != w || ph != h))
+                    {
+                        deskPx = (pw, ph);
+                        w = pw; h = ph;
+                        dev.Resize(w, h);
+                        OnCore(core, () => game.Map.ResizeToDesktop());
+                        Console.WriteLine($"[HP3] viewport {w}x{h} (iOS drawable size)");
+                    }
+                }
                 if (!OperatingSystem.IsIOS() || SDL_HasKeyboard()) SDL_StartTextInput(window);
                 // The window icon: HP3 ships no .ico in System/; Help/hppoa.ico holds the same 48/32/16 images as hppoa.exe's
                 // own icon resource (the one the original's window shows), byte for byte.
@@ -188,14 +208,18 @@ namespace HPEngine.Hp3
             SDL_Window* inputWindow = window;
             if (hidden && checks.InputWindow && (inputWindow = SDL_CreateWindow("", w, h, SDL_WindowFlags.SDL_WINDOW_HIDDEN)) == null)
             { Console.Error.WriteLine("[HP3] input window: " + SDL_GetError()); return 2; }
-            var input = new Hp3Device(inputWindow, w, h);
+            var input = new Hp3Device(inputWindow, w, h, OperatingSystem.IsIOS() ? (pw, ph) =>
+            {
+                if (pw > 0 && ph > 0 && (pw, ph) != deskPx) deskPx = (pw, ph);
+            }
+            : null);
 #if IOS
             if (!hidden) Input.TouchControls.MenuPointer = (x, y, down) =>
             {
-                input.InjectCursor((int)x, (int)y);
+                input.InjectTouchCursor((int)x, (int)y);
                 if (down.HasValue) input.InjectButton(0xc, down.Value);
             };
-            if (!hidden) Input.TouchControls.MouseMotion = (dx, dy) => input.InjectMouse((int)Math.Round(dx), (int)Math.Round(dy));
+            if (!hidden) Input.TouchControls.MouseMotion = input.InjectMouseFloat;
             bool touchPlay = false;
 #endif
             bool captured = false, look = false, windowFull = fullscreen;
@@ -1199,7 +1223,8 @@ namespace HPEngine.Hp3
             // the OS cursor taken (hidden, confined, the device's relative counts): a captured viewport, or a windowed one's look
             // outside a menu (Core's WindowedMouseLook, NOT ORIGINAL)
             bool Relative => _captured || _look;
-            public Hp3Device(SDL_Window* window, int w, int h) { _window = window; _w = w; _h = h; }
+            readonly Action<int, int> _onPixelResize;
+            public Hp3Device(SDL_Window* window, int w, int h, Action<int, int> onPixelResize = null) { _window = window; _w = w; _h = h; _onPixelResize = onPixelResize; }
             // the client area's new size (Core's ResizeViewport): the cursor stays inside it
             public void Resize(int w, int h) { _w = w; _h = h; _cx = Math.Clamp(_cx, 0f, w - 1); _cy = Math.Clamp(_cy, 0f, h - 1); }
 
@@ -1256,6 +1281,13 @@ namespace HPEngine.Hp3
                 _events.Add(m => m.WindowMouseMove(ix, iy));
             }
             public void InjectCursor(int x, int y) => MoveCursor(x, y);
+            public void InjectTouchCursor(int x, int y)
+            {
+                _cx = Math.Clamp(x, 0f, _w - 1); _cy = Math.Clamp(y, 0f, _h - 1);
+                int ix = (int)_cx, iy = (int)_cy;
+                _lastX = ix; _lastY = iy;
+                _events.Add(m => m.TouchMenuCursor(ix, iy));
+            }
 
             public bool KeyDown(string name) => Held(_read, name);   // Core's GetKeyState (the Core thread)
             static bool Held(Dictionary<string, int> state, string name) => state.TryGetValue(name, out int n) && n > 0;
@@ -1286,6 +1318,13 @@ namespace HPEngine.Hp3
                     if (dx != 0) _mouse.Enqueue(new UEInput.DIMouseData { Ofs = 0, Data = dx });
                     if (dy != 0) _mouse.Enqueue(new UEInput.DIMouseData { Ofs = 4, Data = dy });
                 }
+            }
+            public void InjectMouseFloat(float dx, float dy)
+            {
+                _remX += dx; _remY += dy;
+                int ix = (int)_remX, iy = (int)_remY;
+                _remX -= ix; _remY -= iy;
+                InjectMouse(ix, iy);
             }
 
             public void Queue(Action<UEHp3Map> ev) => _events.Add(ev);
@@ -1365,8 +1404,20 @@ namespace HPEngine.Hp3
                         // viewport's size (ApplyViewport) arrives here too, as the original's MoveWindow sends WM_SIZE
                         case SDL_EventType.SDL_EVENT_WINDOW_RESIZED:
                             {
+                                if (OperatingSystem.IsIOS()) break;
                                 int rw = e.window.data1, rh = e.window.data2;
                                 _events.Add(m => m.WindowResized(rw, rh));
+                                break;
+                            }
+                        case SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                            {
+                                if (!OperatingSystem.IsIOS()) break;
+                                int pw = e.window.data1, ph = e.window.data2;
+                                if (pw > 0 && ph > 0)
+                                {
+                                    _onPixelResize?.Invoke(pw, ph);
+                                    _events.Add(m => m.ResizeToDesktop());
+                                }
                                 break;
                             }
                         // WM_SIZE SIZE_MINIMIZED: SetMouseCapture(0, 0, 0) and OnGameMinimize (UEHp3Map.Minimized)

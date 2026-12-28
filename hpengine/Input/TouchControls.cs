@@ -57,7 +57,10 @@ namespace HPEngine.Input
         // one wand unit is 0.8 x (H/2) / 0.75 = 0.533 H pixels.
         // ponytail: the defaults (Speed 6, MouseSensitivity 3, DesiredFOV 90, FOVRatio 0.8) are the shipped values, not read
         // from the player's ini or the lesson actor; a mod that changes them shifts the finger-to-wand ratio at the default.
-        const double HoldSeconds = 0.2;
+        // Direct 1:1 touch-drag camera look: finger pixel delta -> mouse counts, calibrated per game's mouse scale
+        // (HP1: 24, HP2: 72, HP3: 32, matching UEInput.DefaultLookSpeed) and scaled by Layout.Sensitivity.
+        static float LookSpeed => UEGameProfile.Current?.Game switch { UEEdition.Game.HP2 => 72f, UEEdition.Game.HP3 => 32f, _ => 24f };
+        static float LookPerPixel => (LookSpeed * 28f / Unit) * Layout.Sensitivity;
         static float HoldSlop => 0.02f * Unit;
         const float WandPerCountAtDefault = 6.0f * 0.01f * 20f * 3f * (90f * 0.01111f) * 30f / 64000f;   // = 0.0016873
         static float MousePerPixel => 1f / (0.8f * 0.5f / 0.75f * Unit * WandPerCountAtDefault);
@@ -176,10 +179,26 @@ namespace HPEngine.Input
                 case SDL_EventType.SDL_EVENT_FINGER_MOTION:
                     if (_fingers.TryGetValue(id, out var f))
                     {
-                        if (f.Role == Role.Look && !f.Moved && HeldStill(f) && (!LinuxEnabled || !Held(Role.Draw))) f.Role = Role.Draw;
                         if (f.Role == Role.Draw) MouseMotion?.Invoke((x - f.X) * MousePerPixel, (y - f.Y) * MousePerPixel);
+                        else if (f.Role == Role.Look) MouseMotion?.Invoke((x - f.X) * LookPerPixel, (y - f.Y) * LookPerPixel);
+                        else if (f.Role is Role.Cast or Role.Jump)
+                        {
+                            if (!f.Moved && (MathF.Abs(x - f.OX) > HoldSlop || MathF.Abs(y - f.OY) > HoldSlop)) f.Moved = true;
+                            if (f.Moved) MouseMotion?.Invoke((x - f.X) * LookPerPixel, (y - f.Y) * LookPerPixel);
+                        }
+                        else if (f.Role == Role.Move && Layout.Floating)
+                        {
+                            // Tether the floating origin to StickRadius behind the finger so pulling back stops or reverses immediately.
+                            float dx = x - f.OX, dy = y - f.OY;
+                            float dist = MathF.Sqrt(dx * dx + dy * dy);
+                            if (dist > StickRadius)
+                            {
+                                float pull = (dist - StickRadius) / dist;
+                                f.OX += dx * pull;
+                                f.OY += dy * pull;
+                            }
+                        }
                         else if (f.Role == Role.Pointer) MenuPointer?.Invoke(x, y, null);
-                        else if (MathF.Abs(x - f.OX) > HoldSlop || MathF.Abs(y - f.OY) > HoldSlop) f.Moved = true;
                         f.X = x; f.Y = y;
                     }
                     break;
@@ -322,23 +341,12 @@ namespace HPEngine.Input
             else { _recentEvents.Enqueue(line); if (_recentEvents.Count > 3) _recentEvents.Dequeue(); }
         }
 
-        static bool HeldStill(Finger f) =>
-            (System.Diagnostics.Stopwatch.GetTimestamp() - f.Down) >= HoldSeconds * System.Diagnostics.Stopwatch.Frequency;
-
-        // A right-side finger that has not moved becomes a drawing finger once held long enough, also without a motion event.
-        static void PromoteHeld()
-        {
-            foreach (var f in _fingers.Values)
-                if (f.Role == Role.Look && !f.Moved && HeldStill(f) && (!LinuxEnabled || !Held(Role.Draw))) f.Role = Role.Draw;
-        }
-
         static (float X, float Y) Stick(Role role)
         {
             foreach (var f in _fingers.Values)
             {
                 if (f.Role != role) continue;
-                float gain = role == Role.Look ? Layout.Sensitivity / (.12f * Unit) : 1 / StickRadius;
-                float dx = (f.X - f.OX) * gain, dy = (f.Y - f.OY) * gain;
+                float dx = (f.X - f.OX) / StickRadius, dy = (f.Y - f.OY) / StickRadius;
                 float len = MathF.Sqrt(dx * dx + dy * dy);
                 if (len > 1f) { dx /= len; dy /= len; }
                 return (dx, dy);
@@ -378,18 +386,16 @@ namespace HPEngine.Input
             if (!_physicalPad) { s = default; s.Type = "SDL_GAMEPAD_TYPE_STANDARD"; s.Faces = "A B X Y"; }
             var (mx, my) = Stick(Role.Move);
             if (mx != 0f || my != 0f) { s.LeftX = Axis(mx); s.LeftY = Axis(my); }   // SDL axes: +Y is down, as the screen
-            PromoteHeld();
-            var (lx, ly) = Stick(Role.Look);
-            if (lx != 0f || ly != 0f) { s.RightX = Axis(lx); s.RightY = Axis(ly); }
             if (Held(Role.Jump)) s.Buttons |= 1u << UEInput.PadSouth;
             if (Held(Role.Cast) || Held(Role.Draw)) s.Buttons |= 1u << UEInput.PadWest;   // drawing holds Cast
             if (Held(Role.Menu)) s.Buttons |= 1u << UEInput.PadStart;
             return true;
         }
 
-        static void Disc(List<HudQuad> quads, float x, float y, float r, float red, float green, float blue, float a) =>
-            quads.Add(new HudQuad(x - r, y - r, x + r, y + r, 0, 0, 1, 1, red, green, blue, a * (Layout.Opacity / .7f),
-                HudBlend.AlphaBlend, false, CircleTexture, HudQuadSource.Fill, -1, smooth: true));
+        internal readonly record struct OverlayDisc(float X, float Y, float R, float Red, float Green, float Blue, float Alpha);
+
+        static void AddDisc(List<OverlayDisc> discs, float x, float y, float r, float red, float green, float blue, float a) =>
+            discs.Add(new OverlayDisc(x, y, r, red, green, blue, a * (Layout.Opacity / .7f)));
 
         // Linux updates this before polling events, while the Core thread is idle, so a release can be queued safely.
         internal static void UpdateContext(int w, int h, bool tracing, bool control, HP1.UEScript.TracePoint wand = default, float fovAngle = 0f)
@@ -420,39 +426,46 @@ namespace HPEngine.Input
                     if (g.Role is Role.Move or Role.Look or Role.Jump or Role.Cast) g.Role = Role.None;
         }
 
-        // Drawn over the frame's 2D layer.
-        public static void AppendOverlay(List<HudQuad> quads, int w, int h, bool tracing, bool control)
+        // Shared overlay disc geometry for HP1/HP2 (HudQuad) and HP3 (iOS UIKit overlay).
+        internal static void CollectOverlay(List<OverlayDisc> discs, int w, int h, bool tracing, bool control)
         {
+            discs.Clear();
             if (!LinuxEnabled) UpdateContext(w, h, tracing, control);
             if (!Enabled || (LinuxEnabled ? !_touchUsed || !VirtualControls : _physicalPad && _fingers.Count == 0)) return;
             if (tracing || !control)
             {
                 foreach (var g in _fingers.Values)
-                    if (g.Role == Role.Draw) Disc(quads, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
+                    if (g.Role == Role.Draw) AddDisc(discs, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
                 var m = MenuButton;
-                Disc(quads, m.X, m.Y, m.R, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f);
+                AddDisc(discs, m.X, m.Y, m.R, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f);
                 return;
             }
-            foreach (var role in new[] { Role.Move, Role.Look })
+            Finger move = null;
+            foreach (var g in _fingers.Values) if (g.Role == Role.Move) { move = g; break; }
+            if (move is null) AddDisc(discs, MoveRest.X, MoveRest.Y, StickRadius, 1, 1, 1, 0.12f);   // where to touch
+            else
             {
-                Finger f = null;
-                foreach (var g in _fingers.Values) if (g.Role == role) { f = g; break; }
-                if (f is null)
-                {
-                    if (role == Role.Move) Disc(quads, MoveRest.X, MoveRest.Y, StickRadius, 1, 1, 1, 0.12f);   // where to touch
-                    continue;
-                }
-                var (sx, sy) = Stick(role);
-                float radius = role == Role.Look ? .12f * Unit : StickRadius;
-                Disc(quads, f.OX, f.OY, radius, 1, 1, 1, 0.15f);
-                Disc(quads, f.OX + sx * radius, f.OY + sy * radius, radius * 0.45f, 1, 1, 1, 0.35f);
+                var (sx, sy) = Stick(Role.Move);
+                AddDisc(discs, move.OX, move.OY, StickRadius, 1, 1, 1, 0.15f);
+                AddDisc(discs, move.OX + sx * StickRadius, move.OY + sy * StickRadius, StickRadius * 0.45f, 1, 1, 1, 0.35f);
             }
             foreach (var g in _fingers.Values)   // a drawing finger: a blue ring under it (Cast is held)
-                if (g.Role == Role.Draw) Disc(quads, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
+                if (g.Role == Role.Draw) AddDisc(discs, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
             var jump = JumpButton; var cast = CastButton; var menu = MenuButton;
-            Disc(quads, jump.X, jump.Y, jump.R, 0.35f, 0.85f, 0.45f, Held(Role.Jump) ? 0.6f : 0.3f);   // Jump: green
-            Disc(quads, cast.X, cast.Y, cast.R, 0.45f, 0.6f, 1f, Held(Role.Cast) ? 0.6f : 0.3f);      // Cast: blue
-            Disc(quads, menu.X, menu.Y, menu.R, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f);              // Menu
+            AddDisc(discs, jump.X, jump.Y, jump.R, 0.35f, 0.85f, 0.45f, Held(Role.Jump) ? 0.6f : 0.3f);   // Jump: green
+            AddDisc(discs, cast.X, cast.Y, cast.R, 0.45f, 0.6f, 1f, Held(Role.Cast) ? 0.6f : 0.3f);      // Cast: blue
+            AddDisc(discs, menu.X, menu.Y, menu.R, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f);              // Menu
+        }
+
+        static readonly List<OverlayDisc> _overlayDiscs = new();
+
+        // Drawn over the frame's 2D layer.
+        public static void AppendOverlay(List<HudQuad> quads, int w, int h, bool tracing, bool control)
+        {
+            CollectOverlay(_overlayDiscs, w, h, tracing, control);
+            foreach (var d in _overlayDiscs)
+                quads.Add(new HudQuad(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R, 0, 0, 1, 1, d.Red, d.Green, d.Blue, d.Alpha,
+                    HudBlend.AlphaBlend, false, CircleTexture, HudQuadSource.Fill, -1, smooth: true));
         }
     }
 }

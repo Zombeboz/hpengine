@@ -415,8 +415,7 @@ namespace HP1.UEScript
 
             IReadOnlyList<string> names = KeyNamesByIndex();
             float look = (menu ? _lookSpeed * MenuLookFraction * MenuCursorSensitivity(pawn) : _lookSpeed) * 60f * _pollDelta;
-            float mx = JoystickAxis((uint)(g.RightX + 32768), look, true);
-            float my = JoystickAxis((uint)(g.RightY + 32768), -look, true);   // mouse Y: up = +
+            var (mx, my) = GamepadRightStick(g.RightX, g.RightY, look, menu ? 1.6f : 2.2f);
             if (mx != 0f) InputEvent(interp, console, pawn, names[0xe4], InputAction.Axis, mx);
             if (my != 0f) InputEvent(interp, console, pawn, names[0xe5], InputAction.Axis, my);
             // D-pad in a menu: snap the cursor to a control (UEInput.MenuNav.cs); the POV below is reported unchanged.
@@ -448,6 +447,19 @@ namespace HP1.UEScript
             j.Pov = Has(PadDPadUp) ? 0u : Has(PadDPadRight) ? 9000u : Has(PadDPadDown) ? 18000u : Has(PadDPadLeft) ? 27000u : 0xFFFFu;
             j.PovHeld = (Has(PadDPadUp) ? 1u : 0) | (Has(PadDPadDown) ? 2u : 0) | (Has(PadDPadLeft) ? 4u : 0) | (Has(PadDPadRight) ? 8u : 0);
             return true;
+        }
+
+        // Radial deadzone + non-linear aim curve for physical dual-stick right stick (NOT ORIGINAL): eliminates axial
+        // snapping and linear overshoot on fine aim while keeping full turn speed at full tilt.
+        internal static (float X, float Y) GamepadRightStick(short rawX, short rawY, float speed, float exponent = 2.2f)
+        {
+            const float deadZone = 0.14f;
+            float rx = rawX / 32767f, ry = -rawY / 32767f;   // mouse Y: up = +
+            float mag = MathF.Sqrt(rx * rx + ry * ry);
+            if (mag <= deadZone) return (0f, 0f);
+            float t = Math.Clamp((mag - deadZone) / (1f - deadZone), 0f, 1f);
+            float scale = MathF.Pow(t, exponent) * speed / mag;
+            return (rx * scale, ry * scale);
         }
 
         // Menu cursor speed follows the Options "Sensitivity" slider (author decision 2026-11-13, NOT ORIGINAL: the original

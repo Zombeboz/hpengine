@@ -1,66 +1,62 @@
 #if IOS
+using System;
+using System.Collections.Generic;
 using CoreGraphics;
 using SDL;
 using UIKit;
 
 namespace HPEngine.Input
 {
-    // HP3 has its own renderer. Use non-interactive UIKit hints over the Metal
-    // view, sharing the HP1/2 virtual pad geometry and SDL finger handling.
+    // HP3 has its own renderer. Mirror HP1/HP2's translucent disc overlay over the
+    // Metal view using the exact same CollectOverlay geometry and SDL finger handling.
     public static partial class TouchControls
     {
-        static UILabel[] hints;
-        static bool usingTouch;
-        static (CGRect Bounds, int Width, int Height, bool Visible, float X, float Y)? layout;
+        static readonly List<UIView> hp3Views = new();
+        static readonly List<OverlayDisc> hp3Discs = new();
+        static readonly List<OverlayDisc> hp3Shown = new();
+        static (CGRect Bounds, int Width, int Height)? hp3Surface;
 
-        internal static bool Hp3Event(in SDL_Event e)
-        {
-            switch ((SDL_EventType)e.type)
-            {
-                case SDL_EventType.SDL_EVENT_FINGER_DOWN: usingTouch = true; break;
-                case SDL_EventType.SDL_EVENT_KEY_DOWN:
-                case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
-                case SDL_EventType.SDL_EVENT_GAMEPAD_BUTTON_DOWN: usingTouch = false; break;
-            }
-            return Feed(e);
-        }
+        internal static bool Hp3Event(in SDL_Event e) => Feed(e);
 
         internal static unsafe void Hp3Context(SDL_Window* window, int w, int h, bool play)
         {
-            UpdateContext(w, h, false, play);
+            CollectOverlay(hp3Discs, w, h, false, play);
             var ptr = SDL3.SDL_GetPointerProperty(SDL3.SDL_GetWindowProperties(window), "SDL.window.uikit.window", IntPtr.Zero);
             if (ptr == IntPtr.Zero || ObjCRuntime.Runtime.GetNSObject<UIWindow>(ptr) is not { } host) return;
             var bounds = host.Bounds;
-            bool visible = usingTouch && play;
-            var stick = MoveRest;
-            if (visible && Layout.Floating)
-                foreach (var finger in _fingers.Values)
-                    if (finger.Role == Role.Move) { stick = (finger.OX, finger.OY, stick.R); break; }
-            if (layout == (bounds, w, h, visible, stick.X, stick.Y)) return;
-            layout = (bounds, w, h, visible, stick.X, stick.Y);
-            if (hints == null)
+            if (hp3Surface == (bounds, w, h) && SameDiscs(hp3Shown, hp3Discs)) return;
+            hp3Surface = (bounds, w, h);
+            hp3Shown.Clear();
+            hp3Shown.AddRange(hp3Discs);
+
+            while (hp3Views.Count < hp3Discs.Count)
             {
-                if (!visible) return;
-                hints = new[] { "Move", "Jump", "Cast", "Ⅱ" }.Select(text =>
-                {
-                    var label = new UILabel { Text = text, TextAlignment = UITextAlignment.Center,
-                        TextColor = UIColor.White, BackgroundColor = UIColor.Black.ColorWithAlpha(0.32f),
-                        Alpha = Layout.Opacity, AdjustsFontSizeToFitWidth = true, UserInteractionEnabled = false, ClipsToBounds = true };
-                    host.AddSubview(label);
-                    return label;
-                }).ToArray();
+                var view = new UIView { UserInteractionEnabled = false, ClipsToBounds = true };
+                host.AddSubview(view);
+                hp3Views.Add(view);
             }
-            foreach (var hint in hints) hint.Hidden = !visible;
-            if (!visible) return;
-            var circles = new[] { stick, JumpButton, CastButton, MenuButton };
-            for (int i = 0; i < hints.Length; ++i)
+
+            double sx = w > 0 ? bounds.Width / w : 1.0;
+            double sy = h > 0 ? bounds.Height / h : 1.0;
+            double sr = Math.Min(sx, sy);
+            for (int i = 0; i < hp3Discs.Count; i++)
             {
-                var (x, y, r) = circles[i];
-                var sx = bounds.Width / w;
-                var sy = bounds.Height / h;
-                hints[i].Frame = new CGRect((x-r)*sx, (y-r)*sy, 2*r*sx, 2*r*sy);
-                hints[i].Layer.CornerRadius = r*sy;
+                var d = hp3Discs[i];
+                var view = hp3Views[i];
+                view.Hidden = false;
+                view.Frame = new CGRect((d.X - d.R) * sx, (d.Y - d.R) * sy, 2 * d.R * sx, 2 * d.R * sy);
+                view.Layer.CornerRadius = (nfloat)(d.R * sr);
+                view.BackgroundColor = UIColor.FromRGBA(d.Red, d.Green, d.Blue, Math.Clamp(d.Alpha, 0f, 1f));
             }
+            for (int i = hp3Discs.Count; i < hp3Views.Count; i++) hp3Views[i].Hidden = true;
+        }
+
+        static bool SameDiscs(List<OverlayDisc> a, List<OverlayDisc> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i] != b[i]) return false;
+            return true;
         }
     }
 }

@@ -62,7 +62,7 @@ namespace HP1.UEScript
         // viewport differs from it (null: the viewport is the asked size); the movie surface is made at it (UEHp3FrameHost.Draw).
         public (int W, int H)? AskedViewport;
         public static (int W, int H) ViewportSizeFor(bool fullscreen, int x, int y)
-            => fullscreen && UEHp3ActorNatives.DesktopSize?.Invoke() is (int, int) d && d.Item1 > 0 && d.Item2 > 0 ? d : (x, y);
+            => (fullscreen || OperatingSystem.IsIOS()) && UEHp3ActorNatives.DesktopSize?.Invoke() is (int, int) d && d.Item1 > 0 && d.Item2 > 0 ? d : (x, y);
         UEObject worldInfo;                     // UGameEngine +0x1a8 (GWorldInfo): made once by Init after Entry, kept across maps
         UEObject engine;                        // the UGameEngine (Client +0x2c), made once
         // THE SESSION'S OBJECTS GO ON INTO THE NEW LEVEL. The original has one VM for the process (GNatives, one FFrame code
@@ -1025,6 +1025,32 @@ namespace HP1.UEScript
         {
             if (Fullscreen || x <= 0 || y <= 0) return;
             D3DSetRes(x, y, false, true);
+        }
+
+        // NOT ORIGINAL (iOS): sync the fullscreen viewport to the updated drawable pixel size without touching saved ini keys.
+        public void ResizeToDesktop()
+        {
+            if (UEHp3ActorNatives.DesktopSize?.Invoke() is not (int dw, int dh) || dw <= 0 || dh <= 0) return;
+            ResizeViewport(true, dw, dh, false);
+        }
+
+        // NOT ORIGINAL (iOS touch menu tap): place the GUI cursor at the touched client point right before the click
+        // arrives in UpdateInput, so a tap hits the control on the same tick instead of waiting for NativePostRender.
+        public void TouchMenuCursor(int clientX, int clientY)
+        {
+            WindowMouseMove(clientX, clientY);
+            var (ctl, script) = PadGui();
+            if (ctl is null) return;
+            int sx = Viewport.GetI(UE2GuiViewport.SizeX), sy = Viewport.GetI(UE2GuiViewport.SizeY);
+            var r = UE2GuiRegion.Of(Master, sx, sy, UE2Gui.InterfaceScale(sy));
+            float gx = (clientX - r.OffsetX) / (float)r.Scale;
+            float gy = clientY / (float)r.Scale;
+            float ox = ctl.GetF("MouseX"), oy = ctl.GetF("MouseY");
+            ctl.SetProp("LastMouseX", ox);
+            ctl.SetProp("LastMouseY", oy);
+            ctl.SetProp("MouseX", gx);
+            ctl.SetProp("MouseY", gy);
+            UE2Gui.LookUnderCursor(ctl, gx - ox, gy - oy, script);
         }
 
         // Original: WinDrv.dll ?EndFullscreen@UWindowsViewport@@QAEXXZ [HP3 WinDrv thunk 0x11101078, body FUN_11106d00]
