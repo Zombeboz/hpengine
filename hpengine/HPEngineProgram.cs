@@ -2051,6 +2051,12 @@ namespace HPEngine
                         if (HPEngine.Input.TouchControls.Feed(e)) continue;   // the touch path's alone (Linux: the compositor's pointer)
                         var type = (SDL_EventType)e.type;
                         if (type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED) { Console.WriteLine("[Focus] gained"); focusEverGained = true; }
+                        if (OperatingSystem.IsMacOS() && type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN && input.Captured
+                            && (!SDL_GetWindowRelativeMouseMode(r.Window) || (SDL_GetWindowFlags(r.Window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0))
+                        {
+                            HPEngine.Input.SdlMouseCapture.MacActivate(r.Window);
+                            HPEngine.Input.SdlMouseCapture.Apply(r.Window, true);
+                        }
                         if (!input.OnWindowEvent(e, sink, audio.Focus)) { running = false; break; }
                         // NOT ORIGINAL: F12 (unbound in HP1's and HP2's DefUser.ini) = report this spot (SpotReport); not passed to the game.
                         if (type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_F12)
@@ -2084,10 +2090,11 @@ namespace HPEngine
                 // already the frontmost one and its window still has no input focus (run log 2026-12-25: 10 s so): the
                 // activation came after the first request's raise, and a raise of the frontmost app's own window takes
                 // nothing from anybody.
-                else if (activationAsked && !focusEverGained && !isolated && OperatingSystem.IsMacOS()
+                else if (activationAsked && (!focusEverGained || HPEngine.Input.SdlMouseCapture.PendingFocus) && !isolated && OperatingSystem.IsMacOS()
                          && sw.Elapsed.TotalSeconds - activationAskedAt >= 0.5
                          && (HPEngine.Input.SdlMouseCapture.MacFrontmostIsParent() || HPEngine.Input.SdlMouseCapture.MacFrontmostIsSelf()))
                 { activationAskedAt = sw.Elapsed.TotalSeconds; HPEngine.Input.SdlMouseCapture.MacActivate(r.Window); }
+                if (!isolated && OperatingSystem.IsMacOS()) HPEngine.Input.SdlMouseCapture.RetryIfPending(r.Window);
                 // Stress: every second tick ends between the poll and the dispatch decision (its requests served meanwhile).
                 if (stress && !coreIdle && (tickIndex & 1) == 0)
                 {

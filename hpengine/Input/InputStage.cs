@@ -123,8 +123,11 @@ namespace HPEngine.Input
                 case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED: AudioViewport(true, audioFocus); _evq.Add((Kind.Focus, null, default, 1f, default, false)); break;
                 case SDL_EventType.SDL_EVENT_WINDOW_MINIMIZED: AudioViewport(false, audioFocus); break;
                 case SDL_EventType.SDL_EVENT_WINDOW_RESTORED: AudioViewport(true, audioFocus); break;
-                // The window manager may finish a mode switch after Resize returned (XWayland: the configure arrives later).
-                case SDL_EventType.SDL_EVENT_WINDOW_RESIZED: _evq.Add((Kind.Resized, null, default, 0f, default, false)); break;
+                // The window manager may finish a mode switch after Resize returned (XWayland configure, macOS fullscreen Space).
+                case SDL_EventType.SDL_EVENT_WINDOW_RESIZED:
+                case SDL_EventType.SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                case SDL_EventType.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                    _evq.Add((Kind.Resized, null, default, 0f, default, false)); break;
             }
             return true;
         }

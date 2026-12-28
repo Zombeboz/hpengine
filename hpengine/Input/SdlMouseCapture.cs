@@ -17,6 +17,10 @@ namespace HPEngine.Input
         // it unless the view accepts the first mouse. Set before the window gets mouse events.
         public static void Init() => SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
+        // macOS: if Apply(w, true) ran before the window actually had input focus (common on startup while the
+        // launcher hands off activation or during fullscreen transition), remember to re-apply once focus arrives.
+        internal static bool PendingFocus { get; private set; }
+
         public static void Apply(SDL_Window* w, bool captured)
         {
             if (captured)
@@ -27,9 +31,23 @@ namespace HPEngine.Input
                 SDL_SetWindowRelativeMouseMode(w, false);
                 if (OperatingSystem.IsMacOS()) MacReleaseStuckMove(w);
                 if (!SDL_SetWindowRelativeMouseMode(w, true)) Log($"[Mouse] relative mode refused: {SDL_GetError()}");
+                bool focused = (SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0;
+                PendingFocus = OperatingSystem.IsMacOS() && (!focused || !SDL_GetWindowRelativeMouseMode(w));
             }
-            else SDL_SetWindowRelativeMouseMode(w, false);
+            else
+            {
+                PendingFocus = false;
+                SDL_SetWindowRelativeMouseMode(w, false);
+            }
             Log($"[Mouse] capture {(captured ? "on" : "off")}: relative {SDL_GetWindowRelativeMouseMode(w)}, focus {(SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0}");
+        }
+
+        // Re-apply a deferred macOS capture as soon as the window has input focus.
+        public static void RetryIfPending(SDL_Window* w)
+        {
+            if (!PendingFocus || !OperatingSystem.IsMacOS()) return;
+            if ((SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0) return;
+            Apply(w, true);
         }
 
         // SDL 3 cocoa (SDL_cocoawindow.m windowWillMove / sendEvent): any NSWindowWillMoveNotification sets the listener's
