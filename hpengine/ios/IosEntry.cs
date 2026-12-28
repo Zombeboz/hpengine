@@ -140,15 +140,18 @@ namespace HPEngine
         static IosGameCandidate PickIosGame(List<IosGameCandidate> installed)
         {
             int focus = 0;
+            string fallbackBackdrop = installed[0].Folder;
+            string[] gameBackdrops = installed.Select(g => g.Folder).Append(null).ToArray();
             while (true)
             {
                 var games = installed.Select(g => g.Label).Append($"Controls · {SavedControls()}").ToArray();
-                int choice = Choose("Choose a game", games, focus);
+                int choice = Choose("Choose a game", games, focus, backdrops: gameBackdrops, fallbackBackdrop: fallbackBackdrop);
                 if (choice < installed.Count) return installed[choice];
                 focus = choice;
                 string[] modes = ["Modern", "Classic", "Custom"];
                 int mode = Choose($"Keyboard and mouse · {SavedControls()}\nCustom uses saved in-game bindings.",
-                    [.. modes, "Edit Touch Layout", "Back"], Array.IndexOf(modes, SavedControls()), allowBack: true);
+                    [.. modes, "Edit Touch Layout", "Back"], Array.IndexOf(modes, SavedControls()), allowBack: true,
+                    fallbackBackdrop: fallbackBackdrop);
                 if (mode == modes.Length) EditTouchLayout();
                 if (mode < modes.Length) NSUserDefaults.StandardUserDefaults.SetString(modes[mode], "KeyboardPreset");
             }
@@ -191,14 +194,15 @@ namespace HPEngine
             "Classic" => "Classic", "Custom" => "Custom", _ => "Modern"
         };
 
-        static int Choose(string message, string[] choices, int initial, bool allowBack = false)
+        static int Choose(string message, string[] choices, int initial, bool allowBack = false,
+            string[] backdrops = null, string fallbackBackdrop = null)
         {
             int selected = initial;
             ShowPanel(done => new IosPicker(message, choices, initial, allowBack, index =>
             {
                 selected = index;
                 done();
-            }));
+            }, backdrops, fallbackBackdrop));
             return selected;
         }
 

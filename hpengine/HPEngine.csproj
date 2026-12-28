@@ -34,6 +34,9 @@
     <!-- TrimMode=copy alone still trims these on iOS (UELib's UPackage lost the constructor UnrealPackage.CreateObject
          activates); rooting keeps every type and member of the engine, Core and the package reader. -->
     <TrimmerRootAssembly Include="Eliot.UELib;HP1.Core;HPEngine" />
+    <BundleResource Include="../images/great-staircase-hall.jpg" LogicalName="backdrops/game.jpg" />
+    <BundleResource Include="../images/hp2-great-hall.jpg" LogicalName="backdrops/hp2.jpg" />
+    <BundleResource Include="../images/hp3-express-viaduct.jpg" LogicalName="backdrops/hp3.jpg" />
   </ItemGroup>
   <ItemGroup Condition="'$(BuildForIos)' == 'true' and Exists('$(SdlIosFramework)')">
     <NativeReference Include="$(SdlIosFramework)" Kind="Framework" />
