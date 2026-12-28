@@ -731,7 +731,8 @@ namespace HP1.UEScript
             if (Entry) return;
             // the viewport's UInput (UClient::NewViewport -> UInput::Init [HP3 0x10429ee0]): its config, [Engine.Input] of the
             // user ini (Aliases[40] and the key Bindings); a line a binding passes on goes on along the viewport's Exec chain
-            Level.Input.LoadBindings(Boot.UserSection("Engine.Input"));
+            if (Boot.UserIniGiven) Level.Input.LoadBindings(Boot.UserSection("Engine.Input"));
+            else Level.Input.LoadGameBindings(UEConfig.Global.InputBindings(), UEEdition.Game.HP3);
             Level.Input.ViewportExecAfterInput = cmd => UEHp3ActorNatives.ViewportExecAfterInput(Interp, Level, Viewport, cmd);
             // game start: the viewport is made after LoadMap returns, then SpawnPlayActor (live original, boot journal)
             // UGameEngine::Init after the map's LoadMap, before the login: StaticLoadClass("engine.InteractionMaster")
@@ -762,7 +763,8 @@ namespace HP1.UEScript
         internal void PlayTravel(UEUrl url, UEHp3Map old)
         {
             Level.SetActorCollision();
-            Level.Input.LoadBindings(Boot.UserSection("Engine.Input"));
+            if (Boot.UserIniGiven) Level.Input.LoadBindings(Boot.UserSection("Engine.Input"));
+            else Level.Input.LoadGameBindings(UEConfig.Global.InputBindings(), UEEdition.Game.HP3);
             Level.Input.ViewportExecAfterInput = cmd => UEHp3ActorNatives.ViewportExecAfterInput(Interp, Level, Viewport, cmd);
             if (old.Level.Input is { } oi)
             {

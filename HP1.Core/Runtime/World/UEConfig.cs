@@ -439,6 +439,19 @@ namespace HP1.UEScript
         //
         // Native class defaults are deliberately NOT mixed in: they answer a NAMED property request, and the
         // binary offers no way to enumerate "all class properties" — the section contents must not be invented.
+        // Presets start from shipped keys, keeping saved joystick bindings and
+        // leaving the user's keyboard edits on disk for Custom.
+        internal IEnumerable<KeyValuePair<string, string>> InputBindings()
+        {
+            const string section = "Engine.Input";
+            var saved = Section(ScopeUser, section);
+            if (UEInput.Preset == UEInput.KeyboardPreset.Custom || _user == null) return saved;
+            static bool Pad(string key) => key.StartsWith("Joy", StringComparison.OrdinalIgnoreCase);
+            return System.Linq.Enumerable.Concat(
+                System.Linq.Enumerable.Where(_user.Section(section), pair => !Pad(pair.Key)),
+                System.Linq.Enumerable.Where(saved, pair => Pad(pair.Key)));
+        }
+
         public IEnumerable<KeyValuePair<string, string>> Section(string scope, string section)
         {
             var seen = new HashSet<string>(UEPropNameComparer.Instance);

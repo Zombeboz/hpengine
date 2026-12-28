@@ -91,6 +91,9 @@ final class LineReader: @unchecked Sendable {
     return true
   }
   @Published var tabLanguageVersion = 0   // bumped by an HP2/HP3 language choice (the row reads the disk)
+  @Published var keyboardPreset = UserDefaults.standard.string(forKey: "KeyboardPreset") ?? "Modern" {
+    didSet { UserDefaults.standard.set(keyboardPreset, forKey: "KeyboardPreset") }
+  }
   @Published var uiLanguage = Launcher.savedUILanguage()   // the launcher's UI language: nil the system's (Tr)
   // Focus and gamepad (extension below): the focused target, the ring (once the pad or the keys moved focus), a pad
   // connected (the button hints), the open list (Menu, Language, Start map) and the targets the window registered.
@@ -317,7 +320,7 @@ final class LineReader: @unchecked Sendable {
     fm.createFile(atPath: Launcher.launchLogURL.path, contents: nil)  // the run's own console output (crashes included)
     let p = Process()
     p.executableURL = Launcher.runtimeURL.appendingPathComponent("HPEngine")
-    p.arguments = Launcher.playArguments(game: Launcher.gameURL, map: startMap)
+    p.arguments = Launcher.playArguments(game: Launcher.gameURL, map: startMap) + ["--controls", keyboardPreset]
     p.currentDirectoryURL = Launcher.gameURL
     if let log = FileHandle(forWritingAtPath: Launcher.launchLogURL.path) { p.standardOutput = log; p.standardError = log }
     p.standardInput = FileHandle.nullDevice
@@ -1397,7 +1400,7 @@ extension Launcher {
     fm.createFile(atPath: logURL.path, contents: nil)
     let p = Process()
     p.executableURL = Launcher.runtimeURL.appendingPathComponent("HPEngine")
-    p.arguments = Hp2FrontEnd.playArgs(root, Launcher.hp2SaveDir, cmdline)
+    p.arguments = Hp2FrontEnd.playArgs(root, Launcher.hp2SaveDir, cmdline) + ["--controls", keyboardPreset]
     p.currentDirectoryURL = URL(fileURLWithPath: root)
     if let log = FileHandle(forWritingAtPath: logURL.path) { p.standardOutput = log; p.standardError = log }
     p.standardInput = FileHandle.nullDevice
@@ -1524,7 +1527,7 @@ extension Launcher {
     fm.createFile(atPath: logURL.path, contents: nil)
     let p = Process()
     p.executableURL = Launcher.runtimeURL.appendingPathComponent("HPEngine")
-    p.arguments = Hp3Scope.playArgs(root, Launcher.defaultGameURL.path)
+    p.arguments = Hp3Scope.playArgs(root, Launcher.defaultGameURL.path) + ["--controls", keyboardPreset]
     p.currentDirectoryURL = URL(fileURLWithPath: root)
     if let log = FileHandle(forWritingAtPath: logURL.path) { p.standardOutput = log; p.standardError = log }
     p.standardInput = FileHandle.nullDevice
@@ -3473,6 +3476,7 @@ extension Launcher {
       ]))
     }
     g.append(SettingsGroup(key: "launcher", title: tr("Launcher"), rows: [
+      SettingsRow(id: "controls", title: "Keyboard & mouse") {},
       SettingsRow(id: "uilanguage", title: tr("Launcher language")) {},
       SettingsRow(id: "datafolder", title: tr("Data Folder"), chevron: true) { self.settingsOpen = false; self.dataOpen = true; self.padFocus = nil },
       SettingsRow(id: "updates", title: tr("Check for Updates")) { self.checkForUpdate(manual: true) },
@@ -4522,7 +4526,15 @@ struct MainView: View {
   func settingsCard(_ grp: Launcher.SettingsGroup) -> some View {
     card(grp.title) {
       ForEach(Array(grp.rows.enumerated()), id: \.offset) { i, r in
-        if r.id == "uilanguage" {
+        if r.id == "controls" {
+          line(i == 0, choiceRow(r.title) {
+            dropDown("controls", b.keyboardPreset) {
+              ["Modern", "Classic", "Custom"].map { mode in
+                PopItem(title: mode, checked: mode == b.keyboardPreset) { b.keyboardPreset = mode }
+              }
+            }
+          })
+        } else if r.id == "uilanguage" {
           line(i == 0, choiceRow(r.title) {
             dropDown("uilanguage", Tr.choiceLabel(b.uiLanguage)) {
               Tr.choices.map { c in PopItem(title: Tr.choiceLabel(c), checked: c == b.uiLanguage) { b.setUILanguage(c) } }

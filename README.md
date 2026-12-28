@@ -193,7 +193,7 @@ stick; details in [docs/install.md](docs/install.md).
 **Do saves from the original games work?** No: HPEngine has its own save format; its saves stay loadable in later
 versions.
 
-**iPhone, iPad, Android?** An **experimental** iOS build of HP1 can be built from source with Xcode
+**iPhone, iPad, Android?** An **experimental** iOS build of HP1, HP2 and HP3 can be built from source with Xcode
 ([docs/building.md](docs/building.md)); it is not tested or supported, and there is no store version. No Android.
 
 **Is this legal?** HPEngine contains no code, data or assets of the games; it runs a copy you own. See [Legal](#legal).

@@ -279,7 +279,7 @@ namespace HP1.UEScript
             // Bindings are read THROUGH the config state, otherwise a saved rebinding
             // (`SET Input`) would not reach the game although it is on disk. Until a store
             // is bound the overlay is empty and the answer is exactly the shipped DefUser.ini.
-            Input.LoadBindings(Config.Section(UEConfig.ScopeUser, UEConsoleCommand.InputSection));
+            Input.LoadGameBindings(Config.InputBindings(), UEGameProfile.Current.Game);
         }
 
         // ── appInit: PROCESS GConfig AND LANGUAGE ───────────────────────────
@@ -348,7 +348,7 @@ namespace HP1.UEScript
                 throw new InvalidOperationException(
                     "BindConfigStore before LoadInputBindingsFromInstall: no config state yet");
             Config.BindStore(store);
-            Input.LoadBindings(Config.Section(UEConfig.ScopeUser, UEConsoleCommand.InputSection));
+            Input.LoadGameBindings(Config.InputBindings(), UEGameProfile.Current.Game);
             // The device value is THE SAME CASE AS THE BINDINGS, and sits here for the same
             // reason: a saved `set ini:` (which changed the device
             // or the key itself) is raised into the overlay ONLY now, while it was read

@@ -68,14 +68,42 @@ cannot have them can set `CODE_SIGN_ENTITLEMENTS =` (empty) in `Signing.local.xc
 
 ### Game files
 
-Copy an installed PC Harry Potter 1 folder (the folder containing `System` and `Maps`) into the app's folder
-under **On My iPhone** or **On My iPad** in Files, or drag it onto the app in Finder's file sharing (device connected
-by USB), and name it `game`. The iOS target starts Harry Potter 1 only.
+Copy installed PC game folders into **On My iPad → Harry Potter** or **On My iPhone → Harry Potter** in Files.
+Finder file sharing over USB also works. Each folder needs its own `System` and `Maps` directories.
+Use the desktop installer to extract disc images first.
+
+| Folder | Game | Startup |
+|---|---|---|
+| `game` | Philosopher’s Stone / Sorcerer’s Stone | Original startup |
+| `hp2` | Chamber of Secrets | Resumes slot 1 if saved, otherwise starts a new game |
+| `hp3` | Prisoner of Azkaban | Original startup |
+
+Reopen the app to scan the folders. Select a game at launch or tap **Controls** to choose a [keyboard preset](install.md#keyboard-and-mouse-presets).
+Use the arrow keys or Tab and Shift-Tab to move the highlight. Return or Space selects the highlighted row. Escape returns from Controls.
+For device testing, pass `--ios-game game`, `--ios-game hp2` or `--ios-game hp3` to skip the picker.
+Keep `HP2Data` and `HP3Data` when updating game files. HP1 stores its own data inside `game`.
 
 ### Controls
 
+Open **Controls → Edit Touch Layout** from the game picker. Drag Move, Jump, Cast or Pause, then select
+a control and use Size to resize it. Dropping one control on another restores its previous position.
+Drag the panel by its title or tap Hide to reach controls underneath it. Tap Edit to expand it again.
+
+- **Fixed** anchors movement at the Move circle. **Floating** starts the stick under your finger on the movement side.
+- **Left-handed** mirrors the current layout. **Reset** restores the defaults for the selected side.
+- **Opacity** adjusts the overlay. **Camera** adjusts touch look speed without changing spell tracing or physical inputs.
+
+Changes save automatically on this device and apply across all three games. iPhone and iPad have independent layouts.
+Tap **Done** to return to the game picker.
+
+All three use SDL keyboard, mouse and gamepad input. HP3 has a separate experimental touch layer.
+Tap menus directly. By default, drag on the left to move and on the right to look. Tap the Jump, Cast and pause
+controls. The hints appear on touch and hide on a key, mouse button or controller button press.
+
+#### HP1 and HP2
+
 A paired gamepad works as on the desktop. Without one, on-screen touch controls are a virtual gamepad while the player
-directly controls Harry: drag on the left part of the screen to move, on the right part to turn the camera, the green
+directly controls Harry. With the default layout, drag on the left part of the screen to move, on the right part to turn the camera, the green
 button jumps (A), the blue button casts (X), the small top-left button opens the menu (Start). Touch and hold still for a
 moment on the right part, then drag: the finger is the PC mouse with its button held (Cast). The overlay hides while a
 physical pad is connected and the screen is not touched. On iOS a gamepad is always reported as connected (the touch

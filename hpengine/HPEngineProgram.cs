@@ -68,9 +68,18 @@ namespace HPEngine
             var keys = new List<(int Tick, string Key)>();
             var hp3Checks = new Hp3.Hp3Game.Checks();   // --key <post tick>:<EInputKey name>: Press before that post tick, Release before the next (CoreInputSink, the window's route)
             PerfTitle = FramePacer.PerfTitleFromArgs(args);   // --perf-title: fps/timings in the window title
+            UEInput.Preset = UEInput.KeyboardPreset.Modern;
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
+                    case "--controls":
+                        if (++i >= args.Length || !Enum.TryParse<UEInput.KeyboardPreset>(args[i], true, out var preset) || !Enum.IsDefined(preset))
+                        {
+                            Console.Error.WriteLine("--controls requires modern, classic or custom");
+                            return 2;
+                        }
+                        UEInput.Preset = preset;
+                        break;
                     case "--root": root = args[++i]; break;
                     case "--touch-controls": touchControls = true; break;
                     case "--no-touch-controls": noTouchControls = true; break;
@@ -152,6 +161,7 @@ namespace HPEngine
                 return GpuSelfTest.Run(selftest);
             }
 
+            Console.WriteLine($"[Input] Keyboard and mouse: {UEInput.Preset}");
             // Game installation (hpengine/packaging/README.md): --root, otherwise the executable's directory (package over
             // the installation), its parent or its game/ subfolder (packaging/InstallRoot.cs), otherwise a clear error and
             // exit code 4; no hard-coded path is substituted.

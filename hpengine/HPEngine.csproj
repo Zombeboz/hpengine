@@ -9,10 +9,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>HPEngine</RootNamespace>
     <AssemblyName>HPEngine</AssemblyName>
+    <!-- Never resolve references from Xcode's trimmed iOS app on subsequent builds. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);ios/Build/**</DefaultItemExcludes>
     <!-- Server GC (dynamic heap count, the .NET default for it): the ephemeral GC's near-fixed cost (marking through the
          ~1 GB old generation's cards) is paid 8-30 times a minute instead of 200-420. Deck: GC pause 0.9-3.3 s/min ->
          0.06-0.14 (HP1/HP2), 1.9 -> 0.4 (HP3) (DECISIONS 2026-12-21 "Server GC"). -->
-    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ServerGarbageCollection Condition="'$(BuildForIos)' != 'true'">true</ServerGarbageCollection>
     <TieredPGO>true</TieredPGO>
     <!-- JIT ramp of a fresh process (audit/perf_core_ceiling_2026-11-03.md, "perf/jit"): precompiled code from the
          first tick (composite R2R with the framework, publish only) and call counting from process start instead of
@@ -64,8 +66,9 @@
        (packaging/r2r_generics/Program.cs). Without them their first call is compiled by the JIT on the game's thread.
        HPE_R2R_GENERICS=0: built without (a measurement; delete obj/.../R2R first, a removed profile alone does not rebuild
        the image). -->
+  <!-- The desktop profile generator cannot load UIKit types from Microsoft.iOS. -->
   <Target Name="R2RGenerics" BeforeTargets="_PrepareForReadyToRunCompilation" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish"
-          Condition="'$(PublishReadyToRun)' == 'true' and '$(HPE_R2R_GENERICS)' != '0'">
+          Condition="'$(BuildForIos)' != 'true' and '$(PublishReadyToRun)' == 'true' and '$(HPE_R2R_GENERICS)' != '0'">
     <PropertyGroup>
       <_R2RGenericsOut>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'generics.mibc'))</_R2RGenericsOut>
       <_R2RGenericsPrepare>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HPEngine.prepare.txt'))</_R2RGenericsPrepare>

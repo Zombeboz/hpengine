@@ -32,7 +32,7 @@ using SDL;
 
 namespace HPEngine.Input
 {
-    public static class TouchControls
+    public static partial class TouchControls
     {
         static readonly bool Ios = OperatingSystem.IsIOS();
         internal static bool LinuxEnabled { get; set; }
@@ -107,12 +107,12 @@ namespace HPEngine.Input
 
         // Layout in pixels from the screen size; the unit is the screen height.
         static float Unit => _h;
-        static float StickRadius => 0.12f * Unit;
-        static (float X, float Y, float R) JumpButton => (_w - 0.14f * Unit, _h - 0.15f * Unit, 0.085f * Unit);
-        static (float X, float Y, float R) CastButton => (_w - 0.34f * Unit, _h - 0.13f * Unit, 0.075f * Unit);
-        static (float X, float Y, float R) MenuButton => (0.07f * Unit, 0.07f * Unit, 0.045f * Unit);
-        static (float X, float Y) MoveRest => (0.22f * Unit, _h - 0.24f * Unit);
-        static float MoveZoneRight => _w * 0.4f;
+        internal static TouchLayout Layout { get; set; } = new();
+        static float StickRadius => MoveRest.R;
+        static (float X, float Y, float R) JumpButton => Layout.Circle(TouchPart.Jump, _w, _h);
+        static (float X, float Y, float R) CastButton => Layout.Circle(TouchPart.Cast, _w, _h);
+        static (float X, float Y, float R) MenuButton => Layout.Circle(TouchPart.Pause, _w, _h);
+        static (float X, float Y, float R) MoveRest => Layout.Circle(TouchPart.Move, _w, _h);
 
         public static void Resize(int w, int h) { if (w > 0 && h > 0) { _w = w; _h = h; } }
 
@@ -160,10 +160,11 @@ namespace HPEngine.Input
                         : !VirtualControls ? Role.None
                         : Inside(JumpButton, x, y) ? Role.Jump
                         : Inside(CastButton, x, y) ? Role.Cast
-                        : x < MoveZoneRight ? Role.Move : Role.Look;
+                        : Layout.IsMovement(x, y, _w, _h) ? Role.Move : Role.Look;
                     if (LinuxEnabled && (role == Role.None || _fingers.ContainsKey(id)
                         || ((role is Role.Pointer or Role.Draw) && (Held(Role.Pointer) || Held(Role.Draw))))) break;
-                    _fingers[id] = new Finger { Role = role, OX = x, OY = y, X = x, Y = y, Down = System.Diagnostics.Stopwatch.GetTimestamp() };
+                    bool anchored = role == Role.Move && !Layout.Floating;
+                    _fingers[id] = new Finger { Role = role, OX = anchored ? MoveRest.X : x, OY = anchored ? MoveRest.Y : y, X = x, Y = y, Down = System.Diagnostics.Stopwatch.GetTimestamp() };
                     if (role == Role.Pointer) MenuPointer?.Invoke(x, y, true);
                     if (LinuxEnabled && role == Role.Draw && _tracing)
                     {
@@ -336,7 +337,8 @@ namespace HPEngine.Input
             foreach (var f in _fingers.Values)
             {
                 if (f.Role != role) continue;
-                float dx = (f.X - f.OX) / StickRadius, dy = (f.Y - f.OY) / StickRadius;
+                float gain = role == Role.Look ? Layout.Sensitivity / (.12f * Unit) : 1 / StickRadius;
+                float dx = (f.X - f.OX) * gain, dy = (f.Y - f.OY) * gain;
                 float len = MathF.Sqrt(dx * dx + dy * dy);
                 if (len > 1f) { dx /= len; dy /= len; }
                 return (dx, dy);
@@ -386,7 +388,7 @@ namespace HPEngine.Input
         }
 
         static void Disc(List<HudQuad> quads, float x, float y, float r, float red, float green, float blue, float a) =>
-            quads.Add(new HudQuad(x - r, y - r, x + r, y + r, 0, 0, 1, 1, red, green, blue, a,
+            quads.Add(new HudQuad(x - r, y - r, x + r, y + r, 0, 0, 1, 1, red, green, blue, a * (Layout.Opacity / .7f),
                 HudBlend.AlphaBlend, false, CircleTexture, HudQuadSource.Fill, -1, smooth: true));
 
         // Linux updates this before polling events, while the Core thread is idle, so a release can be queued safely.
@@ -441,8 +443,9 @@ namespace HPEngine.Input
                     continue;
                 }
                 var (sx, sy) = Stick(role);
-                Disc(quads, f.OX, f.OY, StickRadius, 1, 1, 1, 0.15f);
-                Disc(quads, f.OX + sx * StickRadius, f.OY + sy * StickRadius, StickRadius * 0.45f, 1, 1, 1, 0.35f);
+                float radius = role == Role.Look ? .12f * Unit : StickRadius;
+                Disc(quads, f.OX, f.OY, radius, 1, 1, 1, 0.15f);
+                Disc(quads, f.OX + sx * radius, f.OY + sy * radius, radius * 0.45f, 1, 1, 1, 0.35f);
             }
             foreach (var g in _fingers.Values)   // a drawing finger: a blue ring under it (Cast is held)
                 if (g.Role == Role.Draw) Disc(quads, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);

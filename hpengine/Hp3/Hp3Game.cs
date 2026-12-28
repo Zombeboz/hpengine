@@ -180,7 +180,7 @@ namespace HPEngine.Hp3
                 catch (Exception e) { Console.Error.WriteLine($"[HP3] STOP: {e.GetType().Name}: {e.Message}"); return 1; }
                 window = SDL_CreateWindow(caption, w, h, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WindowFlags.SDL_WINDOW_FULLSCREEN : 0));
                 if (window == null || !dev.ClaimWindow(window)) { Console.Error.WriteLine("[HP3] window: " + (window == null ? SDL_GetError() : UE2GpuDevice.Error)); return 2; }
-                SDL_StartTextInput(window);
+                if (!OperatingSystem.IsIOS() || SDL_HasKeyboard()) SDL_StartTextInput(window);
                 // The window icon: HP3 ships no .ico in System/; Help/hppoa.ico holds the same 48/32/16 images as hppoa.exe's
                 // own icon resource (the one the original's window shows), byte for byte.
                 Program.SetWindowIcon(window, UEInstallPath.File(Path.Combine(root, "Help", "hppoa.ico")) ?? Path.Combine(root, "Help", "hppoa.ico"));
@@ -189,6 +189,15 @@ namespace HPEngine.Hp3
             if (hidden && checks.InputWindow && (inputWindow = SDL_CreateWindow("", w, h, SDL_WindowFlags.SDL_WINDOW_HIDDEN)) == null)
             { Console.Error.WriteLine("[HP3] input window: " + SDL_GetError()); return 2; }
             var input = new Hp3Device(inputWindow, w, h);
+#if IOS
+            if (!hidden) Input.TouchControls.MenuPointer = (x, y, down) =>
+            {
+                input.InjectCursor((int)x, (int)y);
+                if (down.HasValue) input.InjectButton(0xc, down.Value);
+            };
+            if (!hidden) Input.TouchControls.MouseMotion = (dx, dy) => input.InjectMouse((int)Math.Round(dx), (int)Math.Round(dy));
+            bool touchPlay = false;
+#endif
             bool captured = false, look = false, windowFull = fullscreen;
             // The viewport's mode and size Core set (UEHp3Map.ToggleFullscreen, ResizeViewport), executed on the window and device:
             // the device's canvas at the frame's size, the window fullscreen or at that size, the OS cursor captured or free.
@@ -740,7 +749,9 @@ namespace HPEngine.Hp3
                 foreach (var p in checks.Pad) if (p.Tick == ticks) padHeld.Add((ticks + p.Held, p.Control));
                 padHeld.RemoveAll(x => x.Until == ticks);
                 if (checks.Pad.Count > 0) { padOk = true; padState = default; padState.Type = checks.PadType; foreach (var p in padHeld) PadControl(ref padState, p.Control); }
-                else if (!hidden) padOk = HPEngine.Input.SdlGamepad.Read(out padState);
+                else if (!hidden) padOk = OperatingSystem.IsIOS()
+                    ? HPEngine.Input.TouchControls.Read(out padState)
+                    : HPEngine.Input.SdlGamepad.Read(out padState);
                 bool logPad = checks.Pad.Any(p => p.Tick == ticks || p.Tick + p.Held == ticks || p.Tick + 1 == ticks);
                 bool padGraph = checks.PadGraph;
                 string mapBefore = game.Map.Name;
@@ -776,6 +787,9 @@ namespace HPEngine.Hp3
                         ticked = game.Tick(dt);
                         HPEngine.PlayBudget.CoreEnd();
                         s_slowNew = Stopwatch.GetElapsedTime(new0).TotalMilliseconds > SlowTickMs ? UESlow.Take() : "";
+#if IOS
+                        touchPlay = UE2Gui.ActiveController(game.Map.Master) is null;
+#endif
                         vpFull = game.Map.Fullscreen; vpCapture = game.Map.MouseCaptured; vpLook = game.Map.WindowedMouseLook; vpGamma = game.Map.PresentedGammaRamp;
                         if (audio is not null) tickAudio = game.Map.Audio.Drain();
                         if (coreScale > 1) { long spinTo = Stopwatch.GetTimestamp() + (long)((Stopwatch.GetTimestamp() - jobStart) * (coreScale - 1)); while (Stopwatch.GetTimestamp() < spinTo) Thread.SpinWait(50); }
@@ -874,6 +888,9 @@ namespace HPEngine.Hp3
                     heldChecked += heldPoses.Count;
                 }
                 ApplyViewport(ticked, vpFull, vpCapture);
+#if IOS
+                if (!hidden) Input.TouchControls.Hp3Context(window, dev.Width, dev.Height, touchPlay);
+#endif
                 if (input.Look(vpLook)) Console.WriteLine($"[HP3] tick {ticks - 1}: mouse look {(vpLook ? "on" : "off")}: {input.MouseState}");
                 dev.GammaRamp = vpGamma;   // the device gamma ramp Core says the display shows
                 GapFrame(gaps, game, ticked);
@@ -1280,6 +1297,9 @@ namespace HPEngine.Hp3
                 SDL_Event e;
                 while (SDL_PollEvent(&e))
                 {
+#if IOS
+                    if (Input.TouchControls.Hp3Event(e)) continue;
+#endif
                     HPEngine.WindowJournal.Event((SDL_EventType)e.type, _window);
                     switch ((SDL_EventType)e.type)
                     {

@@ -19,6 +19,24 @@ The launcher installs all three games, each from its own tab, and each tab refus
 
 Pick your system. The launcher is the easy way; the last ways are for people who prefer the terminal.
 
+## Keyboard and mouse presets
+
+On iPad or iPhone, tap **Controls** in the game picker. In the Mac launcher, open **Settings → Keyboard & mouse**.
+The selection applies to all three games on that device at the next launch. For a direct engine launch use
+`--controls modern`, `--controls classic` or `--controls custom`.
+
+- **Modern** is the default. Move with WASD, look with the mouse, jump with Space and cast with left click.
+- **Classic** loads the keyboard and mouse bindings shipped with that game.
+- **Custom** loads your saved in-game bindings. Select this before editing keys in the game to keep using those edits.
+
+Switching presets leaves the installed files, saved bindings and controller mappings alone.
+
+| Game | Modern shortcuts |
+|---|---|
+| HP1 | Right click boosts on a broom. Shift brakes. |
+| HP2 | Right click cycles duel spells or performs a broom action. Q drinks a potion. M opens the map. WASD also works for spell lessons. |
+| HP3 | Right click zooms. E uses, skips a cutscene or ends creature possession. M opens the map. |
+
 ## macOS (Apple Silicon and Intel)
 
 1. Download `HPEngine-Launcher-macOS.zip` from [Releases](https://github.com/artemnikonov/hpengine/releases) and unpack it.

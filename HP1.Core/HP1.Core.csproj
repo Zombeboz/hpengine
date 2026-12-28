@@ -38,6 +38,7 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>HP1.Reference</_Parameter1>
     </AssemblyAttribute>
+    <InternalsVisibleTo Include="KeyboardTests" />
     <!-- The Galaxy pool tests simulate an end of voice data (UEGalaxyAudio.Playback setters are internal: the frontend
          gets a read-only view, review 2026-10-31 F7). -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
