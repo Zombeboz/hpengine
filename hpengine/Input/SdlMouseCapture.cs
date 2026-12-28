@@ -31,23 +31,33 @@ namespace HPEngine.Input
                 SDL_SetWindowRelativeMouseMode(w, false);
                 if (OperatingSystem.IsMacOS()) MacReleaseStuckMove(w);
                 if (!SDL_SetWindowRelativeMouseMode(w, true)) Log($"[Mouse] relative mode refused: {SDL_GetError()}");
-                bool focused = (SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0;
-                PendingFocus = OperatingSystem.IsMacOS() && (!focused || !SDL_GetWindowRelativeMouseMode(w));
+                bool ready = (SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0
+                    && SDL_GetWindowRelativeMouseMode(w)
+                    && (!OperatingSystem.IsMacOS() || MacIsActiveAndKey(w));
+                PendingFocus = OperatingSystem.IsMacOS() && !ready;
             }
             else
             {
                 PendingFocus = false;
                 SDL_SetWindowRelativeMouseMode(w, false);
             }
-            Log($"[Mouse] capture {(captured ? "on" : "off")}: relative {SDL_GetWindowRelativeMouseMode(w)}, focus {(SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0}");
+            Log($"[Mouse] capture {(captured ? "on" : "off")}: relative {SDL_GetWindowRelativeMouseMode(w)}, focus {(SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0}{(OperatingSystem.IsMacOS() ? $", activeKey {MacIsActiveAndKey(w)}" : "")}");
         }
 
-        // Re-apply a deferred macOS capture as soon as the window has input focus.
+        // Re-apply a deferred macOS capture as soon as the app is active and the window is key.
         public static void RetryIfPending(SDL_Window* w)
         {
             if (!PendingFocus || !OperatingSystem.IsMacOS()) return;
-            if ((SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0) return;
+            if ((SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0 || !MacIsActiveAndKey(w)) return;
             Apply(w, true);
+        }
+
+        public static bool MacIsActiveAndKey(SDL_Window* w)
+        {
+            IntPtr app = Msg(ObjcClass("NSApplication"), Sel("sharedApplication"));
+            if (app == IntPtr.Zero || MsgBool(app, Sel("isActive")) == 0) return false;
+            IntPtr nswindow = SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, IntPtr.Zero);
+            return nswindow != IntPtr.Zero && MsgBool(nswindow, Sel("isKeyWindow")) != 0;
         }
 
         // SDL 3 cocoa (SDL_cocoawindow.m windowWillMove / sendEvent): any NSWindowWillMoveNotification sets the listener's

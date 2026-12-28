@@ -2052,7 +2052,9 @@ namespace HPEngine
                         var type = (SDL_EventType)e.type;
                         if (type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED) { Console.WriteLine("[Focus] gained"); focusEverGained = true; }
                         if (OperatingSystem.IsMacOS() && type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN && input.Captured
-                            && (!SDL_GetWindowRelativeMouseMode(r.Window) || (SDL_GetWindowFlags(r.Window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0))
+                            && (!SDL_GetWindowRelativeMouseMode(r.Window)
+                                || (SDL_GetWindowFlags(r.Window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0
+                                || !HPEngine.Input.SdlMouseCapture.MacIsActiveAndKey(r.Window)))
                         {
                             HPEngine.Input.SdlMouseCapture.MacActivate(r.Window);
                             HPEngine.Input.SdlMouseCapture.Apply(r.Window, true);
