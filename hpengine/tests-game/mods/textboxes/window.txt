@@ -1,0 +1,34 @@
+# The console: a line, Enter, the arrow up, Enter. J. Then the menu and its page for keys: jump gets K, and strafe left gets Q, which drinks a potion before.
+10 key GRAVE down
+10 text `
+11 key GRAVE up
+14 key A down
+14 text set harry Buoyancy 321
+15 key A up
+16 key RETURN down
+17 key RETURN up
+30 key UP down
+31 key UP up
+32 key RETURN down
+33 key RETURN up
+40 shot @OUT@/console.png
+45 key GRAVE down
+45 text `
+46 key GRAVE up
+52 key J down
+53 key J up
+60 key ESCAPE down
+61 key ESCAPE up
+100 click @InputButton
+121 click Right Mouse or Ctrl
+125 key K down
+126 key K up
+130 click A or Comma
+134 key Q down
+135 key Q up
+140 exec KEYBINDING K
+140 exec KEYBINDING RightMouse
+140 exec KEYBINDING Ctrl
+140 exec KEYBINDING Q
+140 exec KEYBINDING Comma
+145 shot @OUT@/keys.png

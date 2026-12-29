@@ -135,7 +135,7 @@
     </PropertyGroup>
     <ItemGroup>
       <_R2RGenericsInput Include="@(ResolvedFileToPublish->WithMetadataValue('PostprocessAssembly', 'true'))" />
-      <_R2RGenericsApp Include="@(_R2RGenericsInput)" Condition="'%(Filename)' == 'HPEngine' or '%(Filename)' == 'HP1.Core' or '%(Filename)' == 'Eliot.UELib' or '%(Filename)' == 'SDL3-CS'" />
+      <_R2RGenericsApp Include="@(_R2RGenericsInput)" Condition="'%(Filename)' == 'HPEngine' or '%(Filename)' == 'HP1.Core' or '%(Filename)' == 'Eliot.UELib' or '%(Filename)' == 'SDL3-CS' or '%(Filename)' == 'HPEngine.Lua' or '%(Filename)' == 'Lua'" />
     </ItemGroup>
     <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildProjectDirectory)/packaging/r2r_generics/r2r_generics.csproj&quot; -c Release -o &quot;$(_R2RGenericsTool)&quot; &quot;-p:BaseIntermediateOutputPath=$(_R2RGenericsTool)_obj/&quot; -nologo -v q" EnvironmentVariables="RuntimeIdentifier=;SelfContained=" />
     <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(_R2RGenericsTool)/r2r_generics.dll&quot; &quot;$(_R2RGenericsOut)&quot; &quot;$(_R2RGenericsPrepare)&quot; @(_R2RGenericsApp->'&quot;%(FullPath)&quot;', ' ')" />
@@ -147,6 +147,7 @@
   <ItemGroup>
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <ProjectReference Include="../HP1.Core/HP1.Core.csproj" />
+    <ProjectReference Include="../HPEngine.Lua/HPEngine.Lua.csproj" /> <!-- NOT ORIGINAL (Lua) -->
     <Reference Include="Eliot.UELib">
       <HintPath>../HP1.Core/ThirdParty/Eliot.UELib.dll</HintPath>
     </Reference>

@@ -46,6 +46,12 @@ namespace HP1.UEScript
         UClass _inputPropsOf;
 
         public Action<string> Journal;
+        // NOT ORIGINAL (Lua): (EInputKey name, pressed) for each edge of a key the console did not take. Game-logic thread; null: nobody listens.
+        public Action<string, bool> KeySeen;
+        // NOT ORIGINAL (Lua): HP2's console key opens the console window also when debug mode is off (OpensConsole).
+        public bool ConsoleKeyOpens;
+        // NOT ORIGINAL (Lua): what the player types, for the console word luaallow. Null: nobody asks.
+        public UETypedLine Typed;
         void Log(string line) => Journal?.Invoke(line);
 
         // ── Layout from ini ─────────────────────────────────────────────────
@@ -421,6 +427,7 @@ namespace HP1.UEScript
         // Viewport->UpdateInput(1) (0x103a608b) — ResetInputFull.
         public void ResetAll(UEObject pawn)
         {
+            if (KeySeen is not null) foreach (string key in _down) KeySeen(key, false);   // NOT ORIGINAL (Lua)
             _down.Clear();
             if (pawn?.Class is null) return;
             for (UClass c = pawn.Class; c is not null; c = UEInterpreter.CanonicalSuper(c))
@@ -541,13 +548,28 @@ namespace HP1.UEScript
                 if (ik < 0 || fn is null)
                     throw new InvalidOperationException(
                         $"InputEvent: console {console.Class?.Name} has no KeyEvent or key IK_{key} is not in EInputKey");
-                if (UEInterpreter.ToBool(interp.Invoke(console, fn, ik, (int)action, delta)))
+                bool opens = ConsoleKeyOpens && action == InputAction.Press && OpensConsole(console, ik);   // NOT ORIGINAL (Lua)
+                if (UEInterpreter.ToBool(opens ? OpenConsole(interp, console, fn, ik) : interp.Invoke(console, fn, ik, (int)action, delta)))
                 {
-                    if (action == InputAction.Release) _down.Remove(key);
+                    if (action == InputAction.Release && _down.Remove(key)) KeySeen?.Invoke(key, false);   // NOT ORIGINAL (Lua): KeySeen
                     return true;
                 }
             }
             return KeyEvent(interp, pawn, key, action, delta);
+        }
+
+        // NOT ORIGINAL (Lua): HP2's HPConsole.KeyEvent opens the console window on ConsoleKey, but only in debug mode. So debug
+        // mode is on for that one call and nothing else sees it: no cheat key works. The script's own bLocked test stays. With
+        // the window or a menu open (state UWindow) the key runs as shipped: it closes the window, or goes to the menu. Shift
+        // with the key opens the cut-scene log, which stays debug mode's.
+        static bool OpensConsole(UEObject console, int ik)
+            => ik == UEInterpreter.AsByte(console.GetProp("ConsoleKey")) && !console.GetZ("bDebugMode") && !console.GetZ("bShiftDown")
+                && !string.Equals(console.CurrentStateName, "UWindow", StringComparison.OrdinalIgnoreCase);
+        static object OpenConsole(UEInterpreter interp, UEObject console, UFunction keyEvent, int ik)
+        {
+            console.Props.Put("bDebugMode", true);
+            try { return interp.Invoke(console, keyEvent, ik, (int)InputAction.Press, 0f); }
+            finally { console.Props.Put("bDebugMode", false); }
         }
 
         // ── Key edge dedup (FUN_103a57d0) ───────────────────────────────────
@@ -564,6 +586,7 @@ namespace HP1.UEScript
             {
                 if (!_down.Remove(key)) return false;
             }
+            if (action is InputAction.Press or InputAction.Release) KeySeen?.Invoke(key, action == InputAction.Press);   // NOT ORIGINAL (Lua)
             if (!TryGetDispatchBinding(key, out string command))
             {
                 // A pressed key without a binding is not an error (half the ini lines are empty), but not silence

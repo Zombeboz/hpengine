@@ -2185,6 +2185,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Переместите HPEngine Launcher в папку «Программы», откройте его оттуда и попробуйте снова.",
     // mods
     "Add Mod…": "Добавить мод…", "Open Mods Folder": "Открыть папку модов", "Refresh": "Обновить список", "folder missing": "нет папки",
+    "runs scripts": "выполняет скрипты", "%@ is made for %@, not for this game": "Мод %@ сделан для %@, а не для этой игры",
     "Move %@ up": "Поднять %@", "Move %@ down": "Опустить %@", "Remove %@": "Удалить %@",
     "Enabled mods apply in number order: a higher number wins": "Включённые моды применяются по номерам: побеждает больший номер",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Модов пока нет. Перетащите сюда папку или архив мода (.zip, .7z, .rar) или нажмите «Добавить мод»: он появится здесь, его можно будет включать и выключать.",
@@ -2376,6 +2377,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Déplacez HPEngine Launcher dans le dossier Applications, ouvrez-le depuis cet emplacement et réessayez.",
     // mods
     "Add Mod…": "Ajouter un mod…", "Open Mods Folder": "Ouvrir le dossier des mods", "Refresh": "Actualiser", "folder missing": "dossier absent",
+    "runs scripts": "exécute des scripts", "%@ is made for %@, not for this game": "%@ est fait pour %@, pas pour ce jeu",
     "Move %@ up": "Monter %@", "Move %@ down": "Descendre %@", "Remove %@": "Supprimer %@",
     "Enabled mods apply in number order: a higher number wins": "Les mods activés s'appliquent dans l'ordre des numéros : le plus grand l'emporte",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Aucun mod pour l'instant. Déposez ici le dossier ou l'archive d'un mod (.zip, .7z, .rar), ou utilisez Ajouter un mod ; il apparaîtra ici pour être activé ou désactivé.",
@@ -2567,6 +2569,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Bewege HPEngine Launcher in den Ordner „Programme“, öffne ihn von dort und versuche es erneut.",
     // mods
     "Add Mod…": "Mod hinzufügen…", "Open Mods Folder": "Mod-Ordner öffnen", "Refresh": "Aktualisieren", "folder missing": "Ordner fehlt",
+    "runs scripts": "führt Skripte aus", "%@ is made for %@, not for this game": "%@ ist für %@ gemacht, nicht für dieses Spiel",
     "Move %@ up": "%@ nach oben", "Move %@ down": "%@ nach unten", "Remove %@": "%@ entfernen",
     "Enabled mods apply in number order: a higher number wins": "Aktive Mods gelten in der Reihenfolge ihrer Nummern: Die höhere Nummer gewinnt",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Noch keine Mods. Ziehe den Ordner oder das Archiv (.zip, .7z, .rar) eines Mods hierher oder nutze „Mod hinzufügen“; er erscheint dann hier zum Ein- und Ausschalten.",
@@ -2758,6 +2761,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Sposta HPEngine Launcher nella cartella Applicazioni, aprilo da lì e riprova.",
     // mods
     "Add Mod…": "Aggiungi mod…", "Open Mods Folder": "Apri cartella delle mod", "Refresh": "Aggiorna elenco", "folder missing": "cartella mancante",
+    "runs scripts": "esegue script", "%@ is made for %@, not for this game": "%@ è fatta per %@, non per questo gioco",
     "Move %@ up": "Sposta su %@", "Move %@ down": "Sposta giù %@", "Remove %@": "Rimuovi %@",
     "Enabled mods apply in number order: a higher number wins": "Le mod attive si applicano in ordine di numero: vince il numero più alto",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Ancora nessuna mod. Trascina qui la cartella o l'archivio di una mod (.zip, .7z, .rar), oppure usa Aggiungi mod; comparirà qui per attivarla e disattivarla.",
@@ -2949,6 +2953,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Mueve HPEngine Launcher a la carpeta Aplicaciones, ábrelo desde allí y vuelve a intentarlo.",
     // mods
     "Add Mod…": "Añadir mod…", "Open Mods Folder": "Abrir carpeta de mods", "Refresh": "Actualizar", "folder missing": "falta la carpeta",
+    "runs scripts": "ejecuta scripts", "%@ is made for %@, not for this game": "%@ está hecho para %@, no para este juego",
     "Move %@ up": "Subir %@", "Move %@ down": "Bajar %@", "Remove %@": "Quitar %@",
     "Enabled mods apply in number order: a higher number wins": "Los mods activados se aplican por orden de número: gana el número más alto",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Aún no hay mods. Arrastra aquí la carpeta o el archivo de un mod (.zip, .7z, .rar), o usa Añadir mod; aparecerá aquí para activarlo y desactivarlo.",
@@ -3140,6 +3145,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Mova o HPEngine Launcher para a pasta Aplicativos, abra-o de lá e tente novamente.",
     // mods
     "Add Mod…": "Adicionar mod…", "Open Mods Folder": "Abrir pasta de mods", "Refresh": "Atualizar", "folder missing": "pasta ausente",
+    "runs scripts": "executa scripts", "%@ is made for %@, not for this game": "%@ foi feito para %@, não para este jogo",
     "Move %@ up": "Mover %@ para cima", "Move %@ down": "Mover %@ para baixo", "Remove %@": "Remover %@",
     "Enabled mods apply in number order: a higher number wins": "Os mods ativados são aplicados em ordem numérica: o número maior prevalece",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Ainda não há mods. Arraste para cá a pasta ou o arquivo compactado de um mod (.zip, .7z, .rar) ou use Adicionar mod; ele aparece aqui para ser ativado e desativado.",
@@ -3331,6 +3337,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Przenieś HPEngine Launcher do folderu Programy, otwórz go stamtąd i spróbuj ponownie.",
     // mods
     "Add Mod…": "Dodaj mod…", "Open Mods Folder": "Otwórz folder modów", "Refresh": "Odśwież", "folder missing": "brak folderu",
+    "runs scripts": "uruchamia skrypty", "%@ is made for %@, not for this game": "%@ jest przeznaczony dla %@, a nie dla tej gry",
     "Move %@ up": "Przesuń %@ w górę", "Move %@ down": "Przesuń %@ w dół", "Remove %@": "Usuń %@",
     "Enabled mods apply in number order: a higher number wins": "Włączone mody działają w kolejności numerów: wygrywa wyższy numer",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Nie ma jeszcze modów. Upuść tutaj folder lub archiwum moda (.zip, .7z, .rar) albo użyj przycisku Dodaj mod; pojawi się tutaj do włączania i wyłączania.",

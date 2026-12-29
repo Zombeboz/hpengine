@@ -118,14 +118,23 @@ namespace HP1.UEScript
         public bool OggFileExists(string file)
         {
             string root = _root ?? throw new InvalidOperationException("music catalog without an install root — the frontend did not set the source");
-            return !string.IsNullOrEmpty(file) && UEInstallPath.File(Path.GetFullPath(Path.Combine(root, "System", file.Replace('\\', '/')))) is not null;
+            return OggFile(root, file) is not null;
+        }
+
+        // NOT ORIGINAL (Lua): with a Lua mod only a file of the Music folder; the original opens what a script names.
+        static string OggFile(string root, string file)
+        {
+            if (string.IsNullOrEmpty(file)) return null;
+            string full = UEModGuard.Loaded ? UESafePath.Inside(Path.Combine(root, "Music"), Path.Combine(root, "System"), file)
+                : Path.GetFullPath(Path.Combine(root, "System", file.Replace('\\', '/')));
+            return full is null ? null : UEInstallPath.File(full);
         }
 
         public UEOggVorbis OpenOggStream(string file)
         {
             if (string.IsNullOrEmpty(file)) throw new ArgumentException("empty music file");
             string root = _root ?? throw new InvalidOperationException("music catalog without an install root — the frontend did not set the source");
-            string path = UEInstallPath.File(Path.GetFullPath(Path.Combine(root, "System", file.Replace('\\', '/'))))
+            string path = OggFile(root, file)
                 ?? throw new FileNotFoundException($"HP2 music file {file} is not in the install (fopen fails: no stream)");
             return new UEOggVorbis(OggBytes(path), file);
         }
@@ -153,7 +162,7 @@ namespace HP1.UEScript
         {
             if (string.IsNullOrEmpty(file)) throw new ArgumentException("empty music file");
             string root = _root ?? throw new InvalidOperationException("music catalog without an install root — the frontend did not set the source");
-            string path = UEInstallPath.File(Path.GetFullPath(Path.Combine(root, "System", file.Replace('\\', '/'))))
+            string path = OggFile(root, file)
                 ?? throw new FileNotFoundException($"HP2 music file {file} is not in the install (fopen fails: no stream)");
             var fi = new FileInfo(path);
             var key = (HP1.Core.UEClassRegistry.PhysicalPath(path), fi.Length, fi.LastWriteTimeUtc);

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NOT ORIGINAL (Lua): Lua mods. References HP1.Core, never the other way round. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- LuaSandbox.HasStack -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>HPEngine.Lua</AssemblyName>
+    <RootNamespace>HPEngine.Lua</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../HP1.Core/HP1.Core.csproj" />
+    <Reference Include="Eliot.UELib">
+      <HintPath>../HP1.Core/ThirdParty/Eliot.UELib.dll</HintPath>
+    </Reference>
+    <!-- Exact version: CodeRewriter.cs rewrites this library's bytecode and LuaLibrary.cs replaces some of its functions.
+         Rerun LuaTests before changing it. -->
+    <PackageReference Include="LuaCSharp" Version="[0.5.8]" />
+    <!-- The clock and the counter of MemoryGuard. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>LuaTests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

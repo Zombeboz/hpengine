@@ -11,6 +11,10 @@ namespace HP1.UEScript
 {
     public sealed partial class UELevelRuntime
     {
+        // NOT ORIGINAL (Lua): an actor SpawnActor returned, and one DestroyActor has just marked dead (its properties are still
+        // there). Actors placed in the map are not reported, nor those of the resident Entry level (its own runtime).
+        public Action<UEObject> ActorSpawned, ActorDestroyed;
+
         // The AParticleFX constructor [HP1 0x103C0E90] [HP2 0x103CE420] ends with CreateParticleList. Its gate is the
         // actor's own bDeleteMe, the same rule in both games: `mov eax,[esi+0x28]; test ah,2` [HP1 0x103C1BE3] / `test ah,4`
         // [HP2 0x103CF0A3] read AActor's first bool word, where bDeleteMe is bit 0x200 (HP1) / 0x400 (HP2: bAnimNotReplaceable
@@ -170,6 +174,7 @@ namespace HP1.UEScript
             // (253086-253087).
             self.Destroyed = true;
             self.Props.Put("bDeleteMe", true);
+            ActorDestroyed?.Invoke(self);   // NOT ORIGINAL (Lua)
             // Engine->Audio->NoteDestroy(Actor) (vtable +0x7c, 253088-253089): the ambient slot
             // is silenced, other channels are detached from the actor.
             // HP2: if (Engine && Engine->Audio) Audio->vtable[+0x88](this) [HP2 0x103b124d..0x103b1260] — the audio line's
@@ -605,6 +610,7 @@ namespace HP1.UEScript
             // execSpawn: `if (Spawned) Spawned->Tag = SpawnTag` (Engine.dll.c:8582).
             // tag == null — not called from execSpawn (engine spawn), no tag.
             if (tag is not null) actor.Props.Put("Tag", new UEName(tag));
+            if (!actor.Destroyed) ActorSpawned?.Invoke(actor);   // NOT ORIGINAL (Lua)
             return actor;
         }
     }

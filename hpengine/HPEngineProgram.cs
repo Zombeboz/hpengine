@@ -70,6 +70,7 @@ namespace HPEngine
             var consoleCmds = new List<string>();   // --console "<command>": same entry as the menu ConsoleCommand (UEConsoleCommand.Execute)
             var books = new List<(int Tick, string Page)>();
             var keys = new List<(int Tick, string Key)>();
+            var luaFolders = new List<string>();   // NOT ORIGINAL (Lua)
             var hp3Checks = new Hp3.Hp3Game.Checks();   // --key <post tick>:<EInputKey name>: Press before that post tick, Release before the next (CoreInputSink, the window's route)
             PerfTitle = FramePacer.PerfTitleFromArgs(args);   // --perf-title: fps/timings in the window title
             for (int i = 0; i < args.Length; i++)
@@ -86,6 +87,7 @@ namespace HPEngine
                     case "--hp2-savedir": hp2SaveDir = args[++i]; break;   // the port's HP2 save directory (the launcher's <HP1 data dir's parent>/HP2Data/Save)   // HP2 Game.exe's own command line (the launcher's HP2 tab): map, -SAVESLOT=, -LOADGAME=
                     case "--hp3-savedir": hp3SaveDir = args[++i]; break;   // overrides the port's HP3 save directory (default: Save in the HP3 data directory, <HP3Data>/HPEngineData/Save)
                     case "--shot": shot = args[++i]; break;
+                    case "--lua": luaFolders.Add(args[++i]); break;   // NOT ORIGINAL (Lua): the folder of one Lua mod, repeatable
                     case "--selftest-gpu": selftest = args[++i]; break;
                     case "--video": video = args[++i]; break;      // directory of PNG frames (no window)
                     case "--frames": videoFrames = int.Parse(args[++i]); break;
@@ -191,11 +193,13 @@ namespace HPEngine
             // --hp3-data), <install>/HPEngineData (a direct run), the hidden run's temporary directory (--hidden-game); other modes write none.
             bool hp3 = UEEdition.Of(root).Game == UEEdition.Game.HP3;
             string hp3DataDir = null;
+            string luaNote = luaFolders.Count > 0 ? HPEngine.Lua.GameWorld.Note(UEEdition.Of(root).Game) : null;   // NOT ORIGINAL (Lua): said once the run log is open
             if (hp3)
             {
                 try { hp3DataDir = Hp3.Hp3Game.DataDir(root, HiddenGame, hp3Data is null ? null : HPEngine.Packaging.InstallRoot.DataDir(Path.GetFullPath(hp3Data))); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return StartFailed($"[HP3] the port's data directory: {e.Message}", dialog); }
             }
+            if (hp3 && !windowedGame && luaNote is not null) Console.WriteLine(luaNote);   // NOT ORIGINAL (Lua)
             if (hp3 && !windowedGame)
                 return Hp3.Hp3Game.Run(root, map, HiddenGame, QuitAfter, shot, sizeFromArgs ? (w, h) : null, hp3Checks, hp3DataDir, hp3SaveDir);
             // The player's settings overlay, run logs and mod working copy: <install>/HPEngineData; HP2 (the launcher's HP2 tab):
@@ -257,6 +261,7 @@ namespace HPEngine
                     if (dialog) FatalBox("Language: " + e.Message);
                     return HPEngine.Packaging.ModOverlay.ExitCode;
                 }
+            if (luaNote is not null) Console.WriteLine(luaNote);   // NOT ORIGINAL (Lua)
             if (hp3) return Hp3.Hp3Game.Run(root, map, HiddenGame, QuitAfter, shot, sizeFromArgs ? (w, h) : null, hp3Checks, hp3DataDir, hp3SaveDir);
             // An edition UEEdition does not recognise runs, with its warning in the console and the run log.
             if (UEEdition.Of(root).Warning is string editionWarning) Console.Error.WriteLine("[Edition] " + editionWarning);
@@ -272,6 +277,8 @@ namespace HPEngine
             // frontend read (the install, or the working copy with the enabled mods), `install` keeps settings and saves.
             string install = root;
             IReadOnlyList<string> activeMods = null;
+            var enabledLua = new List<HPEngine.Lua.LuaModSource>();   // NOT ORIGINAL (Lua): with modFolders, for the mods that are on
+            HPEngine.Lua.ModFolders modFolders = null;
             if (windowedGame || ModsInJudgeWindow)
             {
                 try
@@ -285,6 +292,8 @@ namespace HPEngine
                     var mods = HPEngine.Packaging.ModOverlay.Prepare(install, DataDir(install));
                     root = mods.GameRoot;
                     activeMods = mods.Active;
+                    enabledLua = HPEngine.Packaging.ModOverlay.LuaMods(install, DataDir(install));   // NOT ORIGINAL (Lua)
+                    modFolders = HPEngine.Packaging.ModOverlay.Folders(install, DataDir(install));
                     if (HPEngine.Packaging.GameLanguage.Selected(install, DataDir(install)) is string language)
                         Console.Error.WriteLine("[Language] " + language + " -> " + root);
                     Console.Error.WriteLine(mods.Active.Count == 0 ? "[Mods] none"
@@ -338,6 +347,10 @@ namespace HPEngine
                     long t = Stopwatch.GetTimestamp(), f = Stopwatch.Frequency;
                     return ((t / f) << 32) + ((t % f) << 32) / f;   // FTime: seconds, 32.32 fixed point
                 };
+            var luaMods = LuaAttach.Sources(enabledLua, luaFolders);   // NOT ORIGINAL (Lua)
+            if (luaFolders.Count == 0 && luaMods.Count > 0 && HPEngine.Lua.GameWorld.Note(UEEdition.Of(install).Game) is string modsNote) Console.WriteLine(modsNote);
+            if (luaMods.Select(mod => mod.Name.ToLowerInvariant()).Distinct().Count() < luaMods.Count) return StartFailed("--lua: there are two mods of the same name", dialog);
+            bool asks = windowedGame && !judgeWindow;   // NOT ORIGINAL (Lua): a player sees the window
             UEGameEngine host;
             PhoneDisplay.Start();   // phones' Frame Rate row: the display's rates, before the menu pages are created
             try
@@ -349,7 +362,8 @@ namespace HPEngine
                     // HP2 (DECISIONS 2026-11-16, save dir (b)): only the launcher's --hp2-savedir, never the install's Save.
                     saveDir: hp2CmdLine is not null ? hp2SaveDir : hp1Data is not null ? Path.Combine(hp1Data, "Save")
                         : root == install ? null : Path.Combine(install, "Save"),
-                    mods: activeMods, saveSlot: hp2Cmd.SaveSlot);
+                    mods: activeMods, saveSlot: hp2Cmd.SaveSlot,
+                    stops: luaMods.Count == 0 ? null : new UEGameEngine.BootStops { NativesCreated = n => LuaAttach.Attach(n, luaMods, modFolders, DataDir(install), asks ? LuaDialog.Ask : null, asks ? LuaDialog.Tell : null) });   // NOT ORIGINAL (Lua)
             }
             catch (UEFailedBrowseException e)
             {
@@ -1321,7 +1335,8 @@ namespace HPEngine
         // HandleSpellAlohomora), `pcall <actor> <function> [args]` (the probe's pcall: UEGameEngine.PCallProbe), else the console
         // through UEGameEngine.ConsoleProbe (live actors).
         static string ProbeExec(UEGameEngine host, string cmd)
-            => cmd.StartsWith("causeevent ", StringComparison.OrdinalIgnoreCase) ? $"{host.CauseEventProbe(cmd[11..].Trim())} actor(s)"
+            => cmd.StartsWith("type ", StringComparison.OrdinalIgnoreCase) ? LuaAttach.TypeProbe(host, cmd[5..])   // NOT ORIGINAL (Lua)
+            : cmd.StartsWith("causeevent ", StringComparison.OrdinalIgnoreCase) ? $"{host.CauseEventProbe(cmd[11..].Trim())} actor(s)"
             : cmd.StartsWith("trigger ", StringComparison.OrdinalIgnoreCase) ? host.TriggerProbe(cmd[8..].Trim())
             : cmd.Equals("kill", StringComparison.OrdinalIgnoreCase) ? $"kill {host.KillPlayerProbe()}"
             : cmd.StartsWith("reach ", StringComparison.OrdinalIgnoreCase) ? $"reach {host.ReachProbe(cmd[6..].Trim())}"
@@ -1635,7 +1650,7 @@ namespace HPEngine
         static int Window(UEGameEngine host, Renderer r, GameAudio audio)
         {
             int lastUnderruns = 0, lastDropped = 0;
-            HP1.Core.UETrace.Playthrough = Console.WriteLine;   // cutscene starts etc. in the playthrough log
+            HP1.Core.UETrace.Playthrough = LuaAttach.Playthrough;   // cutscene starts etc. in the playthrough log. LuaAttach: NOT ORIGINAL (Lua), Console.WriteLine without mods
             bool threaded = !SingleThread;
             MainThread.Bind();
             using CoreThread coreThread = threaded ? new CoreThread() : null;

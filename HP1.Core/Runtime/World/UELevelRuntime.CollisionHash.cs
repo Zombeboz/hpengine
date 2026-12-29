@@ -627,7 +627,7 @@ namespace HP1.UEScript
                 SetHashActor(handle, actor);
             }
             (Vector3 min, Vector3 max) = HashBoxOf(actor);
-            CollisionHash.Add(handle, min, max);
+            if (!CollisionHash.Add(handle, min, max)) UEModGuard.Refused?.Invoke($"too large: {actor.GetProp(PK.Name)}");   // NOT ORIGINAL (Lua)
             actor.Props.Put("ColLocation", actor.GetV(PK.Location));
         }
 

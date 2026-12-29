@@ -15,6 +15,10 @@ Tests that need no game files:
 
     sh hpengine/tests/run_all.sh
 
+Only those of the Lua mods:
+
+    dotnet run --project hpengine/tests/LuaTests -c Release
+
 ## iOS
 
 A beta: see [Installing on iPhone and iPad](install-ios.md) and [HPEngine on a phone](phones.md).

@@ -205,6 +205,7 @@ namespace HP1.UEScript
             if (packageName is not null && HP1.Core.UEClassRegistry.Shared?.ReleaseLevelPackage(packageName) is { } released)
             {
                 interp?.ForgetReleasedClasses(released);
+                UEScriptHooks.ForgetReleasedClasses(released);   // NOT ORIGINAL (Lua)
                 FrameProducer?.ForgetReleasedClasses(released);
             }
         }

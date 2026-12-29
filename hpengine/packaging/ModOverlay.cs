@@ -25,6 +25,8 @@
 // Links: symbolic on macOS and Linux; hard links on Windows, with independent writable copies for read-only files
 // or files on a volume that cannot be hard-linked. The working copy holds only real directories and files, so
 // deleting it never reaches a target. Attributes on an original file or hard link are never changed.
+// A Lua mod (NOT ORIGINAL (Lua)) has a main.lua directly in its folder. Its .lua files and its mod.ini are for the Lua host
+// (ModOverlay.Lua.cs) and never placed. One without any other game file is not in Result.Active, so that saves do not record it.
 // Problems are loud (ModOverlayException, exit code 5): a missing or empty enabled mod is not skipped silently.
 using System;
 using System.Collections.Generic;
@@ -39,7 +41,7 @@ namespace HPEngine.Packaging
         public ModOverlayException(string message) : base(message) { }
     }
 
-    public static class ModOverlay
+    public static partial class ModOverlay
     {
         public const int ExitCode = 5;
         public const string ModsDirName = ModInstall.ModsDirName;
@@ -85,6 +87,8 @@ namespace HPEngine.Packaging
             var ignored = new List<string>();
             var misplaced = new List<string>();
             var mods = Collect(install, dataDir, enabled, ignored, misplaced);
+            var active = enabled.Where((_, i) => mods[i].Count > 0).ToList();   // NOT ORIGINAL (Lua): without the mods that are only Lua
+            if (active.Count == 0 && language.Count == 0) return new Result(install, active, 0, 0, ignored, misplaced);
             mods.Insert(0, language);   // language data first; enabled community mods still win, and keep their save identity
 
             // relative path (lower case, '/') -> path in the working copy, so a mod lands on the install's spelling
@@ -115,7 +119,7 @@ namespace HPEngine.Packaging
                     }
                     Link(dest, file);
                 }
-            return new Result(work, enabled, replaced, added, ignored, misplaced, Newer(install, mods.Skip(1)));
+            return new Result(work, active, replaced, added, ignored, misplaced, Newer(install, mods.Skip(1)));
         }
 
         // The enabled mods' Unreal packages saved with a newer package version than the install's System/Engine.u (e.g. HP2
@@ -198,23 +202,35 @@ namespace HPEngine.Packaging
                 string dir = FindDir(modsDir, name)
                     ?? throw new ModOverlayException($"mod \"{name}\" is enabled in {Path.Combine(dataDir, ConfigName)} " +
                         $"but there is no folder {Path.Combine(modsDir, name)}");
+                bool lua = IsLuaMod(dir);   // NOT ORIGINAL (Lua)
                 var files = Directory.GetDirectories(dir)
                     .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
-                    .Where(f => !Path.GetFileName(f).StartsWith('.'))
+                    .Where(f => !Path.GetFileName(f).StartsWith('.') && !(lua && IsLua(f)))
                     .Select(f => (f, Path.GetRelativePath(dir, f))).ToList();
-                misplaced.AddRange(files.Where(f => !gameDirs.Contains(f.Item2.Split(Path.DirectorySeparatorChar)[0]))
-                    .Select(f => Path.GetRelativePath(modsDir, f.f)));
+                var outside = files.Where(f => !gameDirs.Contains(f.Item2.Split(Path.DirectorySeparatorChar)[0]))
+                    .Select(f => Path.GetRelativePath(modsDir, f.f)).ToList();
+                misplaced.AddRange(outside);
                 foreach (string f in Directory.GetFiles(dir).Where(f => !Path.GetFileName(f).StartsWith('.')))
                 {
+                    if (lua && (IsLua(f) || Path.GetFileName(f).Equals("mod.ini", StringComparison.OrdinalIgnoreCase))) continue;
                     extDirs ??= ExtDirs(install);
                     if (extDirs.TryGetValue(Path.GetExtension(f), out string gameDir)) files.Add((f, Path.Combine(gameDir, Path.GetFileName(f))));
                     else ignored.Add(Path.GetRelativePath(modsDir, f));
                 }
-                if (files.Count == 0) throw new ModOverlayException($"mod \"{name}\": {dir} has no game files");
+                if (lua && files.Count == outside.Count) files.Clear();   // nothing the game would open
+                else if (files.Count == 0) throw new ModOverlayException($"mod \"{name}\": {dir} has no game files");
                 mods.Add(files);
             }
             return mods;
         }
+
+        // NOT ORIGINAL (Lua): a mod with a main.lua directly in its folder; its script files; and whether an enabled mod is
+        // nothing but Lua to the game (Prepare leaves it out of Result.Active).
+        public static bool IsLuaMod(string modDir) => FindFile(modDir, "main.lua") is not null;
+        public static bool IsLua(string file) => Path.GetExtension(file).Equals(".lua", StringComparison.OrdinalIgnoreCase);
+        public static bool IsOnlyLua(string install, string name) =>
+            FindDir(Path.Combine(install, ModsDirName), name) is string dir && IsLuaMod(dir)
+            && Collect(install, "", new List<string> { name }, new List<string>(), new List<string>())[0].Count == 0;
 
         // Extension -> game directory from the install's Default.ini [Core.System] Paths=../<Dir>/*.<ext> (the first line
         // for an extension wins, as in the search order), plus .int -> System. Same file as Core's DefaultIniPath:

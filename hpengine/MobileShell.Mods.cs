@@ -245,6 +245,7 @@ namespace HPEngine
             {
                 var lines = new List<(string, Rgb)>();
                 void Note(string s, Rgb ink) { foreach (string l in Wrap(s, smallPx, false, textW)) lines.Add((l, ink)); }
+                if (m.Scripts) Note(Tr.T("runs scripts"), pal.Dim);   // NOT ORIGINAL (Lua)
                 if (m.Refusal != null) Note(PhoneText.Of(m.Refusal), Warn);
                 else if (!m.Present) Note(ModsIni.Missing(new[] { new ModEntry(m.Name, true, false) }) ?? "", Warn);
                 if (data.Notes.TryGetValue(m.Name, out var own)) foreach (string s in own) Note(PhoneText.Of(s), Warn);

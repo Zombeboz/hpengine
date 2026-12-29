@@ -67,6 +67,44 @@ static partial class T
         finally { try { Directory.Delete(tmp, true); } catch (IOException) { } }
     }
 
+    // NOT ORIGINAL (Lua): mods with a main.lua. Their scripts and mod.ini are no game files: no notice about them, and a mod with
+    // nothing else is no reason for "saved with other mods".
+    static void LuaMods()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "lua-mods-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var game = Path.Combine(tmp, "game");
+            foreach (var f in new[] { "game/System/Default.ini", "game/HPEngineData/x", "game/Save/x", "src/One/main.lua", "src/One/mod.ini", "src/One/lib/part.lua", "src/Two/main.lua", "src/Two/mod.ini", "src/Two/lib/part.lua" })
+            { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(tmp, f))); File.WriteAllText(Path.Combine(tmp, f), "x"); }
+            foreach (var n in new[] { "One", "Two" }) Eq("lua: added " + n, null, ModsIni.Add(game, Path.Combine(tmp, "src", n)));
+            Check("lua: with its subfolder", File.Exists(Path.Combine(game, "Mods", "One", "lib", "part.lua")));
+            var mods = new[] { new ModEntry("One", true, true), new ModEntry("Two", true, true) };
+            ModsIni.Save(game, mods);
+            Seq("lua: no misplaced files", Array.Empty<string>(), ModsIni.Misplaced(game, mods));
+            Eq("lua: the mods can be placed, without a conflict", 0, ModOverlay.Conflicts(game, Path.Combine(game, "HPEngineData")).Count);
+            File.WriteAllBytes(Path.Combine(game, "Save", "save0.hp1sav"), SaveHead(5));
+            Seq("lua: a save made without them fits", Array.Empty<string>(), ModsNotice.Lines(game, mods));
+
+            // which game a mod is for: its mod.ini, else HP2 for a Lua mod
+            void Game(string mod, string ini) => File.WriteAllText(Path.Combine(game, "Mods", mod, "mod.ini"), ini);
+            Directory.CreateDirectory(Path.Combine(game, "Mods", "Files"));
+            Eq("lua: no word about the game", "One is made for HP2, not for this game", ModsIni.OtherGame(game, 1, mods[0]));
+            Eq("lua: HP2 then", null, ModsIni.OtherGame(game, 2, mods[0]));
+            Game("One", "[Mod]\nName=One\ngame = hp1, HP2\n");
+            Eq("lua: for both", null, ModsIni.OtherGame(game, 1, mods[0]));
+            var files = new ModEntry("Files", false, true);
+            Eq("a file mod without mod.ini", null, ModsIni.OtherGame(game, 1, files));
+            Game("Files", "[Mod]\nGame=HP2\n");
+            Eq("a file mod for HP2", "Files is made for HP2, not for this game", ModsIni.OtherGame(game, 1, files));
+            Game("Files", "[Mod]\nGame=Unreal\n");
+            Eq("a mod.ini of something else", null, ModsIni.OtherGame(game, 1, files));
+            Check("only a Lua mod runs scripts", ModsIni.RunsScripts(game, mods[0]) && !ModsIni.RunsScripts(game, files));
+            fired.Add("mods:lua");
+        }
+        finally { Directory.Delete(tmp, true); }
+    }
+
     // The HP2 tab's Mods page: list, add, switch, remove — on HP2's folders, HP1's untouched.
     static void Hp2Mods()
     {
@@ -117,7 +155,17 @@ static partial class T
             Click("Hp2Back");
             Check("hp2 mods: Back to HP2's menu", Find<StackPanel>(w, "Hp2Panel").IsVisible && Find<Button>(w, "Hp2NewGame") != null);
             fired.Add("hp2:newer-engine");
-            Click("TabHp1");
+            // a Lua mod: marked, and named as one for the other game where it is added on the wrong tab
+            var lua = Path.Combine(tmp, "src", "LuaMod"); Directory.CreateDirectory(lua); File.WriteAllText(Path.Combine(lua, "main.lua"), "");
+            Eq("lua: added for HP2", null, ModsIni.Add(h2, lua));
+            Click("ModsRow"); Click("RefreshMods");
+            Check("lua: marked, no other line", Find<Border>(w, "ModScripts_LuaMod") != null && Find<Border>(w, "ModScripts_RetailMap") == null && Find<TextBlock>(w, "ModOtherGame_LuaMod") == null);
+            Click("TabHp1"); Click("ModsRow");
+            w.AddMod(lua); Dispatcher.UIThread.RunJobs();
+            const string wrong = "LuaMod is made for HP2, not for this game";
+            Check("lua: added to HP1", Find<TextBlock>(w, "ErrorText").Text == wrong && Find<TextBlock>(w, "ModOtherGame_LuaMod")?.Text == wrong, Find<TextBlock>(w, "ErrorText").Text);
+            Directory.Delete(Path.Combine(g, "Mods", "LuaMod"), true);
+            Click("RefreshMods"); Click("ModsBack");
             Check("hp2 mods: HP1's list unchanged", Find<StackPanel>(w, "ReadyPanel").IsVisible && Find<TextBlock>(w, "ModsSummary").Text == "0 of 1 on"
                 && Find<TextBlock>(w, "ModNewer_Hp1Mod") == null);
             w.Close();

@@ -1234,7 +1234,11 @@ namespace HP1.UEScript
             if (ReferenceEquals(level, _travelTakenLevel) && string.Equals(next, _travelTakenUrl, StringComparison.Ordinal))
                 return false;
             items = level.GetZ(PK.bNextItems);
-            UEUrl target = UEUrl.Parse(LastUrl, next, UEUrl.Relative);
+            if (ParseTravelUrl(next, UEUrl.Relative) is not { } target)   // NOT ORIGINAL (Lua)
+            {
+                (_travelTakenLevel, _travelTakenUrl, _serverTravelBrowsing, url) = (level, next, true, next);
+                return true;
+            }
             if (target.HasOption("restart")) target = LastUrl.Copy();
             _travelRestart = string.Equals(next, "?RESTART", StringComparison.OrdinalIgnoreCase);
             _capturedUrl = target;
@@ -1248,6 +1252,23 @@ namespace HP1.UEScript
         }
         UEObject _travelTakenLevel; string _travelTakenUrl;
         bool _serverTravelBrowsing;
+
+        // NOT ORIGINAL (Lua): the last request is a URL of a kind that is not ported (another computer, http:), such as a script can put
+        // into a door. While a Lua mod is loaded the host treats it as a map that is missing: the original's Browse fails too and the old level plays on.
+        internal bool TravelUrlUnusable { get; private set; }
+
+        UEUrl ParseTravelUrl(string next, int type)
+        {
+            TravelUrlUnusable = false;
+            try { return UEUrl.Parse(LastUrl, next, type); }
+            catch (NotSupportedException e) when (UEModGuard.Loaded)
+            {
+                TravelUrlUnusable = true;
+                _travelRestart = false;
+                Log($"travel_take next={next} unusable: {e.Message}");
+                return null;
+            }
+        }
 
         // Original: Engine.dll ?Tick@UGameEngine@@UAEXM@Z [HP1 0x103a11f0..0x103a124c] [HP2 0x103aa329..0x103aa38d] (the
         // server-travel block right after `call [edx+0xb0]` Browse): GLevel is RE-READ (`mov ebx,[ebx+0x70]` HP1,
@@ -1277,7 +1298,7 @@ namespace HP1.UEScript
             string next = _openRequestUrl;
             _openRequestUrl = null;   // TravelURL = "" after Browse
             items = _openRequestItems;   // Viewport.bTravelItems (+0xa4)
-            UEUrl target = UEUrl.Parse(LastUrl, next, _openRequestType);   // Viewport.TravelType (+0x94)
+            if (ParseTravelUrl(next, _openRequestType) is not { } target) { url = next; return true; }   // NOT ORIGINAL (Lua); Viewport.TravelType (+0x94)
             if (target.HasOption("restart")) target = LastUrl.Copy();
             _travelRestart = string.Equals(next, "?RESTART", StringComparison.OrdinalIgnoreCase);
             _capturedUrl = target;
@@ -1295,7 +1316,9 @@ namespace HP1.UEScript
             new(UEPropNameComparer.Instance);
         UEUrl _capturedUrl;
         bool _travelRestart;
+        internal bool TravelIsRestart => _travelRestart;   // NOT ORIGINAL (Lua)
         string _openRequestUrl;
+        public bool ClientTravelPending => !string.IsNullOrEmpty(_openRequestUrl);   // NOT ORIGINAL (Lua)
         int _openRequestType = UEUrl.Partial;
         bool _openRequestItems;
 
@@ -1818,6 +1841,11 @@ namespace HP1.UEScript
         // MUST be collected before teardown: export walks the live actors of the old level
         // (shipped does it in Browse, before LoadMap), and the gate inside is LevelInfo.bNextItems.
 
+        // NOT ORIGINAL (Lua): the level is about to be torn down; its actors are still there.
+        public Action LevelEnding;
+        // NOT ORIGINAL (Lua): runs once, when the old level is gone and before any script of the next one.
+        internal Action AfterTeardown;
+
         // Step 2: tear down the previous world.
         // ResetWorld WITHOUT interp does not clear interp.SpawnLog (it explains there why that
         // is required). Player references must die with the world too: the pawn belonged to the
@@ -1825,6 +1853,7 @@ namespace HP1.UEScript
         // player's owner.
         public void TeardownPlayWorld(UEInterpreter interp)
         {
+            LevelEnding?.Invoke();   // NOT ORIGINAL (Lua)
             // With a live GLevel, UGameEngine::LoadMap calls NotifyLevelChange
             // (vtable +0xcc, call 0x1039c9fe) — after loading the new map's package and
             // BEFORE detaching the old level from the viewport; the travel set export
@@ -1841,6 +1870,8 @@ namespace HP1.UEScript
             if (Viewport is not null) Viewport.Props.Put("Actor", null);
             if (interp is not null) interp.PlayerHarry = null;
             ResetWorld(interp);
+            (Action then, AfterTeardown) = (AfterTeardown, null);   // NOT ORIGINAL (Lua), as the next
+            then?.Invoke();
         }
 
         // ── UGameEngine::NotifyLevelChange (Engine.dll 0x1039c050) ──────────

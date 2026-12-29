@@ -1,0 +1,29 @@
+# The console key, a line, Enter and the console key, twice; the first line again with the arrow up. Then K. The edit box takes characters only while a key is down.
+60 key GRAVE down
+60 text `
+61 key GRAVE up
+65 key A down
+65 text luaallow network
+66 key A up
+68 key RETURN down
+69 key RETURN up
+70 key UP down
+71 key UP up
+72 key RETURN down
+73 key RETURN up
+74 key GRAVE down
+74 text `
+75 key GRAVE up
+90 key GRAVE down
+90 text `
+91 key GRAVE up
+95 key A down
+95 text luadeny second
+96 key A up
+98 key RETURN down
+99 key RETURN up
+104 key GRAVE down
+104 text `
+105 key GRAVE up
+120 key K down
+121 key K up

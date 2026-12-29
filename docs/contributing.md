@@ -60,6 +60,7 @@ SPIRV-Cross versions that reproduce the committed blobs byte for byte are listed
 |---|---|---|
 | `dotnet build hpengine/HPEngine.csproj -c Release` | no | everything compiles (Core, frontend) |
 | `sh hpengine/tests/run_all.sh` | no | every test project in `hpengine/tests/` (in the public repository: the ones that need no game files, e.g. `CoreNativesTests`, `HudTests`, `PacingTests`, `SpritesTests`); exit 0 when all pass |
+| `HP2_GAME=<game folder> sh hpengine/tests-game/run_lua.sh <case> <map> <ticks>` | yes | one case of `hpengine/tests-game/mods/`: a Lua mod in the real game (Harry Potter 2), without a window |
 | `sh hpengine/tests/style_check.sh <base commit>` | no | C# files you changed get no more whitespace findings than before (`.editorconfig`) |
 | `--selftest-gpu out.png` (with `SDL_VIDEO_DRIVER=offscreen` on a headless machine) | no | the main shader, pipelines and blending against values computed from the formulas; needs a GPU or lavapipe; exit 0 pass, 1 fail, 2 no GPU, 3 refused |
 | `sh hpengine/shaders/build.sh --check` | no | committed blobs match the HLSL source (needs DXC and SPIRV-Cross) |

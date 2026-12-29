@@ -247,7 +247,7 @@ namespace HP1.UEScript
             // separates directories (System\CUTSCENES\00001PrivetIntro.int; names case-insensitive).
             string rel = name.Replace('\\', Path.DirectorySeparatorChar);
             if (s_aheadDir == SystemDir && s_ahead.TryGetValue(name.Replace('/', '\\'), out var ahead) && ahead is not null) parsed = ahead;
-            else if (UEInstallPath.File(Path.Combine(SystemDir, rel)) is { } path)   // case-insensitive, like Windows
+            else if ((UEModGuard.Loaded ? UESafePath.Inside(SystemDir, SystemDir, rel) : Path.Combine(SystemDir, rel)) is { } full && UEInstallPath.File(full) is { } path)   // case-insensitive, like Windows; Inside: NOT ORIGINAL (Lua)
             {
                 long read0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 parsed = ParseIni(LoadFileToString(path));

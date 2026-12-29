@@ -648,11 +648,20 @@ namespace HP1.UEScript
 
         public int LinkCount(int handle) => _linkCount.TryGetValue(handle, out int n) ? n : 0;
 
-        public void Add(int handle, Vector3 boxMin, Vector3 boxMax)
+        // NOT ORIGINAL (Lua): the most cells one actor may be linked to, set once mods are there (HPEngine.Lua/GameWorld.cs). A box has up
+        // to 0x4000 cells per axis, so a size that a script chose could fill the memory. Without mods there is no bound, as shipped.
+        public static long MaxLinks = long.MaxValue;
+
+        static bool TooLarge(int x0, int x1, int y0, int y1, int z0, int z1)
+            => x1 >= x0 && y1 >= y0 && z1 >= z0 && (long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > MaxLinks;
+
+        // False: the box is above MaxLinks and the actor is in no cell, so nothing collides with it.
+        public bool Add(int handle, Vector3 boxMin, Vector3 boxMax)
         {
             int x0 = CellIndex(boxMin.x), x1 = CellIndex(boxMax.x);
             int y0 = CellIndex(boxMin.y), y1 = CellIndex(boxMax.y);
             int z0 = CellIndex(boxMin.z), z1 = CellIndex(boxMax.z);
+            if (TooLarge(x0, x1, y0, y1, z0, z1)) return false;
             for (int ix = x0; ix <= x1; ix++)
                 for (int iy = y0; iy <= y1; iy++)
                     for (int iz = z0; iz <= z1; iz++)
@@ -663,6 +672,7 @@ namespace HP1.UEScript
                         _linkCount.TryGetValue(handle, out int n);
                         _linkCount[handle] = n + 1;
                     }
+            return true;
         }
 
         public void Remove(int handle, Vector3 boxMin, Vector3 boxMax)
@@ -670,6 +680,7 @@ namespace HP1.UEScript
             int x0 = CellIndex(boxMin.x), x1 = CellIndex(boxMax.x);
             int y0 = CellIndex(boxMin.y), y1 = CellIndex(boxMax.y);
             int z0 = CellIndex(boxMin.z), z1 = CellIndex(boxMax.z);
+            if (TooLarge(x0, x1, y0, y1, z0, z1)) { if (LinkCount(handle) > 0) RemoveAll(handle); return; }   // NOT ORIGINAL (Lua)
             for (int ix = x0; ix <= x1; ix++)
                 for (int iy = y0; iy <= y1; iy++)
                     for (int iz = z0; iz <= z1; iz++)

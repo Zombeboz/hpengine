@@ -1,0 +1,7 @@
+[lua] > luaallow network
+[lua] network was not allowed to use the network: HPEngine could not open a window to ask you
+[lua] luaallow must be typed by hand, all of it, and then Enter: not pasted, taken from the lines before, or changed with the arrow keys
+[lua] luadeny: second may not use the network
+[lua] > luadeny second
+[lua] [second] first	404
+[lua] [second] then	the player has not allowed this mod to use the network: type luaallow second in the game console

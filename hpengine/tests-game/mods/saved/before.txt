@@ -1,0 +1,4 @@
+--lua
+@CASE@
+--probe-exec-at
+10:savegame 1

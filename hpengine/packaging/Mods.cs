@@ -113,6 +113,37 @@ public static class ModsIni
             ? HPEngine.Packaging.ModOverlay.NewerHp2Engine(m.Name) : null;
     }
 
+    // NOT ORIGINAL (Lua): whether the mod runs scripts of its own (a main.lua), for the mark on its row.
+    public static bool RunsScripts(string gameDir, ModEntry m) =>
+        HPEngine.Packaging.ModOverlay.FindDir(HPEngine.Packaging.ModInstall.ModsDir(gameDir), m.Name) is string dir && HPEngine.Packaging.ModOverlay.IsLuaMod(dir);
+
+    // NOT ORIGINAL (Lua): the line of a mod made for another game: its mod.ini names games ("Game=HP1, HP2") and not this one
+    // (1 or 2), or it is a Lua mod that names none, which is for HP2 (HPEngine.Lua/ModManifest.cs). null: it is for this game,
+    // or nothing says which.
+    public const string OtherGameText = "%@ is made for %@, not for this game";
+    public static string OtherGame(string gameDir, int game, ModEntry m) =>
+        Games(gameDir, m) is { Length: > 0 } games && !games.Contains("HP" + game) ? Tr.F(OtherGameText, m.Name, string.Join(", ", games)) : null;
+
+    static string[] Games(string gameDir, ModEntry m)
+    {
+        if (HPEngine.Packaging.ModOverlay.FindDir(HPEngine.Packaging.ModInstall.ModsDir(gameDir), m.Name) is not string dir) return null;
+        string[] games = HPEngine.Packaging.ModOverlay.IsLuaMod(dir) ? new[] { "HP2" } : null;
+        try
+        {
+            if (HPEngine.Packaging.ModOverlay.FindFile(dir, "mod.ini") is not string ini || new FileInfo(ini).Length > 64 << 10) return games;
+            bool inMod = false;
+            foreach (var line in File.ReadLines(ini))
+            {
+                if (Section(line, out var section)) { inMod = section.Equals("Mod", StringComparison.OrdinalIgnoreCase); continue; }
+                int eq = line.IndexOf('=');
+                if (inMod && eq > 0 && line[..eq].Trim().Equals("Game", StringComparison.OrdinalIgnoreCase))
+                    games = line[(eq + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(g => g.ToUpperInvariant()).ToArray();
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return games?.All(g => g is "HP1" or "HP2" or "HP3") == true ? games : null;   // anything else: not our kind of mod.ini
+    }
+
     // Why HP2's Play cannot start: the first enabled such mod (as Missing); null: none.
     public static string NewerEngine(string gameDir, IEnumerable<ModEntry> mods) =>
         mods.Where(m => m.Enabled && m.Present).Select(m => NewerEngine(gameDir, m)).FirstOrDefault(t => t != null) is string t
@@ -135,8 +166,9 @@ public static class ModsIni
         {
             var dir = modDirs.FirstOrDefault(d => Path.GetFileName(d).Equals(m.Name, StringComparison.OrdinalIgnoreCase));
             if (dir == null) continue;
+            bool lua = HPEngine.Packaging.ModOverlay.IsLuaMod(dir);   // NOT ORIGINAL (Lua): its .lua files are not for the game
             int n = Directory.GetDirectories(dir).Where(d => !gameDirs.Contains(Path.GetFileName(d)))
-                .Sum(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Count(f => !Path.GetFileName(f).StartsWith('.')));
+                .Sum(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Count(f => !Path.GetFileName(f).StartsWith('.') && !(lua && HPEngine.Packaging.ModOverlay.IsLua(f))));
             if (n > 0)
                 lines.Add((n == 1 ? $"1 file of {m.Name} is" : $"{n} files of {m.Name} are")
                     + $" not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/{m.Name}");
@@ -299,6 +331,13 @@ public static class ModsNotice
             catch (UnauthorizedAccessException) { continue; }
             slots.Add((n + 1, ReadSlot(head)));
         }
-        return Lines(mods.Where(m => m.Enabled).Select(m => m.Name).ToList(), slots);
+        return Lines(mods.Where(m => m.Enabled && !OnlyLua(m.Name)).Select(m => m.Name).ToList(), slots);
+
+        // NOT ORIGINAL (Lua): saves do not record a mod that is only Lua (ModOverlay.Prepare).
+        bool OnlyLua(string name)
+        {
+            try { return HPEngine.Packaging.ModOverlay.IsOnlyLua(game, name); }
+            catch (Exception e) when (e is HPEngine.Packaging.ModOverlayException or IOException or UnauthorizedAccessException) { return false; }
+        }
     }
 }

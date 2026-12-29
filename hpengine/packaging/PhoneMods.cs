@@ -12,7 +12,8 @@ using HPEngine.Launcher;
 namespace HPEngine.Packaging
 {
     // Refusal: HP2's "made for a newer HP2 engine" line, else null.
-    public sealed record ModRow(string Name, bool Enabled, bool Present, string Refusal);
+    // Scripts: it is a Lua mod (NOT ORIGINAL (Lua)).
+    public sealed record ModRow(string Name, bool Enabled, bool Present, string Refusal, bool Scripts = false);
 
     public sealed class PhoneMods
     {
@@ -35,7 +36,7 @@ namespace HPEngine.Packaging
         List<ModEntry> Load() => ModsIni.Load(Root, DataDir);
 
         // Enabled mods first, in apply order (a later one wins), then the others by name.
-        public List<ModRow> Rows() => Load().Select(m => new ModRow(m.Name, m.Enabled, m.Present, Game == 2 ? ModsIni.NewerEngine(Root, m) : null)).ToList();
+        public List<ModRow> Rows() => Load().Select(m => new ModRow(m.Name, m.Enabled, m.Present, Game == 2 ? ModsIni.NewerEngine(Root, m) : null, ModsIni.RunsScripts(Root, m))).ToList();
 
         // Each change returns its error text, null: done.
         public string SetEnabled(string name, bool on) => Change(name, (mods, i) =>
@@ -94,6 +95,7 @@ namespace HPEngine.Packaging
             foreach (var m in mods)
             {
                 var lines = ModsIni.Misplaced(Root, new[] { m });
+                if (ModsIni.OtherGame(Root, Game, m) is string other) lines.Insert(0, other);   // NOT ORIGINAL (Lua)
                 lines.AddRange(conflicts.Where(l => l.StartsWith(m.Name + " and ", StringComparison.OrdinalIgnoreCase)));
                 if (lines.Count > 0) notes[m.Name] = lines;
             }

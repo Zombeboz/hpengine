@@ -1529,6 +1529,7 @@ namespace HP1.UEScript
         // OPEN passes (TRAVEL_Partial, 0); PlayerPawn.ClientTravel passes its own.
         internal void RequestClientTravel(string url, int travelType, bool items)
         {
+            if (UEModGuard.RefusesTravel(url)) return;   // NOT ORIGINAL (Lua)
             _openRequestUrl = url ?? "";
             _openRequestType = travelType;
             _openRequestItems = items;
@@ -1550,8 +1551,9 @@ namespace HP1.UEScript
         // Engine.dll ?execSaveGameSaveInfo@AActor@@QAEXAAUFFrame@@QAX@Z [HP1 0x10413d10] [HP2 0x104224e0] (0x10422586) and
         // Engine.dll ?execLoadGameSaveInfo@AActor@@QAEXAAUFFrame@@QAX@Z [HP1 0x10413f70] [HP2 0x10422760] (0x1042284a);
         // otherwise HP1's: a NULL Info gives 0 before the path is made (load only), the record and the answer the same.
+        // NOT ORIGINAL (Lua): with a Lua mod null for a name that is not a file of that directory; neither body opens it.
         public static string GameSaveInfoPath(string saveDir, string name)
-            => Path.Combine(saveDir, name ?? "");
+            => UESafePath.Allows(name) ? Path.Combine(saveDir, name ?? "") : null;
 
         // Original: Core.dll not exported: appInit's save-slot tail [HP2 0x101571a2..0x10157249] (after the "SAVESLOT="
         // string 0x101b981c; the same text as ?appSetSaveSlotDir@@YAPBGH@Z [HP2 0x101566e0], which nothing calls):
@@ -1564,7 +1566,7 @@ namespace HP1.UEScript
 
         public static bool WriteGameSaveInfo(string path, UEObject info)
         {
-            if (info is null) return false;
+            if (info is null || path is null || UEModGuard.Refuses("saving the save info")) return false;   // path, guard: NOT ORIGINAL (Lua)
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -1611,7 +1613,7 @@ namespace HP1.UEScript
             int dot = name.IndexOf('.');
             if (dot >= 0) name = name.Substring(0, dot);
             foreach (string leaf in new[] { name + ".bmp", "Default.bmp" })
-                if (UEInstallPath.File(Path.Combine(systemDir, "Thumbnails", leaf)) is { } src && new FileInfo(src).Length > 0)
+                if (UESafePath.Allows(leaf) /* NOT ORIGINAL (Lua) */ && UEInstallPath.File(Path.Combine(systemDir, "Thumbnails", leaf)) is { } src && new FileInfo(src).Length > 0)
                 {
                     UEFileManager.Copy(Path.Combine(slotDir, "Save0.bmp"), src);   // (1, 1, 0, 0): read-only cleared, failure silent
                     return;
@@ -1645,7 +1647,23 @@ namespace HP1.UEScript
         }
 
         // The port's save body (D-01, own format): `SaveGame N` writes and `open saveN.usa` reads this file.
-        public static string SaveBodyPath(string saveDir, string stem) => Path.Combine(saveDir, stem + ".hp1sav");
+        // NOT ORIGINAL (Lua): with a Lua mod null for a name that is no file of that folder. A script can put any name into a travel URL.
+        public static string SaveBodyPath(string saveDir, string stem) => UESafePath.Allows(stem + ".hp1sav") ? Path.Combine(saveDir, stem + ".hp1sav") : null;
+
+        // NOT ORIGINAL (Lua): what Lua mods store with a save (HPEngine.Lua/SavedFile.cs), beside it. Dropped when a save replaces the one it belongs to.
+        public static string LuaDataPath(string savePath) => savePath + ".lua.json";
+        public static void DropLuaData(string savePath)
+        {
+            string path = LuaDataPath(savePath);
+            try
+            {
+                if (!File.Exists(path)) return;
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
 
         // execLoadGameSaveInfo reads through CreateFileReader(path, 0, *GNull) (Engine.dll.c:121752): a short file
         // is not an error the script sees. FArchiveFileReader::Serialize (FFileManagerWindows; the copy in Editor.dll,

@@ -30,6 +30,8 @@ namespace HP1.Core
         // Bumped whenever the package catalogue changes (RegisterPackage of a new package, ReleaseLevelPackage): caches
         // of answers read from the catalogue outside the registry compare it.
         public int Generation { get; private set; }
+        // NOT ORIGINAL (Lua): a package was catalogued or released. Comes when the catalogue is whole again.
+        public static Action Changed;
 
         // Whether the registry knows a package with this name. Needed for an honest
         // DynamicLoadObject answer: "no object" and "package not loaded" are different facts,
@@ -143,6 +145,7 @@ namespace HP1.Core
             var package = HP1.UEScript.UEPackageOpen.Load(path, System.IO.FileAccess.Read);
             package.InitializePackage(flags);
             RegisterPackage(package);
+            Changed?.Invoke();   // NOT ORIGINAL (Lua)
             return package;
         }
 
@@ -214,7 +217,9 @@ namespace HP1.Core
 
         public void RegisterLevelPackage(UnrealPackage package)
         {
-            if (RegisterPackage(package)) _levelPackages.Add(package);
+            if (!RegisterPackage(package)) return;
+            _levelPackages.Add(package);
+            Changed?.Invoke();   // NOT ORIGINAL (Lua)
         }
 
         // The one release routine of the registry: every table that can hold the package's objects or an answer computed
@@ -244,6 +249,7 @@ namespace HP1.Core
             foreach (UClass cls in classes)
                 if (_rankOwner.TryGetValue(cls.Name, out UClass owner) && ReferenceEquals(owner, cls))
                 { _loadRank.Remove(cls.Name); _rankOwner.Remove(cls.Name); }
+            Changed?.Invoke();   // NOT ORIGINAL (Lua)
             return classes;
         }
 
@@ -545,7 +551,7 @@ namespace HP1.Core
             UnrealPackage table = FindPackage(parts[0]) ?? ResourceExportTable(parts[0]);
             // no file: GetPackageLinker returns NULL without a throw only for a package with a DLL handle (+0x2c, LOAD_AllowDll),
             // then StaticFindObject looks among its native objects (not ported: loud); otherwise PackageNotFound -> None
-            if (table?.Exports is null && _packages.Count > 0 && UEInstallPath.File(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_packages[0].FullPackageName), parts[0] + ".dll")) is not null)
+            if (table?.Exports is null && _packages.Count > 0 && HP1.UEScript.UESafePath.Allows(parts[0] + ".dll") /* NOT ORIGINAL (Lua) */ && UEInstallPath.File(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_packages[0].FullPackageName), parts[0] + ".dll")) is not null)
                 throw new NotSupportedException($"HP3 StaticLoadObject '{name}': a package with a DLL and no file is not ported");
             if (table?.Exports is null) return null;
             if (ResourcePackageFile(parts[0]) is { } file && file.EndsWith(".unr", StringComparison.OrdinalIgnoreCase))

@@ -620,6 +620,8 @@ namespace HP1.UEScript
             // fallback path below.
             FnMemo memo = MemoOf(fn);
             CallPlan plan = memo.Plan(fn);
+            // NOT ORIGINAL (Lua): a mod's hook around this function (UEScriptHooks). Before the empty body, which it can fill.
+            if (_anyHook && memo.HasHook(fn) && HookFor(obj, fn, memo, plan) is { } hook) return InvokeHook(obj, fn, plan.Params, args, hook);
             if (!plan.IsNative && memo.IsEmptyBody(fn))
             {
                 UEHp3Perf.AddD(UEHp3Perf.Count.EmptyCall);
@@ -957,7 +959,7 @@ namespace HP1.UEScript
         // shipped (fatal like the original, D-13).
         const int RunawayLimit = 10_000_000;
         static int _runawayJumps;
-        public static void InitRunaway() => _runawayJumps = 0;
+        public static void InitRunaway(int jumps = 0) => _runawayJumps = jumps;   // jumps: NOT ORIGINAL (Lua), to go on where the game was
         public static int RunawayJumpsForTest => _runawayJumps;
         internal void CountRunawayJump(UEFrame frame)
         {
@@ -1284,6 +1286,13 @@ namespace HP1.UEScript
             {
                 if (_empty == 0) _empty = UEInterpreter.IsEmptyBody(fn) ? (byte)1 : (byte)2;
                 return _empty == 1;
+            }
+            // NOT ORIGINAL (Lua): only whether, not the hook itself: that would stay in memory after Clear.
+            int _hookVersionSeen = -1; bool _hasHook;
+            public bool HasHook(UFunction fn)
+            {
+                if (_hookVersionSeen != _hookVersion) { _hasHook = UEScriptHooks.Has(fn); _hookVersionSeen = _hookVersion; }
+                return _hasHook;
             }
             bool _guardKnown; RefGuardBody _guard;
             public RefGuardBody RefGuard(UEInterpreter interp, UFunction fn)
