@@ -315,7 +315,7 @@ namespace HP1.UEScript
             {
                 // From the last target's centre while the cursor rests on it: the cursor reaches it through MouseScale*Delta in
                 // floats and may stop a hair short (448, 223.99998), which put the target itself ahead of the cursor and made
-                // the press pick it again (a dead press; pad audit 2026-12-16). HP3's GuiNavStep measures the same way.
+                // the press pick it again (a dead press; pad audit 2026-12-16).
                 var last = found.Find(c => ReferenceEquals(c.W, _navTarget));
                 if (Math.Abs(last.X - mx) < 0.5f && Math.Abs(last.Y - my) < 0.5f) (mx, my) = (last.X, last.Y);
                 pick = PickInDirection(found, mx, my, dir, mx == last.X && my == last.Y ? last.W : null);
@@ -343,7 +343,7 @@ namespace HP1.UEScript
         }
 
         // COLUMN FIRST — NOT ORIGINAL (pad proposals P3, author 2026-12-16 by the coordinator's recommendation; D-75). HP1 / HP2
-        // UWindow menus only (HP3's GuiNavStep keeps the plain pick): among the candidates in front, those whose span across the
+        // UWindow menus only (HP3's GUI menus have their own grid, UE2Gui.PadLayout): among the candidates in front, those whose span across the
         // pressed direction overlaps the current target's (its column for Up / Down, its row for Left / Right; the cursor's
         // point when it does not rest on a target) win, by the same score; with none in that lane, the whole half-plane as
         // before. So Down from a key row goes to the next row of the same column, not to a nearer control beside it.

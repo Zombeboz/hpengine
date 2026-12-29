@@ -570,6 +570,17 @@ public sealed partial class MainWindow : Window
     readonly StackPanel _gameRows = new() { Name = "GameRows" };
     readonly Border _mainCard = new(), _settingsGameCard = new() { Name = "SettingsGame" };
     readonly ContentControl _mainCardHost = new(), _settingsCardHost = new();
+    readonly Border _startMapLine = new() { Height = 1, Background = Th.Hairline }, _modsLine = new() { Height = 1, Background = Th.Hairline };
+    // A row's hairline shows only between two shown rows; a game card without a shown row is not shown (the Language row is
+    // hidden without a choice, author 2026-12-28).
+    bool AnyGameRow => _languageRow.IsVisible || _startMapBox.IsVisible || _modsRow.IsVisible;
+    void GameRowsShown()
+    {
+        _startMapLine.IsVisible = _startMapBox.IsVisible && _languageRow.IsVisible;
+        _modsLine.IsVisible = _modsRow.IsVisible && (_languageRow.IsVisible || _startMapBox.IsVisible);
+        _mainCard.IsVisible = AnyGameRow;
+        _settingsGameCard.IsVisible = !Teaser && (AnyGameRow || _editionDetail.IsVisible);
+    }
     void BuildReadyPanel()
     {
         _languageRow.Margin = new Thickness(16, 0, 8, 0);
@@ -587,8 +598,10 @@ public sealed partial class MainWindow : Window
         var chev = Glyph24(Chev, Th.Dim, 16); Grid.SetColumn(chev, 3); row.Children.Add(chev);
         _modsRow.Content = row;
         _modsRow.Click += (_, _) => OpenMods();
-        Control Line(Control above) { var l = new Border { Height = 1, Background = Th.Hairline }; l.Bind(IsVisibleProperty, above.GetObservable(IsVisibleProperty)); return l; }
-        foreach (var c in new Control[] { _languageRow, Line(_startMapBox), _startMapBox, Line(_modsRow), _modsRow }) _gameRows.Children.Add(c);
+        foreach (var c in new Control[] { _languageRow, _startMapLine, _startMapBox, _modsLine, _modsRow }) _gameRows.Children.Add(c);
+        foreach (var c in new Control[] { _languageRow, _startMapBox, _modsRow })
+            c.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) GameRowsShown(); };
+        GameRowsShown();
         _mainCard.Child = _mainCardHost; _mainCard.Background = Th.Surface; _mainCard.BorderBrush = Th.Stroke; _mainCard.BorderThickness = new Thickness(1); _mainCard.CornerRadius = new CornerRadius(14); _mainCard.ClipToBounds = true;
         _mainCardHost.Content = _gameRows;
         _readyPanel.Children.Add(_mainCard);
@@ -738,7 +751,8 @@ public sealed partial class MainWindow : Window
 
     void RefreshSettings()
     {
-        _settingsGameCard.IsVisible = _filesCard.IsVisible = _resetCard.IsVisible = !Teaser;
+        _filesCard.IsVisible = _resetCard.IsVisible = !Teaser;
+        GameRowsShown();
         foreach (var (b, v, e) in _settingsRows) { b.IsVisible = v?.Invoke() ?? true; b.IsEnabled = e?.Invoke() ?? true; }
         // a row's hairline: none above the first shown row of its card
         foreach (var (rows, _) in _settingsCards)
@@ -830,12 +844,13 @@ public sealed partial class MainWindow : Window
 
     // The game card's Language row for the selected tab (Launcher.swift tabLanguageEntries): the same chooser on every tab
     // (GameLanguage.cs). HP1: its data's language folders; HP2 / HP3: the installed language and the disc's others that setup
-    // keeps in Languages/<code> (DECISIONS 2026-12-17, option (a)), written to the tab's data overlay; one language: shown, no choice.
+    // keeps in Languages/<code> (DECISIONS 2026-12-17, option (a)), written to the tab's data overlay; one language: no row.
     string TabLanguageRoot => _hp3Tab ? Hp3Root : _hp2Tab ? Hp2Root : _game;
     string TabLanguageData => Path.Combine(TabDataRoot, HPEngine.Packaging.InstallRoot.DataDirName);
     void RefreshLanguageRow()
     {
         _loadingLanguage = true;
+        bool unavailable = false;   // a chosen language the data no longer has: the row stays, to choose another
         try
         {
             List<string> labels; int index;
@@ -848,7 +863,7 @@ public sealed partial class MainWindow : Window
                 string selected = HPEngine.Packaging.GameLanguage.Selected(_game);
                 labels = _languages.Select(l => Tr.T(l.Label)).Prepend(Tr.T(HPEngine.Packaging.GameLanguage.DefaultLabel)).ToList();
                 index = _languages.FindIndex(l => l.Code == selected) + 1;
-                if (!string.IsNullOrEmpty(selected) && index == 0) { labels.Add(Tr.F("Unavailable (%@)", selected)); index = labels.Count - 1; }
+                if (!string.IsNullOrEmpty(selected) && index == 0) { labels.Add(Tr.F("Unavailable (%@)", selected)); index = labels.Count - 1; unavailable = true; }
             }
             else
             {
@@ -866,7 +881,7 @@ public sealed partial class MainWindow : Window
                     string selected = HPEngine.Packaging.GameLanguage.Selected(root, TabLanguageData);
                     labels = _languages.Select(l => Tr.T(l.Label)).Prepend(Tr.T(HPEngine.Packaging.GameLanguage.DefaultLabel)).ToList();
                     index = _languages.FindIndex(l => l.Code == selected) + 1;
-                    if (!string.IsNullOrEmpty(selected) && index == 0) { labels.Add(Tr.F("Unavailable (%@)", selected)); index = labels.Count - 1; }
+                    if (!string.IsNullOrEmpty(selected) && index == 0) { labels.Add(Tr.F("Unavailable (%@)", selected)); index = labels.Count - 1; unavailable = true; }
                 }
             }
             _language.ItemsSource = labels; _language.SelectedIndex = index;
@@ -875,6 +890,7 @@ public sealed partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { _error = "Could not read game languages: " + e.Message; UpdateBanners(); }
         finally { _loadingLanguage = false; }
+        _languageRow.IsVisible = _languages.Count >= 2 || unavailable;   // nothing to choose: no row (author 2026-12-28)
         _modsRow.IsVisible = !_hp3Tab;   // HP3 has no Mods page (DECISIONS 2026-12-16)
         if (_hp2Tab || _hp3Tab) _startMapBox.IsVisible = false;   // Start map: HP1's
     }

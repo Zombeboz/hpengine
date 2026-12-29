@@ -524,6 +524,9 @@ namespace HP1.UEScript
         // HP2: the DLL-only packages (D3DDrv, ALAudio) UGameEngine::Init has bound so far (UEConsoleCommand's GET of ini:).
         internal readonly HashSet<string> BoundDllPackages = new(StringComparer.OrdinalIgnoreCase);
         internal string InstallSystemDir;
+        // NOT ORIGINAL (author 2026-12-29): the keys whose install value is a port default (UEHp1KeyboardDefaults); null or
+        // empty: none.
+        internal HashSet<string> Hp1KeyboardDefaults;
 
         // HPEngine's own settings — the original has no such section.
         public const string HPEngineSection = "HPEngine";
@@ -557,9 +560,11 @@ namespace HP1.UEScript
         public int? LogicHz => Get(ScopeSystem, HPEngineSection, LogicHzKey) switch { "30" => 30, "60" => 60, _ => null };
 
         public const string MsaaKey = "Msaa";
-        public int Msaa
-            => int.TryParse(Get(ScopeSystem, HPEngineSection, MsaaKey), out int v) && v is 1 or 2 or 4 or 8 ? v
-                : 8;
+        public int Msaa => MsaaOr(8);
+        int MsaaOr(int missing) => int.TryParse(Get(ScopeSystem, HPEngineSection, MsaaKey), out int v) && v is 1 or 2 or 4 or 8 ? v : missing;
+        // NOT ORIGINAL (author 2026-12-28, DECISIONS "HP3 anti-aliasing"): the same key for HP3's 3D world (UE2GpuDevice).
+        public const int Hp3MsaaDefault = 8;   // THE HP3 DEFAULT with no key (8 = on as in HP1/HP2; 1 = off): one line, to be settled by the Steam Deck measurement
+        public int Hp3Msaa => MsaaOr(Hp3MsaaDefault);
 
         // NOT ORIGINAL (D-44): the interface scale, an integer (pixels stay crisp). Standard = max(1, H/480) (a canvas of
         // about 480 rows, 640x480 proportions); the Options item "Interface Size" (the Object Detail frame,

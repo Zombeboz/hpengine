@@ -99,20 +99,21 @@ static partial class T
             }
             fired.Add("redesign:language-hp2-hp3");
 
-            // Settings on every tab: Game (+ its rows), Launcher, Files, Reset and remove; HP3 without the Mods row
-            foreach (var (t, mods) in new[] { ("TabHp1", true), ("TabHp2", true), ("TabHp3", false) })
+            // Settings on every tab: Game (+ its rows), Launcher, Files, Reset and remove; HP3 without the Mods row; the Language
+            // row only with a choice (HP1 here has one language, HP2 and HP3 two)
+            foreach (var (t, mods, lang) in new[] { ("TabHp1", true, false), ("TabHp2", true, true), ("TabHp3", false, true) })
             {
                 Click(t);
                 Click("SettingsButton");
                 bool cards = Find<Border>(w, "SettingsGame").IsEffectivelyVisible && Find<Button>(w, "CheckUpdates").IsEffectivelyVisible
                     && Find<Button>(w, "OpenSaves").IsEffectivelyVisible && Find<Button>(w, "ResetSettings") is { IsEffectivelyVisible: true, IsEnabled: true }
                     && Find<Button>(w, "ResetPad") is { IsEffectivelyVisible: true, IsEnabled: true } && Find<Button>(w, "RemoveGame").IsEffectivelyVisible;
-                bool rows = Find<Grid>(w, "GameLanguageRow").IsEffectivelyVisible && Find<Button>(w, "ModsRow").IsEffectivelyVisible == mods;
+                bool rows = Find<Grid>(w, "GameLanguageRow").IsEffectivelyVisible == lang && Find<Button>(w, "ModsRow").IsEffectivelyVisible == mods;
                 Console.WriteLine($"branch settings:{t} cards={cards} rows={rows}");
                 Check($"settings {t}: the four cards (Game, Launcher, Files, Reset and remove), Reset rows enabled", cards && !Find<Border>(w, "ShotFrame").IsVisible);
-                Check($"settings {t}: the Game card's rows (Language{(mods ? ", Mods" : ", no Mods")})", rows);
+                Check($"settings {t}: the Game card's rows ({(lang ? "Language" : "no Language without a choice")}{(mods ? ", Mods" : ", no Mods")})", rows);
                 Click("SettingsBack");
-                Check($"settings {t}: Back gives the page back with the game card under the primary", !w.SettingsOpen && Find<StackPanel>(w, "ReadyPanel").IsVisible && Find<Grid>(w, "GameLanguageRow").IsEffectivelyVisible);
+                Check($"settings {t}: Back gives the page back with the game card under the primary", !w.SettingsOpen && Find<StackPanel>(w, "ReadyPanel").IsVisible && Find<Grid>(w, "GameLanguageRow").IsEffectivelyVisible == lang && Find<StackPanel>(w, "GameRows").IsEffectivelyVisible);
             }
             // Settings stays open across a tab switch; Mods closes it
             Click("TabHp1"); Click("SettingsButton"); Click("TabHp2");

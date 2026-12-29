@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.7 — 2026-12-29
+
+Added (not as in the original):
+
+- Prisoner of Azkaban: smooth edges of the 3D world (anti-aliasing), on by default. Options > Advanced has a new
+  **Anti-aliasing** row: Off, 2x, 4x, 8x. A change takes effect the next time you start the game; a graphics card that
+  does not support the chosen level uses its highest one below it.
+
+Changed (not as in the original):
+
+- Prisoner of Azkaban, gamepad in the menus: the d-pad or the left stick now moves by rows and columns, and a move in the
+  opposite direction always brings you back. LB / RB switch the tabs at the top of the book, LT / RT the sections of
+  Options. A slider changes only after you take hold of it with A (Left / Right change it, A or B lets go), so a stray
+  press no longer changes a setting. On the Load Game page a save is one stop that A loads; its chapter list is the
+  arrow to the right of it. B goes one step back: closes a list, lets go of a slider, closes the menu.
+- Prisoner of Azkaban: **Restore Default Settings** is in the same place, the bottom left, in every section of Options.
+  In Sound & Video the **View Credits** button moved to the middle column to make room for it.
+- Launcher: the **Language** row of a game is shown only when there is a choice (two languages or more).
+- Philosopher's Stone, keyboard: W, A, S, D now move and turn like the arrow keys. Jump is on Space and the right mouse
+  button; Ctrl no longer jumps (bind it on the Controls page if you want it back). The arrows and the mouse work as
+  before. The broom boost moved from A to Shift (it is also on the right mouse button, as in the original). Keys you
+  already changed on the Controls page stay as you set them.
+
+Fixed:
+
+- Windows: when the save folder was given to the game with `/` in its path, the saved state of the level was deleted
+  right after it was written. By dore0062 (#50).
+
 ## 1.5.6 — 2026-12-28
 
 Fixed:

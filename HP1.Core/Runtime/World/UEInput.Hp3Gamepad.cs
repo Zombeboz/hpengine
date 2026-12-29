@@ -15,10 +15,18 @@
 //     joystick-button paths, UGUIController::NativeKeyEvent -> XControllerEvent, read GUIMultiComponent.Links past its four
 //     entries for the button codes: the Xbox build's, undefined on PC), held ones are released; A is LeftMouse (the click),
 //     B and Start are Escape, the right stick moves the GUI cursor (MouseX / MouseY axis events, as the DirectInput mouse:
-//     NativeKeyEvent adds Delta * MenuMouseSens), and a d-pad press moves the cursor onto the nearest clickable control
-//     in that direction (UE2Gui.PadTargets; the choice and the repeat are HP1's, UEInput.MenuNav.cs); a slider gets the cursor
-//     on its thumb, Left / Right step it by its keyboard path and A there sends nothing; an open combo list is modal (Up / Down
-//     over its rows, A picks, B closes it instead of Escape); see GuiPadStep (author 2026-12-14, tools/hp3/pad_menu_check.py);
+//     NativeKeyEvent adds Delta * MenuMouseSens). The menu scheme (author 2026-12-28, DECISIONS "HP3 menus: gamepad
+//     navigation by rows and columns"; UE2Gui.PadLayout, tools/hp3/pad_pages_check.py):
+//       - the d-pad and the left stick walk the page's content as a grid: Up / Down within a column, Left / Right within a
+//         row, a move and its opposite return; the first press on a page goes to its first stop (the repeat is HP1's,
+//         UEInput.MenuNav.cs);
+//       - LB / RB: the previous / next tab of the page's first tab strip (the menu book's top row), LT / RT of its second (the
+//         Options sub-tabs), from anywhere on the page: the cursor goes onto the tab and LeftMouse clicks it; no wrap;
+//       - a slider: the cursor on its thumb; A grabs it (the slider's SetFocus: the state a mouse click leaves it in, in which
+//         the GUI's own keyboard path steps it), then Left / Right step it by that path (IK_Left / IK_Right) and Up / Down do
+//         nothing; A or B releases (LoseFocus). Not grabbed, Left / Right move on like anywhere else;
+//       - an open combo list is modal (Up / Down over its rows, A picks, B closes it instead of Escape);
+//       - B, one step back: an open list, else a grabbed slider, else Escape;
 //   * in the game: B is Enter (Use | BypassCutscene | EndCreaturePossess, also the movie skip key), Start Escape (ShowMenu),
 //     the right stick MouseX / MouseY (MouseX=Count bXAxis | Axis aMouseX Speed=6.0: the look and the hippogriff's steering);
 //   * defaults (Hp3GamepadDefaultBindings) are the key dispatch's fallback while a pad is connected; a [Engine.Input] Joy* line
@@ -88,6 +96,19 @@ namespace HP1.UEScript
 
             var open = menu ? UE2Gui.PadOpenList(ctl) : default;
             UEObject waiting = menu && open.List is null ? Hp3ControlsWaiting(ctl) : null;
+            // a grab ends when its slider is no longer the stop under the cursor (the right stick, a page change, an open list)
+            UEObject onSlider = menu && open.List is null && waiting is null ? PadSlider(ctl, script) : null;
+            if (_padGrab is not null && !ReferenceEquals(onSlider, _padGrab)) GuiRelease(ctl, script, cause);
+            // LB / RB / LT / RT: an edge steps a tab strip
+            uint shoulders = (Has(PadLeftShoulder) ? 1u : 0) | (Has(PadRightShoulder) ? 2u : 0) | (g.LeftTrigger > TriggerPressed ? 4u : 0) | (g.RightTrigger > TriggerPressed ? 8u : 0);
+            uint shoulderDown = shoulders & ~_padShouldersPrev;
+            _padShouldersPrev = shoulders;
+            if (menu && open.List is null && waiting is null && shoulderDown != 0)
+            {
+                int bit = System.Numerics.BitOperations.TrailingZeroCount(shoulderDown);
+                GuiTabStep(ctl, script, bit / 2, (bit & 1) == 0 ? -1 : 1, cause);
+            }
+            else if (!menu) _padClick = 0;
             foreach (int b in new[] { PadSouth, PadEast, PadStart })
             {
                 bool was = (_padPrev & (1u << b)) != 0;
@@ -97,9 +118,11 @@ namespace HP1.UEScript
                     // B on an open combo list closes the list (its combo's HideListBox, the body a click elsewhere reaches through
                     // InternalListDeActivate) instead of sending Escape, which would close the whole menu page
                     if (b == PadEast && open.List is not null) { script.Event(open.Combo, "HideListBox"); _padLatch[b] = "-"; }
-                    // A on the slider the d-pad put the cursor on sends no click: a click only sets the value under the cursor
-                    // (InternalOnMousePressed -> InternalCapturedMouseMove), which would round the stepped value to the pixel
-                    if (b == PadSouth && menu && open.List is null && PadSlider(ctl, script) is not null) _padLatch[b] = "-";
+                    // B on a grabbed slider releases it; A releases it too, and on a slider not grabbed grabs it. Neither sends
+                    // a click: a click only sets the value under the cursor (InternalOnMousePressed -> InternalCapturedMouseMove),
+                    // which would round the stepped value to the pixel
+                    else if ((b == PadSouth || b == PadEast) && _padGrab is not null) { GuiRelease(ctl, script, cause); _padLatch[b] = "-"; }
+                    else if (b == PadSouth && onSlider is not null) { GuiGrab(onSlider, script); _padLatch[b] = "-"; }
                 }
                 else if (!Has(b)) _padLatch[b] = null;
             }
@@ -117,7 +140,11 @@ namespace HP1.UEScript
                 }
                 else if (_padVirtualDown.Remove(key)) cause(ik, InputAction.Release, 0f);
             }
-            Virtual("LeftMouse", 1, Latched("LeftMouse"));
+            // a tab step's click: the press two polls after the cursor's move (the frame between resets the GUI's cursor to the OS
+            // cursor, which gets the move with the next tick's window events), the release on the poll after
+            if (_padClick > 0 && --_padClick == 1 && !(menu && ReferenceEquals(ctl.GetProp("ActiveControl"), _padClickOn)
+                    && UE2Gui.PadInside(_padClickOn, ctl.GetF("MouseX"), ctl.GetF("MouseY")))) _padClick = 0;
+            Virtual("LeftMouse", 1, Latched("LeftMouse") || _padClick == 1);
             Virtual("Enter", 13, Latched("Enter"));
             Virtual("Escape", 27, Latched("Escape"));
 
@@ -136,21 +163,22 @@ namespace HP1.UEScript
                 if (my != 0f) cause(0xe5, InputAction.Axis, my);
             }
 
+            // the left stick's directions: down while past the WinDrv dead zone (0.2 of the range) that way
+            float sx = JoystickAxis((uint)(g.LeftX + 32768), 1f, true), sy = JoystickAxis((uint)(g.LeftY + 32768), -1f, true);
             int dpad = Has(PadDPadUp) ? 0 : Has(PadDPadRight) ? 1 : Has(PadDPadDown) ? 2 : Has(PadDPadLeft) ? 3 : -1;
+            // in a menu the left stick is the d-pad (its stronger axis)
+            if (menu && dpad < 0 && (sx != 0f || sy != 0f)) dpad = Math.Abs(sy) >= Math.Abs(sx) ? (sy > 0f ? 0 : 2) : (sx > 0f ? 1 : 3);
             if (menu) GuiListPoll(ctl, script, open, cause);
             else _guiListOpen = _guiListPlaced = false;
-            UEObject slider = menu && (dpad == 1 || dpad == 3) && open.List is null ? PadSlider(ctl, script) : null;
-            // a held Left / Right on a slider steps it every poll after the first delay (one step is 1% of its range); the d-pad
-            // does not move the cursor while the Controls page waits for a pad key
-            MenuNavRepeat(menu, waiting is null ? dpad : -1, d => GuiPadStep(ctl, script, open, slider, d, cause), slider is null ? NavRepeatInterval : 0f);
+            // a held Left / Right on a grabbed slider steps it every poll after the first delay (one step is 1% of its range);
+            // the d-pad does not move the cursor while the Controls page waits for a pad key
+            MenuNavRepeat(menu, waiting is null ? dpad : -1, d => GuiPadStep(ctl, script, open, d, cause), _padGrab is null ? NavRepeatInterval : 0f);
 
             uint keys = 0;
             foreach (var (button, slot) in JoySlots)
                 if (Has(button) && (button != PadSouth || menu || _padLatch[PadSouth] == "")) keys |= 1u << (slot - 1);
             if (g.LeftTrigger > TriggerPressed) keys |= 1u << (JoyLeftTrigger - 1);
             if (g.RightTrigger > TriggerPressed) keys |= 1u << (JoyRightTrigger - 1);
-            // the left stick's directions: down while past the WinDrv dead zone (0.2 of the range) that way
-            float sx = JoystickAxis((uint)(g.LeftX + 32768), 1f, true), sy = JoystickAxis((uint)(g.LeftY + 32768), -1f, true);
             if (sy > 0f) keys |= 1u << (JoyStickUp - 1);
             if (sy < 0f) keys |= 1u << (JoyStickDown - 1);
             if (sx < 0f) keys |= 1u << (JoyStickLeft - 1);
@@ -212,11 +240,10 @@ namespace HP1.UEScript
         // A d-pad step in a GUI menu. An open combo list is modal: Up / Down move the cursor onto the previous / next item's row
         // (the value is not changed until A: a step through Interface Size would rescale the menu at every item), scrolling the
         // list by its scroll bar (WheelUp / WheelDown: MoveGripBy(1), the mouse wheel's path) past the shown rows; A clicks the row
-        // (InternalListClick: SetIndex, OnChange, the list closes); Left / Right do nothing. Left / Right with the cursor on the
-        // slider the d-pad put it on step that slider by its keyboard path (IK_Left / IK_Right: GUISlider.InternalOnKeyEvent ->
-        // Adjust -> OnChange) and the cursor follows its thumb. Else the cursor moves onto a control (GuiNavStep).
-        void GuiPadStep(UEObject ctl, IUE2GuiScript script, (UEObject Combo, UEObject List) open, UEObject slider, int dir,
-            Func<int, InputAction, float, bool> cause)
+        // (InternalListClick: SetIndex, OnChange, the list closes); Left / Right do nothing. On a grabbed slider Left / Right
+        // step it by its keyboard path (IK_Left / IK_Right: GUISlider.InternalOnKeyEvent -> Adjust -> OnChange) and the cursor
+        // follows its thumb; Up / Down do nothing. Else the cursor moves onto a stop (GuiNavStep).
+        void GuiPadStep(UEObject ctl, IUE2GuiScript script, (UEObject Combo, UEObject List) open, int dir, Func<int, InputAction, float, bool> cause)
         {
             if (open.List is not null)
             {
@@ -228,10 +255,11 @@ namespace HP1.UEScript
                 GuiListShow(ctl, script, open.List, cause);
                 return;
             }
-            if (slider is not null)
+            if (_padGrab is not null)
             {
-                UE2Gui.PadKey(slider, dir == 3 ? (byte)0x25 : (byte)0x27, script);
-                var (sx, sy) = UE2Gui.PadSliderPoint(slider);
+                if (dir != 1 && dir != 3) return;
+                UE2Gui.PadKey(_padGrab, dir == 3 ? (byte)0x25 : (byte)0x27, script);
+                var (sx, sy) = UE2Gui.PadSliderPoint(_padGrab);
                 GuiCursorTo(ctl, sx, sy, cause);
                 return;
             }
@@ -243,7 +271,48 @@ namespace HP1.UEScript
         {
             if (_navTarget is not UEObject t || !UEInterpreter.ClassIsA(t.Class, "GUISlider")) return null;
             float cx = ctl.GetF("MouseX"), cy = ctl.GetF("MouseY");
-            return UE2Gui.PadInside(t, cx, cy) && UE2Gui.PadTargets(ctl, script).Exists(c => ReferenceEquals(c.C, t)) ? t : null;
+            return UE2Gui.PadInside(t, cx, cy) && UE2Gui.PadLayout(ctl, script).Stops.Exists(c => ReferenceEquals(c.C, t)) ? t : null;
+        }
+
+        // A grabbed slider (A on it): focused, as a mouse click leaves it (UGUIComponent::MousePressed: SetFocus; the look the
+        // slider's style draws for MSAT_Focused), so the player sees which slider Left / Right change. Released (A, B, or the
+        // cursor leaving it): LoseFocus, then the hover the cursor's place gives (LookUnderCursor, the mouse path's body).
+        UEObject _padGrab;
+        void GuiGrab(UEObject slider, IUE2GuiScript script)
+        {
+            _padGrab = slider;
+            script.Event(slider, "SetFocus", (UEObject)null);
+            Log($"pad_grab {slider.GetProp("Name")}");
+        }
+        void GuiRelease(UEObject ctl, IUE2GuiScript script, Func<int, InputAction, float, bool> cause)
+        {
+            UEObject slider = _padGrab;
+            _padGrab = null;
+            if (ctl is null || !ReferenceEquals(ctl.GetProp("FocusedControl"), slider)) return;
+            script.Event(slider, "LoseFocus", (UEObject)null);
+            UE2Gui.LookUnderCursor(ctl, 0f, 0f, script);
+            Log($"pad_release {slider.GetProp("Name")}");
+        }
+
+        // LB / RB (strip 0) and LT / RT (strip 1): the tab before / after the shown one in that strip of the page gets the
+        // cursor and, two polls later, a LeftMouse click (PollGamepadHp3), as a mouse opens it. No strip, or no tab that way:
+        // nothing (the row does not wrap).
+        uint _padShouldersPrev;
+        int _padClick;
+        UEObject _padClickOn;
+        void GuiTabStep(UEObject ctl, IUE2GuiScript script, int strip, int step, Func<int, InputAction, float, bool> cause)
+        {
+            UE2Gui.PadPage page = UE2Gui.PadLayout(ctl, script);
+            if (strip >= page.Strips.Count) { Log($"pad_tab strip={strip} step={step} pick=none (no strip)"); return; }
+            var (tabs, current) = page.Strips[strip];
+            int to = current + step;
+            Log($"pad_tab strip={strip} step={step} pick={(current < 0 || to < 0 || to >= tabs.Count ? "none" : tabs[to].GetProp("Name"))}");
+            if (current < 0 || to < 0 || to >= tabs.Count) return;
+            if (_padGrab is not null) GuiRelease(ctl, script, cause);
+            var at = UE2Gui.PadTargets(ctl, script).Find(c => ReferenceEquals(c.C, tabs[to]));
+            GuiCursorTo(ctl, at.X, at.Y, cause);
+            _padClickOn = tabs[to];
+            _padClick = 4;
         }
 
         // Once per poll in a menu: a combo list that opened gets the cursor on its selected item's row (the first item when none)
@@ -266,8 +335,8 @@ namespace HP1.UEScript
             }
             else if (_guiListBack && _navTarget is UEObject t)
             {
-                var back = UE2Gui.PadTargets(ctl, script).Find(c => ReferenceEquals(c.C, t));
-                if (back.C is not null) GuiCursorTo(ctl, back.X, back.Y, cause);
+                UE2Gui.PadStop back = UE2Gui.PadLayout(ctl, script).Stops.Find(c => ReferenceEquals(c.C, t));
+                if (back is not null) GuiCursorTo(ctl, back.X, back.Y, cause);
             }
             // the way back waits a poll too: the pick may have rescaled the page (Interface Size), whose Bounds the next draw sets
             _guiListBack = open.List is null && _guiListOpen;
@@ -289,31 +358,22 @@ namespace HP1.UEScript
             if (UE2Gui.PadListRow(list, _guiListItem) is var (x, y)) GuiCursorTo(ctl, x, y, cause);
         }
 
-        // A d-pad step onto a control: the cursor onto a target (the nearest one when the last target is gone), moved by
-        // MouseX / MouseY axis events of Delta = distance / MenuMouseSens; the direction is taken from the last target's centre
-        // while the cursor is on it (a slider's cursor sits on its thumb), else from the cursor. A slider gets the cursor on
-        // its thumb (PadSliderPoint), where its Left / Right steps show.
+        // A d-pad step onto a stop of the page's grid (UE2Gui.PadLayout): from the stop the cursor is on (the last one the
+        // d-pad went to, or another the right stick put the cursor on), else from the last one, to its neighbour that way;
+        // with no stop of this page yet (the first press, a new page) to the page's first stop. The cursor moves by MouseX /
+        // MouseY axis events of Delta = distance / MenuMouseSens; a slider gets it on its thumb (PadSliderPoint).
         void GuiNavStep(UEObject ctl, IUE2GuiScript script, int dir, Func<int, InputAction, float, bool> cause)
         {
-            List<(UEObject C, float X, float Y)> found = UE2Gui.PadTargets(ctl, script);
+            List<UE2Gui.PadStop> stops = UE2Gui.PadLayout(ctl, script).Stops;
             float cx = ctl.GetF("MouseX"), cy = ctl.GetF("MouseY");
-            int pick = -1;
-            int last = _navTarget is null ? -1 : found.FindIndex(c => ReferenceEquals(c.C, _navTarget));
-            if (last >= 0 && UE2Gui.PadInside(found[last].C, cx, cy)) (cx, cy) = (found[last].X, found[last].Y);
-            if (last < 0)
-            {
-                float best = float.MaxValue;
-                for (int i = 0; i < found.Count; i++)
-                {
-                    float dx = found[i].X - cx, dy = found[i].Y - cy, d = dx * dx + dy * dy;
-                    if (d < best) { best = d; pick = i; }
-                }
-            }
-            else pick = PickInDirection(found, cx, cy, dir);
-            Log($"pad_nav dir={dir} targets={found.Count} pick={(pick < 0 ? "none" : found[pick].C.GetProp("Name"))}");
+            int last = _navTarget is null ? -1 : stops.FindIndex(c => ReferenceEquals(c.C, _navTarget));
+            int from = last < 0 || UE2Gui.PadInside(stops[last].C, cx, cy) ? last : stops.FindIndex(c => UE2Gui.PadInside(c.C, cx, cy));
+            if (from < 0) from = last;
+            int pick = stops.Count == 0 ? -1 : from < 0 ? 0 : stops[from].To[dir];
+            Log($"pad_nav dir={dir} stops={stops.Count} from={(from < 0 ? "none" : stops[from].C.GetProp("Name"))} pick={(pick < 0 ? "none" : stops[pick].C.GetProp("Name"))}");
             if (pick < 0) return;
-            _navTarget = found[pick].C;
-            var (tx, ty) = UEInterpreter.ClassIsA(_navTarget.Class, "GUISlider") ? UE2Gui.PadSliderPoint(_navTarget) : (found[pick].X, found[pick].Y);
+            _navTarget = stops[pick].C;
+            var (tx, ty) = UEInterpreter.ClassIsA(_navTarget.Class, "GUISlider") ? UE2Gui.PadSliderPoint(_navTarget) : (stops[pick].X, stops[pick].Y);
             GuiCursorTo(ctl, tx, ty, cause);
         }
 

@@ -8,14 +8,17 @@ not have.
 **Harry Potter 3 (Prisoner of Azkaban), all not original**
 - Display: Hor+ wide view; menus, loading screens and movies 4:3 with bars; HUD at one scale on wide screens; live
   Alt+Enter and window resizing; the mouse captured in a window; Brightness / Contrast / Gamma also windowed; Interface
-  Size; anisotropic filtering; 44.1 kHz mixer; menu tiles clamped inside their texture; HUD shadow text one screen pixel off.
+  Size; anisotropic filtering; anti-aliasing (MSAA) of the 3D world; 44.1 kHz mixer; menu tiles clamped inside their
+  texture; HUD shadow text one screen pixel off.
 - Text is drawn smooth in the bundled Philosopher (Belleza for Polish and Czech letters, a system font for Chinese and Japanese).
 - Options: a fourth tab "Input 2" (Walking, Turn180, NextSkill, PrevSkill, Mouse Smoothing, Mouse Acceleration, Invert
-  Hippogriff), Ambient Volume, Field of View, Show HUD, Screen Flashes, Shadow Detail (None / Simple / Character), and
-  Restore Default Settings on every page. The original's first-run hardware detection is not run.
+  Hippogriff), Ambient Volume, Field of View, Show HUD, Screen Flashes, Shadow Detail (None / Simple / Character),
+  Anti-aliasing (Off / 2x / 4x / 8x, applied at the next start), and Restore Default Settings on every page. The original's first-run hardware detection is not run.
 - Intro movies skip with Enter, Escape, Space or a click, with no menu flash afterwards.
-- Gamepad (the original has none): defaults, d-pad menu navigation (slots, sliders, lists), pad view of Controls,
-  left trigger jumps like A. Zoom and Center View have no pad button because both do nothing in the original.
+- Gamepad (the original has none): defaults, menu navigation (d-pad by rows and columns, LB / RB for the book's tabs,
+  LT / RT for the sections of Options, A takes hold of a slider), pad view of Controls, left trigger jumps like A.
+  "Restore Default Settings" is at the bottom left of every Options section; on Sound & Video "View Credits" moved to
+  the middle column to make room for it. Zoom and Center View have no pad button because both do nothing in the original.
 - The bought-password portraits open on the first approach. In the original about half of the straight approaches play
   the password line and a door sound and leave the door shut.
 - A student that the game's own spawner leaves without a body (Hogwarts grounds) is removed instead of stopping the game
@@ -103,6 +106,10 @@ not have.
 - One renderer: a `GameRenderDevice` in the game's ini other than D3DDrv or SoftDrv (OpenGLDrv, GlideDrv, a fan renderer)
   does not stop the game; HPEngine draws as with D3DDrv and its log names the ignored value. The ini is left as it is.
   SoftDrv keeps its own settings (no high-detail actors, as in the original's software mode).
+- Philosopher's Stone, keyboard: W, A, S, D move and turn like the arrow keys, which stay as they are, and Space
+  jumps. The original binds only the arrows, jumps on Ctrl and has the broom boost on A; here the boost is on Shift
+  (and stays on the right mouse button, where the original also has it) and Ctrl has no action, so the Controls page
+  shows both Jump keys (Right Mouse or Space). A and Ctrl are the only keys of the original layout that changed. Keys you bound yourself are kept, and a mod's own key file wins over these defaults.
 - Gamepad (the original has no gamepad bindings): the left stick moves and turns like the arrow keys, the right stick moves the
   camera and the menu cursor, the buttons have default actions (layout in [settings](settings.md)); B, Start and the
   right stick are fixed, the other buttons, the triggers, the d-pad and the left stick can be rebound, and a binding
@@ -114,9 +121,9 @@ not have.
 - Gamepad: while a gamepad is in use the Controls page lists its buttons and left-stick directions (defaults
   included) under the connected controller type's names ("Pad A", "Pad Cross", "D-pad Up") and rebinds them like keys;
   with keyboard and mouse it is the original page. HP2 shows the pad view; keys are rebound on HP2's Controls page
-  as in the original. The Launcher's Settings page has "Reset Gamepad Bindings…". In menus the
-  d-pad moves the cursor between controls, changes sliders with Left/Right and steps through open drop-down lists
-  (A picks, B closes).
+  as in the original. The Launcher's Settings page has "Reset Gamepad Bindings…". In the menus of
+  Philosopher's Stone and Chamber of Secrets the d-pad moves the cursor between controls, changes sliders with
+  Left/Right and steps through open drop-down lists (A picks, B closes).
 - HP2 shops (not original, UI improvement): on a vendor's Yes/No bar the cursor starts on Yes, and the d-pad or the
   left stick moves it between Yes (up) and No (down); A presses the button. The right stick still moves the cursor freely.
 - iOS (not original, D-91): on-screen touch controls act as a gamepad (movement and camera sticks, Jump, Cast, Menu)

@@ -85,7 +85,7 @@ namespace HPEngine.Hp3
             public readonly List<(int Tick, string Actor)> Trigger = new();
             // --hp3-pad <tick>:<control>:<ticks held>: a synthetic gamepad (PadControl names) in place of SDL's (D-75 for HP3)
             public readonly List<(int Tick, string Control, int Held)> Pad = new();
-            public bool PadGraph;    // --hp3-pad-graph: with each --hp3-pad log line, the page's pad targets and d-pad moves (Map.PadGraph)
+            public bool PadGraph;    // --hp3-pad-graph: with each --hp3-pad log line, the page's layout for the pad (Map.PadGraph)
             public string PadType;   // --hp3-pad-type <SDL_GamepadType name>: the synthetic pad's type (its Controls page labels)
             public int Ticks;
             public bool Benchmark;   // --hp3-benchmark: the fixed -BENCHMARK step (any tick-addressed check above implies it)
@@ -152,7 +152,12 @@ namespace HPEngine.Hp3
             Console.WriteLine($"[HP3] {map} booted in {sw.ElapsedMilliseconds} ms ({game.Map.Level.Actors.Count(a => a is not null)} actors)");
 
             UE2FinishedFrame frame = null;
-            using var dev = UE2GpuDevice.Create(w, h, o => frame?.Images.GetValueOrDefault(o), false);
+            // NOT ORIGINAL (author 2026-12-28, DECISIONS "HP3 anti-aliasing"): MSAA of the 3D world, the player's [HPEngine] Msaa
+            // (read once on Core's thread; the device lowers it to what it supports)
+            int msaa = 1;
+            try { OnCore(core, () => msaa = UEConfig.Global?.Hp3Msaa ?? UEConfig.Hp3MsaaDefault); }
+            catch (Exception e) { Console.Error.WriteLine($"[HP3] STOP: {e.GetType().Name}: {e.Message}"); return 1; }
+            using var dev = UE2GpuDevice.Create(w, h, o => frame?.Images.GetValueOrDefault(o), false, msaa);
             if (dev is null) { Console.Error.WriteLine("[HP3] " + UE2GpuDevice.Error); return 2; }
             dev.Label = o => frame?.Labels.GetValueOrDefault(o);
             Console.WriteLine($"[HP3] GPU: {dev.Driver}{dev.Adapter}");
@@ -1075,14 +1080,18 @@ namespace HPEngine.Hp3
                 + PadAudit(game, gc);
         }
 
-        // HP3_PAD_AUDIT=1 (tools/hp3/pad_menu_check.py): the page's d-pad targets and every control a mouse handler of which the
-        // page's hit test reaches (UE2Gui.PadTargets / PadMouseControls; read only).
+        // HP3_PAD_AUDIT=1 (tools/hp3/pad_menu_check.py): what the pad reaches on the page (UE2Gui.PadLayout: targets = the d-pad
+        // stops, tabs = the tab strips' click targets the shoulder buttons step, parts = a stop's parts) and every control a
+        // mouse handler of which the page's hit test reaches (UE2Gui.PadMouseControls); read only.
         static string PadAudit(UEHp3Game game, UEObject gc)
         {
             if (Environment.GetEnvironmentVariable("HP3_PAD_AUDIT") != "1" || game.Map.Level.Input.Hp3Gui?.Invoke() is not var (_, script)
                 || script is null) return "";
-            static string Names(List<(UEObject C, float X, float Y)> l) => string.Join(",", l.Select(c => c.C.GetProp("Name")));
-            return $" targets={Names(UE2Gui.PadTargets(gc, script))} mouse={Names(UE2Gui.PadMouseControls(gc, script))}";
+            static string Names(IEnumerable<UEObject> l) => string.Join(",", l.Select(c => c.GetProp("Name")));
+            var page = UE2Gui.PadLayout(gc, script);
+            return $" targets={Names(page.Stops.Select(s => s.C))}"
+                + $" tabs={Names(page.Strips.Take(2).SelectMany(s => s.Tabs.Where((t, i) => i != s.Current)))} parts={Names(page.Parts)}"
+                + $" mouse={Names(UE2Gui.PadMouseControls(gc, script).Select(c => c.C))}";
         }
 
         // --hp3-state-digest (a check aid, read only on the Core thread while it is idle): SHA-256 over every level actor's class,

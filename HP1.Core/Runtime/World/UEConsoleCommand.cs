@@ -50,6 +50,20 @@ namespace HP1.UEScript
         public IEnumerable<KeyValuePair<string, string>> Section(string section)
             => _sections.TryGetValue(section, out Dictionary<string, string> values)
                 ? values : System.Linq.Enumerable.Empty<KeyValuePair<string, string>>();
+
+        // NOT ORIGINAL (author 2026-12-29): the one writer, for UEHp1KeyboardDefaults — a port default takes the place of
+        // the file's value of one key in memory (every pair of the key; added when the file has no such line).
+        internal void SetPortDefault(string section, string key, string value)
+        {
+            if (!_sections.TryGetValue(section, out Dictionary<string, string> values) || !_pairs.TryGetValue(section, out var pairs))
+                throw new InvalidDataException($"[{section}] is not in the ini: no section to hold the default of {key}");
+            string name = key;
+            foreach (string k in values.Keys)
+                if (UEPropNameComparer.Instance.Equals(k, key)) { name = k; break; }
+            values[name] = value;
+            pairs.RemoveAll(kv => UEPropNameComparer.Instance.Equals(kv.Key, key));
+            pairs.Add(new KeyValuePair<string, string>(name, value));
+        }
     }
 
     // AActor::ConsoleCommand.

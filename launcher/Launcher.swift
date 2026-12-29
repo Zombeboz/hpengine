@@ -3491,9 +3491,20 @@ extension Launcher {
     _ = tabLanguageVersion
     return tabLanguageRoot.map { Launcher.languages(game: $0) } ?? []
   }
+  // The Language row shows only with a choice (author 2026-12-28; MainWindow.RefreshLanguageRow): two languages or more, or
+  // HP1's chosen language that its data no longer has (to choose another). The card's other rows: Start map, Mods.
+  var languageRowShown: Bool {
+    let list = tabLanguageList
+    if list.count >= 2 { return true }
+    if hp2Tab || hp3Tab { return false }
+    if let c = language, !c.isEmpty { return !list.contains { $0.code == c } }
+    return false
+  }
+  var startMapRowShown: Bool { !hp2Tab && !hp3Tab && !startMaps.isEmpty }
+  var gameRowsShown: Bool { languageRowShown || startMapRowShown || !hp3Tab }
   var tabLanguageEntries: [(code: String?, label: String)] {
     let list = tabLanguageList
-    if (hp2Tab || hp3Tab) && list.count < 2 { return list.map { (code: $0.code, label: tr($0.label)) } }   // one language: shown, no choice
+    if (hp2Tab || hp3Tab) && list.count < 2 { return list.map { (code: $0.code, label: tr($0.label)) } }   // one language: no row (languageRowShown)
     return Launcher.languageEntries(list, selected: tabLanguage).map { e in
       (code: e.code, label: e.code == nil ? tr(Launcher.languageDefault)
         : list.contains(where: { $0.code == e.code }) ? tr(e.label) : tr("Unavailable (%@)", e.code ?? "")) }
@@ -4159,18 +4170,20 @@ struct MainView: View {
     }.buttonStyle(RowButtonStyle(color: danger ? p.err : nil)).padTarget(id, radius: 0, run).disabled(!enabled)
   }
 
-  // ── The game card's rows: Language (every tab), Start map (HP1, when an enabled mod adds a map), Mods (HP1, HP2).
-  var languageRow: some View {
-    let langs = b.tabLanguageEntries
-    return choiceRow(tr("Language")) {
-      dropDown("language", langs.first { $0.code == b.tabLanguage }?.label ?? langs.first?.label ?? tr(Launcher.languageDefault)) {
-        b.tabLanguageEntries.map { e in PopItem(title: e.label, checked: e.code == b.tabLanguage) { b.setTabLanguage(e.code) } }
-      }.disabled(b.playing || b.running || langs.count < 2)
+  // ── The game card's rows: Language (with a choice), Start map (HP1, when an enabled mod adds a map), Mods (HP1, HP2).
+  @ViewBuilder var languageRow: some View {
+    if b.languageRowShown {
+      let langs = b.tabLanguageEntries
+      choiceRow(tr("Language")) {
+        dropDown("language", langs.first { $0.code == b.tabLanguage }?.label ?? langs.first?.label ?? tr(Launcher.languageDefault)) {
+          b.tabLanguageEntries.map { e in PopItem(title: e.label, checked: e.code == b.tabLanguage) { b.setTabLanguage(e.code) } }
+        }.disabled(b.playing || b.running || langs.count < 2)
+      }
     }
   }
   @ViewBuilder var startMapRow: some View {
-    if !b.hp2Tab && !b.hp3Tab && !b.startMaps.isEmpty {
-      line(false, choiceRow(tr(Launcher.startMapTitle)) {
+    if b.startMapRowShown {
+      line(!b.languageRowShown, choiceRow(tr(Launcher.startMapTitle)) {
         let labels = Launcher.startMapLabels(b.startMaps)
         dropDown("startmap", b.startMaps.firstIndex { $0.map == b.startMap }.map { labels[$0] } ?? tr(Launcher.startMapGame)) {
           [PopItem(title: tr(Launcher.startMapGame), checked: b.startMap == nil) { b.startMap = nil }]
@@ -4182,7 +4195,7 @@ struct MainView: View {
   // The Mods row of a game page (HP1, HP2; none for HP3, DECISIONS 2026-12-16): a summary that opens the Mods page.
   @ViewBuilder var modsRow: some View {
     if !b.hp3Tab {
-      line(false, Button { b.openMods() } label: {
+      line(!b.languageRowShown && !b.startMapRowShown, Button { b.openMods() } label: {
         HStack(spacing: 8) {
           Text(tr("Mods"))
           Spacer()
@@ -4193,7 +4206,7 @@ struct MainView: View {
       }.buttonStyle(RowButtonStyle()).padTarget("mods", radius: 0) { b.openMods() })
     }
   }
-  var gameCard: some View { card { languageRow; startMapRow; modsRow } }
+  @ViewBuilder var gameCard: some View { if b.gameRowsShown { card { languageRow; startMapRow; modsRow } } }
 
   // ── HP1: the game is set up
   var installedView: some View {
@@ -4477,7 +4490,7 @@ struct MainView: View {
       pageHeader(tr("Settings"), primary: true) { b.closeSettings() }
       HStack(alignment: .top, spacing: 16) {
         VStack(spacing: 14) {
-          if game { card(tr("Game"), note: b.tabEditionNote) { languageRow; startMapRow; modsRow } }
+          if game && (b.gameRowsShown || b.tabEditionNote != nil) { card(tr("Game"), note: b.tabEditionNote) { languageRow; startMapRow; modsRow } }
           ForEach(g.filter { $0.key == "launcher" }, id: \.key) { grp in settingsCard(grp) }
         }
         VStack(spacing: 14) { ForEach(g.filter { $0.key != "launcher" }, id: \.key) { grp in settingsCard(grp) } }

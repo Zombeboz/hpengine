@@ -102,7 +102,7 @@ static partial class T
             Button Item(string n) => Find<Button>(w, n);
             Check("hp3 settings: Open saved games, Open logs, Install again, Change game folder, Reset settings, Reset gamepad and Remove game shown and enabled",
                 new[] { "OpenSaves", "OpenLogs", "InstallAgain", "Hp3Folder", "ResetSettings", "ResetPad", "RemoveGame" }.All(n => Item(n) is { IsEffectivelyVisible: true, IsEnabled: true }));
-            Check("hp3 settings: no Mods row in its Game card", !Find<Button>(w, "ModsRow").IsVisible && Find<Border>(w, "SettingsGame").IsEffectivelyVisible);
+            Check("hp3 settings: one language and no Mods row: no Game card", !Find<Button>(w, "ModsRow").IsVisible && !Find<Grid>(w, "GameLanguageRow").IsVisible && !Find<Border>(w, "SettingsGame").IsVisible);
             fired.Add("hp3:menu");
 
             // Remove game on HP3 forgets the chosen folder (hp3-root.txt), the HP3 files untouched; the tab asks for a folder again

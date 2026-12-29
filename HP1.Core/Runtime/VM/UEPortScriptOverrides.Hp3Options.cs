@@ -13,17 +13,23 @@ namespace HP1.UEScript
     // config property the script reads); the defaults are the shipped values, so an untouched game is the original's.
     // The pages' free slots (Tab_Options: 3 columns x 4 rows of label + control, OptionLabel[0..11]):
     //   Sound & Video: slot 11 (under Reverse Stereo) Ambient Volume ([ALAudio.ALAudioSubsystem] AmbientVolume).
-    //   Advanced: slot 2 Field of View (exec FOV: DefaultFOV / DesiredFOV, saved), slot 3 Show HUD ([KWGame.KWHud]
+    //   Advanced: slot 2 Field of View (exec FOV: DefaultFOV / DesiredFOV, saved), slot 7 Show HUD ([KWGame.KWHud]
     //     bDisableHUD), slot 6 Screen Flashes ([WinDrv.WindowsClient] ScreenFlashes); Shadows gets a third item, Simple
-    //     ([WinDrv.WindowsClient] SimpleShadows, read by KWGame.PreBeginPlay into KWPawn.KWAddShadow's bBlobShadow).
+    //     ([WinDrv.WindowsClient] SimpleShadows, read by KWGame.PreBeginPlay into KWPawn.KWAddShadow's bBlobShadow); slot 9
+    //     (under Dynamic Lighting) Anti-aliasing (author 2026-12-28, DECISIONS "HP3 anti-aliasing"): Off / 2x / 4x / 8x =
+    //     [HPEngine] Msaa 1 / 2 / 4 / 8 (UEConfig.Hp3Msaa). The device reads the key once at start (the hint says so) and
+    //     gives its highest supported level not above it; Core does not know the device's levels, so all four are offered.
     //   Input is full (10 keys, mouse speed, invert, reset): a fourth tab, Input 2, is the same Tab_OptionsInput page with the
     //     extra actions (Walking, Turn180, NextSkill, PrevSkill: the shipped [Engine.Input] commands) on its key buttons and
     //     Mouse Smoothing ([Engine.PlayerInput] MouseSmoothingMode), Mouse Acceleration (MouseAccelThreshold) and Invert
     //     Hippogriff (bInvertHippoMouse in the live controller class's section, [HGame.HarryController]) in the freed slots.
     //   Restore Default Settings (author 2026-12-14: asked for a reset-to-defaults button): the original's button is on Input
-    //     only (Tab_OptionsInput.btnReset -> RestoreOriginalMapping); Sound & Video (slot 6) and Advanced (slot 7) get the same
-    //     button, and Input's reset also restores the Input 2 checkboxes. Every value is the shipped Default.ini / DefUser.ini
-    //     one (or the class's defaultproperties where the shipped inis have no key), applied by the control's own mechanism.
+    //     only (Tab_OptionsInput.btnReset -> RestoreOriginalMapping); Sound & Video and Advanced get the same button, and
+    //     Input's reset also restores the Input 2 checkboxes. Every value is the shipped Default.ini / DefUser.ini one (or the
+    //     class's defaultproperties where the shipped inis have no key), applied by the control's own mechanism. One place on
+    //     all four sub-tabs (author 2026-12-28): the shipped btnReset's, slot 3's control place (Tab_OptionsInput.InitComponent:
+    //     ControlLoc[7], the bottom of the left column, above the page's Back corner). Sound & Video's shipped View Credits
+    //     button stood there (btnViewCredits at ControlLoc[7]): it moves to the empty slot 6 (ControlLoc[13]).
     //   Resolution lists the display's modes (HP1/HP2's "GetRes answers the device's modes", DECISIONS 2026-10-01): fullscreen
     //     the desktop's size only, windowed the modes that fit the desktop; Apply keeps the current display mode (Alt+Enter is
     //     the mode switch) instead of the shipped "f".
@@ -322,7 +328,11 @@ namespace HP1.UEScript
             object r = original();
             AddSlider(interp, self, 11, Text("Ambient Volume", "\u0413\u0440\u043E\u043C\u043A\u043E\u0441\u0442\u044C \u043E\u043A\u0440\u0443\u0436\u0435\u043D\u0438\u044F"), "ambient", "InternalOnClick", 0f, 1f, false,
                 F(Console(interp, self, "get ini:Engine.Engine.AudioDevice AmbientVolume")));
-            AddResetButton(interp, self, 6, "reset:soundvid");
+            // View Credits leaves slot 3's control place to the reset button (ResetSlot) and takes slot 6's (its label is empty)
+            UEObject credits = Prop(self, "btnViewCredits"), free = Label(self, 6);
+            credits.SetProp("WinLeft", F(free.GetProp("WinLeft")));
+            credits.SetProp("WinTop", F(free.GetProp("WinTop")) + RowGap);
+            AddResetButton(interp, self, ResetSlot, "reset:soundvid");
             return r;
         }
 
@@ -383,7 +393,7 @@ namespace HP1.UEScript
             const string change = "TabOptionsAdv_OnChange";
             UEObject pc = Owner(interp, self);
             AddSlider(interp, self, 2, Text("Field of View", "\u0423\u0433\u043E\u043B \u043E\u0431\u0437\u043E\u0440\u0430"), "fov", change, FovMin, FovMax, true, F(pc.GetProp("DefaultFOV")));
-            AddCheckBox(interp, self, 3, Text("Show HUD", "\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441"), "hud", change, !DefaultBool(interp, "KWHud", "bDisableHUD"));
+            AddCheckBox(interp, self, 7, Text("Show HUD", "\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441"), "hud", change, !DefaultBool(interp, "KWHud", "bDisableHUD"));
             AddCheckBox(interp, self, 6, Text("Screen Flashes", "\u0412\u0441\u043F\u044B\u0448\u043A\u0438 \u044D\u043A\u0440\u0430\u043D\u0430"), "flashes", change,
                 IsTrue(Console(interp, self, "get ini:Engine.Engine.ViewportManager ScreenFlashes")));
             // Shadows: None / Simple / the shipped "Character" (Projectors on, the hero's shadow drawn from the actor)
@@ -391,9 +401,35 @@ namespace HP1.UEScript
             var levels = self.GetProp("ShadowLevels") as List<object> ?? throw new InvalidOperationException("Tab_OptionsAdvanced: no ShadowLevels");
             Call(interp, cb, "RemoveItem", 0, UEInterpreter.ToInt(Call(interp, cb, "ItemCount")));
             foreach (string s in ShadowsText(levels)) Call(interp, cb, "AddItem", s);
-            AddResetButton(interp, self, 7, "reset:advanced");
+            AddMsaaCombo(interp, self, cb);
+            AddResetButton(interp, self, ResetSlot, "reset:advanced");
             return r;
         }
+
+        // Anti-aliasing: a combo box as the page's own (HPGUIComboBox; `like` = cbShadows gives the look its instance carries:
+        // the style names and what HPGUIComboBox.InitComponent made of them), read-only, the saved level shown.
+        static readonly int[] MsaaLevels = { 1, 2, 4, 8 };
+        static string[] MsaaText => new[] { Text("Off", "\u0412\u044B\u043A\u043B."), "2x", "4x", "8x" };
+
+        static void AddMsaaCombo(UEInterpreter interp, UEObject page, UEObject like)
+        {
+            UEObject cb = AddControl(interp, page, 9, "HGame.HPGUIComboBox", Text("Anti-aliasing", "\u0421\u0433\u043B\u0430\u0436\u0438\u0432\u0430\u043D\u0438\u0435"), "msaa", "TabOptionsAdv_OnChange");
+            foreach (string k in new[] { "StyleName", "EditBoxStyleName", "ArrowStyleName", "ListBoxStyleName", "SelectionMaterial" })
+                cb.SetProp(k, like.GetProp(k));
+            Call(interp, cb, "InitComponent", page.GetProp("Controller"), page);   // the styles of the names set above
+            cb.SetProp("__OnChange__Delegate", new UEDelegate(page, "TabOptionsAdv_OnChange"));
+            string hint = Text("Smooths the edges of the 3D world. Takes effect after the game is restarted. A graphics card without the chosen level uses its highest one below it.",
+                "\u0421\u0433\u043B\u0430\u0436\u0438\u0432\u0430\u043D\u0438\u0435 \u043A\u0440\u0430\u0451\u0432 \u0442\u0440\u0451\u0445\u043C\u0435\u0440\u043D\u043E\u0433\u043E \u043C\u0438\u0440\u0430. \u0412\u0441\u0442\u0443\u043F\u0438\u0442 \u0432 \u0441\u0438\u043B\u0443 \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430 \u0438\u0433\u0440\u044B. \u0415\u0441\u043B\u0438 \u0432\u0438\u0434\u0435\u043E\u043A\u0430\u0440\u0442\u0430 \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u0443\u0440\u043E\u0432\u0435\u043D\u044C, \u0431\u0435\u0440\u0451\u0442\u0441\u044F \u043D\u0430\u0438\u0431\u043E\u043B\u044C\u0448\u0438\u0439 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0439 \u043D\u0438\u0436\u0435 \u043D\u0435\u0433\u043E.");
+            cb.SetProp("Hint", hint);
+            foreach (object part in cb.Props.Select(kv => kv.Value).ToArray())
+                if (part is UEObject c && ReferenceEquals(c.GetProp("MenuOwner"), cb)) c.SetProp("Hint", hint);
+            foreach (string item in MsaaText) Call(interp, cb, "AddItem", item);
+            Call(interp, cb, "ReadOnly", true);
+            ShowMsaa(interp, cb);
+        }
+
+        static void ShowMsaa(UEInterpreter interp, UEObject cb)
+            => Call(interp, cb, "SetText", MsaaText[Array.IndexOf(MsaaLevels, (UEConfig.Global ?? throw new InvalidOperationException("HP3 Options: config not initialized")).Hp3Msaa)]);
 
         static string[] ShadowsText(List<object> levels) => new[] { levels[0] as string ?? "", Text("Simple", "\u041F\u0440\u043E\u0441\u0442\u044B\u0435"), levels[1] as string ?? "" };
 
@@ -427,6 +463,14 @@ namespace HP1.UEScript
             }
             switch (id)
             {
+                case "msaa":
+                    {
+                        int i = Array.IndexOf(MsaaText, Call(interp, (UEObject)sender, "GetText") as string);
+                        if (i >= 0)
+                            (UEConfig.Global ?? throw new InvalidOperationException("HP3 Options: config not initialized")).Set(UEConfig.ScopeSystem,
+                                UEConfig.HPEngineSection, UEConfig.MsaaKey, MsaaLevels[i].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        break;
+                    }
                 case "fov": Console(interp, self, "FOV " + Num(F(((UEObject)sender).GetProp("Value")))); break;
                 case "hud":
                     Call(interp, self, "PlayClickSound");
@@ -486,7 +530,9 @@ namespace HP1.UEScript
             return UEInterpreter.ToBool(UEObject.ClassDefaultScalar(cls, key));
         }
 
-        // The button: the Input page's btnReset (StyleName HPOptBarOne, caption OptionsMenu_138) in the slot's control place.
+        // The button: the Input page's btnReset (StyleName HPOptBarOne, caption OptionsMenu_138) in the slot's control place;
+        // ResetSlot: the slot whose control place is the shipped btnReset's (ControlLoc[7] = slot 3's label place + the row gap).
+        const int ResetSlot = 3;
         static void AddResetButton(UEInterpreter interp, UEObject page, int slot, string id)
         {
             UEObject label = Label(page, slot);
@@ -541,7 +587,8 @@ namespace HP1.UEScript
 
         // Advanced: World / Character Detail (each TextureDetail key the combos write, then "flush" as their OnOpen does),
         // Object Detail (High/SuperHighDetailActors + Level.DetailChange as cbActorDetail), Shadows (Projectors, SimpleShadows),
-        // Dynamic Lighting, Screen Flashes, Field of View (exec FOV of the class's DefaultFOV), Show HUD (KWHud bDisableHUD).
+        // Dynamic Lighting, Screen Flashes, Field of View (exec FOV of the class's DefaultFOV), Show HUD (KWHud bDisableHUD),
+        // Anti-aliasing (the HPEngine key dropped: its default, UEConfig.Hp3MsaaDefault).
         static void Hp3ResetAdvanced(UEInterpreter interp, UEObject page)
         {
             UEObject pc = Owner(interp, page);
@@ -565,8 +612,11 @@ namespace HP1.UEScript
             Console(interp, page, "FOV " + Num(F(UEObject.ClassDefaultScalar(pc.Class, "DefaultFOV"))));
             UClass hudClass = UEObjectConfig.FindClassAnyPackage("KWHud") ?? throw new InvalidOperationException("HP3 Options reset: no class KWHud");
             SetShowHud(interp, pc, !ShippedClassBool(hudClass, "bDisableHUD"));
+            (UEConfig.Global ?? throw new InvalidOperationException("HP3 Options reset: config not initialized"))
+                .Reset(UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEConfig.MsaaKey);
             ReloadPage(interp, page, () =>
             {
+                if (Extra(page, "msaa") is { } aa) ShowMsaa(interp, aa);
                 if (Extra(page, "fov") is { } fov) Call(interp, fov, "SetValue", F(pc.GetProp("DefaultFOV")));
                 if (Extra(page, "hud") is { } hud) Call(interp, hud, "Checked", !DefaultBool(interp, "KWHud", "bDisableHUD"));
                 if (Extra(page, "flashes") is { } fl) Call(interp, fl, "Checked", IsTrue(Console(interp, page, "get ini:Engine.Engine.ViewportManager ScreenFlashes")));

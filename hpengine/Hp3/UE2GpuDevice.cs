@@ -61,6 +61,23 @@ namespace HPEngine.Hp3
         // textures ([HPEngine] Anisotropy, UEConfig.Anisotropy: 16 by default, 0 off). The shipped device samples LINEAR
         // (LevelOfAnisotropy=1); like HP1's, not on canvas draws (HUD, GUI, movies), lightmaps, render targets or cube maps.
         public int Anisotropy;
+        // NOT ORIGINAL (author 2026-12-28, DECISIONS "HP3 anti-aliasing"): multisample anti-aliasing of the 3D world drawn
+        // into the frame, the player's [HPEngine] Msaa (UEConfig.Hp3Msaa), given to Create; MsaaSamples: the device's highest
+        // supported count for the colour and depth formats not above it, as HP1/HP2's Renderer.Create picks it. The shipped
+        // device draws single-sampled. With MsaaSamples > 1 the frame's draws up to its last one that is not a canvas draw
+        // that leaves the depth unread (Pending.Tail) go into a multisampled colour + depth and that pass resolves into the frame's colour; the
+        // canvas draws after it (HUD, GUI, movies' overlays) are drawn single-sampled onto the resolved frame, so their pixels
+        // are the 1x ones, and everything that reads the frame (download, Present, PresentedPixels, the movie surface) reads
+        // resolved pixels. A frame with no such draw (a menu, a movie) is drawn exactly as with MsaaSamples 1. Core's render
+        // targets (shadow bitmaps, scripted textures) stay single-sampled: their texels are sampled, not shown. No
+        // alpha-to-coverage: an alpha-tested texel is cut per pixel by the shader's discard as at 1x, only polygon edges get
+        // the samples. MsaaSamples 1: none of this exists (no extra target, pipeline or pass).
+        public int MsaaSamples { get; private set; } = 1;
+        SDL_GPUTexture* _msColor, _msDepth;
+        readonly Dictionary<PipeKey, nint> _pipesAa = new();   // the pipelines of the multisampled pass, per state as _pipes
+        // the run's count: frames with a multisampled pass, and of those the frames whose multisampled part held canvas draws
+        // (a canvas draw before a later world draw: drawn multisampled, its edges covered per sample), and those draws
+        public long MsFrames, MsCanvasFrames, MsCanvasDraws;
         // The SDL GPU backend SDL picked (vulkan / direct3d12 / metal), for the log; Label: Core's name of a frame object for a
         // refusal (the frame's Labels; null: the object's own ToString), so a refused stage names its texture.
         public string Driver { get; private set; }
@@ -72,7 +89,7 @@ namespace HPEngine.Hp3
         sealed class Pending
         {
             // VOff: the draw's first float in the frame's vertex buffer (-1: a Clear)
-            public int VOff = -1; public int Count; public nint Pipe; public nint[] Tex = new nint[9]; public nint[] Smp = new nint[9];
+            public int VOff = -1; public int Count; public nint Pipe, PipeMs; public bool Tail; public nint[] Tex = new nint[9]; public nint[] Smp = new nint[9];
             public byte[] VU, FU; public float[] World, View, Proj; public bool DebugCamera;
             public int ClearFlags; public uint ClearColor; public float ClearZ;   // a Clear between draws (Count 0)
             public object Target;                                                // SetRenderTarget's target (null: the frame's)
@@ -107,14 +124,14 @@ namespace HPEngine.Hp3
         void ReturnPending()
         {
             for (int i = 0; i < _rented; i++) { var p = _pendingPool[i]; p.World = p.View = p.Proj = null; p.Target = null; p.Cache = null; }
-            _frame.Clear(); _order.Clear(); _vertsUsed = 0; _rented = 0; _idxUsed = 0;
+            _frame.Clear(); _order.Clear(); _vertsUsed = 0; _rented = 0; _idxUsed = 0; _flatPrims = 0;
             VCacheFrameEnd();
         }
         Pending Rent()
         {
             if (_rented == _pendingPool.Count) _pendingPool.Add(new Pending());
             var p = _pendingPool[_rented++];
-            p.VOff = -1; p.Count = 0; p.Pipe = 0; Array.Clear(p.Tex); Array.Clear(p.Smp);
+            p.VOff = -1; p.Count = 0; p.Pipe = 0; p.PipeMs = 0; p.Tail = false; Array.Clear(p.Tex); Array.Clear(p.Smp);
             p.World = p.View = p.Proj = null; p.DebugCamera = false; p.ClearFlags = 0; p.ClearColor = 0; p.ClearZ = 0; p.Target = null; p.Canvas = false; p.SW = 0; p.LBuf = -1;
             p.Cache = null; p.IOff = 0;
             return p;
@@ -168,19 +185,23 @@ namespace HPEngine.Hp3
         public static string Error;
         // standIns: the judges' lists (their objects have no pixels: a labelled checker, and a debug camera for a list with no
         // view); false for a game frame, where a texture without pixels and a draw without a view are refused.
-        public static UE2GpuDevice Create(int w, int h, Func<object, UE2TextureImage> textures, bool standIns)
+        public static UE2GpuDevice Create(int w, int h, Func<object, UE2TextureImage> textures, bool standIns, int msaa = 1)
         {
             var dev = SDL_CreateGPUDevice(Shaders.Supported, false, (byte*)null);
             if (dev == null) { Error = "SDL_CreateGPUDevice: " + SDL_GetError(); return null; }
-            return new UE2GpuDevice(dev, w, h, textures, standIns);
+            return new UE2GpuDevice(dev, w, h, textures, standIns, msaa);
         }
         readonly bool _standIns;
 
-        UE2GpuDevice(SDL_GPUDevice* dev, int w, int h, Func<object, UE2TextureImage> textures, bool standIns)
+        UE2GpuDevice(SDL_GPUDevice* dev, int w, int h, Func<object, UE2TextureImage> textures, bool standIns, int msaa)
         {
             _dev = dev; Width = w; Height = h; _textures = textures; _standIns = standIns;
             Driver = SDL_GetGPUDeviceDriver(dev);
             Adapter = Renderer.AdapterInfo(dev);
+            for (MsaaSamples = msaa; MsaaSamples > 1; MsaaSamples /= 2)
+                if (SDL_GPUTextureSupportsSampleCount(dev, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SampleCount(MsaaSamples))
+                    && SDL_GPUTextureSupportsSampleCount(dev, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SampleCount(MsaaSamples))) break;
+            if (msaa > 1) Console.WriteLine($"GPU: MSAA {MsaaSamples}x of the 3D world (requested {msaa}: [HPEngine] Msaa)");
             var fmt = Shaders.Pick(SDL_GetGPUShaderFormats(dev));
             _vs = Shader(fmt, "vs_main", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
             string[] fe = { "fs_noat", "fs_main", "fs_twonoat", "fs_two", "fs_fastnoat", "fs_fast" }, fb = { "fragnoat", "frag", "fragtwonoat", "fragtwo", "fragfastnoat", "fragfast" };
@@ -211,7 +232,7 @@ namespace HPEngine.Hp3
             // does HP3_VCACHE=0 (a measurement aid: the same frames without the cache, for byte comparisons)
             byte[] gc = Shaders.Load("ue2gather", "comp", fmt);
             byte[] ge = System.Text.Encoding.UTF8.GetBytes("cs_main\0");
-            if (Environment.GetEnvironmentVariable("HP3_VCACHE") == "0") Console.WriteLine("[HP3] GPU vertex cache off (HP3_VCACHE=0)");
+            if (Environment.GetEnvironmentVariable("HP3_VCACHE") == "0" || WireFlat) Console.WriteLine("[HP3] GPU vertex cache off (HP3_VCACHE=0)");
             else fixed (byte* c = gc) fixed (byte* pe = ge)
             {
                 var ci = new SDL_GPUComputePipelineCreateInfo
@@ -233,7 +254,7 @@ namespace HPEngine.Hp3
                 for (int k = 0; k < GatherSlots && _gather != null; k++)
                     if ((_gfill[k] = (nint)SDL_CreateGPUBuffer(_dev, &fci)) == 0) { SDL_ReleaseGPUComputePipeline(_dev, _gather); _gather = null; }
             }
-            if (_gather == null && Environment.GetEnvironmentVariable("HP3_VCACHE") != "0") Console.WriteLine("[HP3] GPU vertex cache off (the gather's compute pipeline refused): " + SDL_GetError());
+            if (_gather == null && Environment.GetEnvironmentVariable("HP3_VCACHE") != "0" && !WireFlat) Console.WriteLine("[HP3] GPU vertex cache off (the gather's compute pipeline refused): " + SDL_GetError());
             Surfaces(w, h);
             // A NULL stage texture: opaque black (what D3D8 drivers return for a stage without a texture).
             _black = Upload(new UE2TextureImage { D3DFormat = UE2TextureData.D3DFMT_A8R8G8B8, Width = 1, Height = 1, Mips = new[] { new byte[] { 0, 0, 0, 255 } } });
@@ -252,6 +273,12 @@ namespace HPEngine.Hp3
             Width = w; Height = h;
             _color = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
             _depth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+            if (MsaaSamples > 1)
+            {
+                _msColor = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, samples: MsaaSamples);
+                _msDepth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, samples: MsaaSamples);
+                if (_msColor == null || _msDepth == null) throw new InvalidOperationException($"MSAA {MsaaSamples}x targets {w}x{h}: " + SDL_GetError());
+            }
             var tb = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = (uint)(w * h * 4) };
             _download = SDL_CreateGPUTransferBuffer(_dev, &tb);
         }
@@ -264,6 +291,7 @@ namespace HPEngine.Hp3
             if (_frame.Count != 0) throw new InvalidOperationException("UE2GpuDevice.Resize inside a frame");
             SDL_WaitForGPUIdle(_dev);
             SDL_ReleaseGPUTexture(_dev, _color); SDL_ReleaseGPUTexture(_dev, _depth); SDL_ReleaseGPUTransferBuffer(_dev, _download);
+            if (_msColor != null) { SDL_ReleaseGPUTexture(_dev, _msColor); SDL_ReleaseGPUTexture(_dev, _msDepth); }
             _movie = null;
             Surfaces(w, h);
         }
@@ -297,9 +325,17 @@ namespace HPEngine.Hp3
             SDL_BindGPUFragmentSamplers(pass, 0, set, count);
         }
 
-        SDL_GPUTexture* Tex(SDL_GPUTextureFormat f, int w, int h, int levels, SDL_GPUTextureUsageFlags usage, bool cube = false)
+        static SDL_GPUSampleCount SampleCount(int n) => n switch
         {
-            var ci = new SDL_GPUTextureCreateInfo { type = cube ? SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_CUBE : SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, format = f, usage = usage, width = (uint)w, height = (uint)h, layer_count_or_depth = cube ? 6u : 1u, num_levels = (uint)levels, sample_count = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1 };
+            8 => SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_8,
+            4 => SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_4,
+            2 => SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_2,
+            _ => SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1,
+        };
+
+        SDL_GPUTexture* Tex(SDL_GPUTextureFormat f, int w, int h, int levels, SDL_GPUTextureUsageFlags usage, bool cube = false, int samples = 1)
+        {
+            var ci = new SDL_GPUTextureCreateInfo { type = cube ? SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_CUBE : SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, format = f, usage = usage, width = (uint)w, height = (uint)h, layer_count_or_depth = cube ? 6u : 1u, num_levels = (uint)levels, sample_count = SampleCount(samples) };
             return SDL_CreateGPUTexture(_dev, &ci);
         }
 
@@ -513,28 +549,36 @@ namespace HPEngine.Hp3
             System.Threading.Tasks.Parallel.For(0, PipeTable.Length, i => { if (_fsVariant[PipeTable[i].FsVariant] != null) made[i] = CreatePipeline(PipeTable[i]); });
             int n = 0;
             for (int i = 0; i < made.Length; i++) if (made[i] != 0) { _pipes[PipeTable[i]] = made[i]; n++; }
-            Console.WriteLine(FormattableString.Invariant($"[HP3] pipelines made before play: {n} of the table's {PipeTable.Length} in {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms"));
+            // and the table again for the multisampled pass (a state is drawn there or on a single-sampled target)
+            if (MsaaSamples > 1)
+            {
+                var madeMs = new nint[PipeTable.Length];
+                System.Threading.Tasks.Parallel.For(0, PipeTable.Length, i => { if (_fsVariant[PipeTable[i].FsVariant] != null) madeMs[i] = CreatePipeline(PipeTable[i], MsaaSamples); });
+                for (int i = 0; i < madeMs.Length; i++) if (madeMs[i] != 0) { _pipesAa[PipeTable[i]] = madeMs[i]; n++; }
+            }
+            Console.WriteLine(FormattableString.Invariant($"[HP3] pipelines made before play: {n} of the table's {PipeTable.Length}{(MsaaSamples > 1 ? $" x 2 (1 and {MsaaSamples} samples)" : "")} in {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms"));
         }
         // A state the table does not hold is made here, inside the frame (counted, and named in the log as a table line): a
         // pipeline carries the blend, depth and cull state, so no pipeline made ahead can draw in its place.
         // The miss is named with the draw that asked for it (its vertex stream's kind and its first stage's texture): the
         // state of a pipeline is the compiled pass of that draw's material, so the name says which material the table lacks.
-        nint Pipeline(PipeKey key, UE2ExecState s, UE2PassState ps)
+        nint Pipeline(PipeKey key, UE2ExecState s, UE2PassState ps, bool ms = false)
         {
-            if (_pipes.TryGetValue(key, out nint p)) return p;
+            var pipes = ms ? _pipesAa : _pipes;
+            if (pipes.TryGetValue(key, out nint p)) return p;
             object tex0 = ps.Texture[0];
             string by = (s.Streams.Length > 0 ? s.Streams[0].Kind : "no stream") + " " + (tex0 is null ? "no texture" : ReferenceEquals(tex0, UEMaterialPass.LightmapTexture) ? "lightmap" : Label?.Invoke(tex0) ?? tex0.ToString());
             _pipeBy[key] = by;
             long pipe0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            p = CreatePipeline(key);
+            p = CreatePipeline(key, ms ? MsaaSamples : 1);
             if (p == 0) throw new InvalidOperationException("pipeline " + key + ": " + SDL_GetError());
             PipeMisses++;
             _pipesNew++; _pipesMs += System.Diagnostics.Stopwatch.GetElapsedTime(pipe0).TotalMilliseconds;
             HPEngine.PlayBudget.WindowFirst("pipelines", 1, System.Diagnostics.Stopwatch.GetElapsedTime(pipe0).TotalMilliseconds, PipeLine(key) + " # " + by);
-            return _pipes[key] = p;
+            return pipes[key] = p;
         }
         // The pipeline of a key (0: the device refused it, SDL_GetError). Reads only the device and the shaders: any thread.
-        nint CreatePipeline(PipeKey key)
+        nint CreatePipeline(PipeKey key, int samples = 1)
         {
             int primClass = key.PrimClass, zbias = key.ZBias, fsVariant = key.FsVariant; bool blend = key.Blend, zwrite = key.ZWrite != 0;
             uint src = key.Src, dst = key.Dst, zfunc = key.ZFunc, cull = key.Cull, fill = key.Fill;
@@ -580,6 +624,7 @@ namespace HPEngine.Hp3
                     enable_depth_bias = zbias != 0,
                     depth_bias_constant_factor = -zbias * ZBiasStep,
                 },
+                multisample_state = new SDL_GPUMultisampleState { sample_count = SampleCount(samples) },
                 depth_stencil_state = new SDL_GPUDepthStencilState
                 {
                     enable_depth_test = true,
@@ -611,6 +656,11 @@ namespace HPEngine.Hp3
             int stages = 0, cubeStage = -1;
             bool stage0Target = false;
             bool world = !(s.Streams.Length == 1 && s.Streams[0].Kind == "CanvasUtil");
+            if (Wire && _target is null)
+            {
+                if (!world || WireMode >= 3 && R(UE2PassState.ZWRITEENABLE, 1) == 0 || WireMode == 4 && R(UE2PassState.ALPHATESTENABLE) != 0) return;
+                blend = false;
+            }
             p.Canvas = !world;
             for (int k = 0; k < 8; k++)
             {
@@ -671,7 +721,7 @@ namespace HPEngine.Hp3
             Buffer.BlockCopy(fu, 0, fub, 0, 96 * 4);
             Buffer.BlockCopy(fuf, 0, fub, 96 * 4, 12 * 4);
             var misc = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(fub.AsSpan(108 * 4, 16));
-            misc[0] = (uint)ps.PixelShader; misc[1] = R(UE2PassState.ALPHATESTENABLE); misc[2] = R(UE2PassState.ALPHAREF); misc[3] = (uint)(cubeStage + 1);
+            misc[0] = (uint)ps.PixelShader; misc[1] = Wire && WireMode != 5 && _target is null ? 0 : R(UE2PassState.ALPHATESTENABLE); misc[2] = R(UE2PassState.ALPHAREF); misc[3] = (uint)(cubeStage + 1);
             p.FU = fub;
 
             // vertex uniforms: world / view / projection, texture matrices, texcoord index and transform flags, lighting
@@ -732,11 +782,57 @@ namespace HPEngine.Hp3
                 if (!known) { seen.FU = fu[..96]; if (!special) GeneralCascades++; }
                 seen.Draws++; seen.Vertices += p.Count;
             }
+            if (WireMode == 5 && _target is null && ps.PixelShader == 0 && stages < 8)
+            {
+                var w = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(p.FU.AsSpan());
+                var f = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(p.FU.AsSpan());
+                w[4 * stages] = 2; w[4 * stages + 1] = 1; w[32 + 4 * stages + 1] = 3;
+                uint id = (uint)_frame.Count + 1;
+                f[96] = (id & 0xff) / 255f; f[97] = (id >> 8 & 0xff) / 255f; f[98] = 0x40 / 255f; f[96 + 10] = 0;
+                fsv = misc[1] != 0 ? 1 : 0;
+            }
+            else if (WireFlat && _target is null)
+            {
+                var w = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(p.FU.AsSpan());
+                w.Clear();
+                for (int k = 0; k < 8; k++) { w[4 * k] = w[4 * k + 1] = k == 0 ? 2u : 1u; w[4 * k + 2] = 1; }
+                p.VU.AsSpan(224 * 4, 4).Clear();
+                int per = primClass == 0 ? 3 : primClass == 1 ? 2 : 1;
+                for (int i = 0; i < p.Count; i++)
+                {
+                    uint id = (uint)(_flatPrims + i / per + 1);
+                    float* v = Vert(p, i);
+                    v[6] = (id & 0xff) / 255f; v[7] = (id >> 8 & 0xff) / 255f; v[8] = (id >> 16 & 0xff) / 255f; v[9] = 1;
+                }
+                _flatPrims += p.Count / per;
+                fsv = 2;
+            }
             var pk = new PipeKey(primClass, blend, src, dst, R(UE2PassState.ZFUNC, 4), R(UE2PassState.ZWRITEENABLE, 1), R(UE2PassState.CULLMODE, 1), R(UE2PassState.FILLMODE, 3), s.ZBias, fsv);
+            if (WireMode == 1 && _target is null) pk = pk with { ZFunc = 8, ZWrite = 0, Fill = 2 };
             p.Pipe = Pipeline(pk, s, ps);
+            // the frame's own draws: also the multisampled pass's pipeline (EndFrame decides which pass draws it); Tail: a draw
+            // that may be drawn after the resolve (a canvas draw that does not read the depth)
+            if (MsaaSamples > 1 && _target is null)
+            {
+                p.PipeMs = Pipeline(pk, s, ps, ms: true);
+                p.Tail = !world && (pk.ZFunc == 8 || DepthZero(p, s));
+            }
             _frame.Add(p);
             if (fast) FixedCascadeDraws++;
             Draws++;
+        }
+
+        // The draw's depth is exactly 0 on every pixel, so its depth test (LESS_OR_EQUAL, CreatePipeline) passes whatever the
+        // depth buffer holds: a canvas batch as FCanvasUtil emits it (UE2CanvasUtil.Emit: identity world and view, ScreenToClip
+        // as the projection, the tiles' z 0). Told from the numbers, not from the stream's kind: world and view identity, the
+        // projection's z column (0, 0, m, 0) and w column (0, 0, 0, 1), every vertex z 0, no depth bias. Then ue2ff.hlsl's
+        // vs_main gives clip z = x*0 + y*0 + 0*m + 1*0 and w = 1 on every vertex.
+        bool DepthZero(Pending p, UE2ExecState s)
+        {
+            float[] m = s.Projection;
+            if (s.ZBias != 0 || !IsIdentity(s.World) || !IsIdentity(s.View) || m[2] != 0 || m[6] != 0 || m[14] != 0 || m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 || !float.IsFinite(m[10])) return false;
+            for (int i = 0; i < p.Count; i++) if (Vert(p, i)[2] != 0) return false;
+            return true;
         }
 
         // NOT ORIGINAL in its scheduling only (render scheduling, CLAUDE.md §1; DECISIONS 2026-12-23 "HP3 cascade
@@ -979,7 +1075,7 @@ namespace HPEngine.Hp3
         public void Clear(int flags, uint color, float z)
         {
             var p = Rent();
-            p.ClearFlags = flags; p.ClearColor = color; p.ClearZ = z; p.Target = _target;
+            p.ClearFlags = flags; p.ClearColor = Wire && _target is null ? 0xffff00ff : color; p.ClearZ = z; p.Target = _target;
             _frame.Add(p);
         }
 
@@ -1753,6 +1849,22 @@ namespace HPEngine.Hp3
         // HP3_SCISSOR=0 (a measurement aid): no projector scissor
         static readonly bool ScissorOff = Environment.GetEnvironmentVariable("HP3_SCISSOR") == "0";
         static readonly bool PassLog = Environment.GetEnvironmentVariable("HP3_PASS_LOG") == "1";
+        // HP3_WIRE=1 (a measurement aid, tools/hp3/msaa_check.py's polygon edge mask): the frame's world draws as lines
+        // (D3DFILL_WIREFRAME), without blending, the alpha test or the depth test (every edge, seen or hidden), over
+        // magenta instead of the clear colours; its canvas draws left out. HP3_WIRE=2: the same with the triangles filled, each triangle in one colour of its own (its number
+        // in the frame + 1 as its vertices' diffuse colour: lighting off, one stage SELECTARG1 DIFFUSE, no fog; the vertex
+        // cache off, so every draw writes its own vertices), so where two triangles meet two colours meet: also where one
+        // passes through another (a mesh standing in a wall, two crossed boards of a tree), an edge of no triangle.
+        // HP3_WIRE=3: as 2 with only the draws that write the depth (what decides which surface a sample shows; a draw
+        // that does not write it is laid over them). HP3_WIRE=4: as 3 without the alpha-tested draws (what shows through
+        // their cut texels). HP3_WIRE=5: as 3 with the alpha test kept, each draw in one colour (a last stage SELECTARG1
+        // TFACTOR that keeps the cascade's alpha; the draw's number + 1 as TFACTOR red and green, blue 0x40): which draw a
+        // pixel shows through the cut texels of the ones before it. A terrain pixel shader's draw (no cascade) or one with
+        // eight stages is drawn as in 3.
+        static readonly int WireMode = int.TryParse(Environment.GetEnvironmentVariable("HP3_WIRE"), out int wm) && wm is >= 1 and <= 5 ? wm : 0;
+        int _flatPrims;
+        static readonly bool WireFlat = WireMode >= 2;
+        static readonly bool Wire = WireMode >= 1;
         // HP3_PASS_ORDER=0 (a measurement aid): the draws in recorded order
         static readonly bool PassOrderOff = Environment.GetEnvironmentVariable("HP3_PASS_ORDER") == "0";
 
@@ -2017,6 +2129,7 @@ namespace HPEngine.Hp3
                 SDL_EndGPUComputePass(cpass);
             }
             // the pass's attachments (on the stack: Begin / End below reach them through their pointers)
+            if (Wire) clearRgba = 0xff00ffff;
             var color = stackalloc SDL_GPUColorTargetInfo[1];
             *color = new SDL_GPUColorTargetInfo
             {
@@ -2036,6 +2149,21 @@ namespace HPEngine.Hp3
             // pass: no later pass or read uses it (the next frame clears it, and the download, PresentLast and the movie
             // read the colour only); nor is a frame pass's colour or depth that a Clear before the frame's next draw clears.
             var draws = PassOrder();
+            // NOT ORIGINAL (MsaaSamples > 1, see MsaaSamples): msLast, the frame's last draw that is not a canvas draw with ZFUNC
+            // ALWAYS (-1: none, the frame is drawn as with MsaaSamples 1). The frame's items up to it are drawn into the
+            // multisampled pair (their pipelines PipeMs), the pass that draws it resolves into the frame's colour, and the
+            // items after it (canvas draws that do not read the depth, and Clears) are drawn onto the resolved frame.
+            int msLast = -1;
+            if (MsaaSamples > 1) for (int i = draws.Count - 1; i >= 0 && msLast < 0; i--) if (draws[i].Target is null && draws[i].Drawn && !draws[i].Tail) msLast = i;
+            if (msLast >= 0)
+            {
+                color->texture = _msColor; depth->texture = _msDepth;
+                MsFrames++;
+                long before = MsCanvasDraws;
+                for (int i = 0; i <= msLast; i++) if (draws[i].Target is null && draws[i].Canvas) MsCanvasDraws++;
+                if (MsCanvasDraws != before) MsCanvasFrames++;
+            }
+            bool passMs = false;
             SDL_GPURenderPass* pass = null;
             bool clearPending = true;   // the load ops hold a Clear not yet executed (at first: the frame's own clear)
             object cur = null;
@@ -2058,7 +2186,8 @@ namespace HPEngine.Hp3
             void Begin(int i)
             {
                 int j = i;
-                while (j < draws.Count && draws[j].Drawn && ReferenceEquals(draws[j].Target, cur)) j++;
+                passMs = cur is null && i <= msLast;
+                while (j < draws.Count && draws[j].Drawn && ReferenceEquals(draws[j].Target, cur) && !(passMs && j > msLast)) j++;
                 // the frame's own target: what its next draw finds cleared (by the Clears before it), or its depth with no draw
                 // after this pass, is not stored
                 int dead = 0;
@@ -2069,8 +2198,18 @@ namespace HPEngine.Hp3
                     if (k == draws.Count) dead |= 2;
                 }
                 color->store_op = (dead & 1) != 0 ? SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE : SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE;
+                if (passMs && msLast < j)
+                {
+                    // the last multisampled pass: its colour resolved into the frame's (unless a Clear clears that before its
+                    // next draw), its samples and depth dropped
+                    dead |= 2;
+                    if ((dead & 1) == 0) { color->store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_RESOLVE; color->resolve_texture = _color; }
+                }
+                // after the resolve no draw reads the frame's depth (Tail)
+                if (cur is null && msLast >= 0 && i > msLast) { dead |= 2; if (depth->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD) depth->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE; }
                 depth->store_op = (dead & 2) != 0 ? SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE : SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE;
                 pass = SDL_BeginGPURenderPass(cmd, color, 1, depth);
+                color->resolve_texture = null;
                 color->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD; depth->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
                 clearPending = false;
                 boundPipe = 0; boundVb = null; smpBound = false; scissored = false;
@@ -2084,7 +2223,7 @@ namespace HPEngine.Hp3
                 if (passLog is not null)
                 {
                     var ti = cur is null ? null : _textures(cur);
-                    passLog.Append(FormattableString.Invariant($"  pass {plIndex++} {plWhy} target={(cur is null ? $"frame {Width}x{Height}" : $"rt {ti?.Width}x{ti?.Height} {cur}")} world={plWorld} canvas={plCanvas} verts={plVerts}\n"));
+                    passLog.Append(FormattableString.Invariant($"  pass {plIndex++} {plWhy} target={(cur is null ? $"frame {Width}x{Height}{(passMs ? $" {MsaaSamples} samples" : "")}" : $"rt {ti?.Width}x{ti?.Height} {cur}")} world={plWorld} canvas={plCanvas} verts={plVerts}\n"));
                 }
                 plWorld = plCanvas = plVerts = 0; plWhy = next;
             }
@@ -2098,6 +2237,12 @@ namespace HPEngine.Hp3
             for (int pi = 0; pi < draws.Count; pi++)
             {
                 var p = draws[pi];
+                if (msLast >= 0 && pi == msLast + 1 && cur is null && p.Target is null)
+                {
+                    // the resolve: the frame's items from here are drawn onto its single-sampled colour
+                    End(pi, "resolve");
+                    color->texture = _color; depth->texture = _depth;
+                }
                 if (!ReferenceEquals(p.Target, cur))
                 {
                     // another render target: its pass keeps what it holds
@@ -2108,7 +2253,7 @@ namespace HPEngine.Hp3
                     }
                     End(pi, "target");
                     cur = p.Target;
-                    var (tc, td) = cur is null ? ((nint)_color, (nint)_depth) : Target(cur);
+                    var (tc, td) = cur is not null ? Target(cur) : pi <= msLast ? ((nint)_msColor, (nint)_msDepth) : ((nint)_color, (nint)_depth);
                     var ti = cur is null ? null : _textures(cur);
                     hx = 1f / (ti?.Width ?? Width); hy = -1f / (ti?.Height ?? Height);
                     color->texture = (SDL_GPUTexture*)tc; depth->texture = (SDL_GPUTexture*)td;
@@ -2146,7 +2291,8 @@ namespace HPEngine.Hp3
                     }
                     Buffer.BlockCopy(p.View, 0, p.VU, 64, 64); Buffer.BlockCopy(projHalf, 0, p.VU, 128, 64);
                 }
-                if (p.Pipe != boundPipe) { SDL_BindGPUGraphicsPipeline(pass, (SDL_GPUGraphicsPipeline*)p.Pipe); boundPipe = p.Pipe; }
+                nint pipe = passMs ? p.PipeMs : p.Pipe;
+                if (pipe != boundPipe) { SDL_BindGPUGraphicsPipeline(pass, (SDL_GPUGraphicsPipeline*)pipe); boundPipe = pipe; }
                 // a cached draw's vertices are in its list buffer or its gather buffer
                 var dvb = p.LBuf >= 0 ? (SDL_GPUBuffer*)_lb[p.LBuf] : p.Cache is not null ? (SDL_GPUBuffer*)_gb[p.GChunk] : vb;
                 if (dvb != boundVb) { var vbb = new SDL_GPUBufferBinding { buffer = dvb, offset = 0 }; SDL_BindGPUVertexBuffers(pass, 0, &vbb, 1); boundVb = dvb; }
@@ -2277,6 +2423,7 @@ namespace HPEngine.Hp3
                 for (int i = 0; i < (int)VS.N; i++) sb.Append($" {(VS)i}={VStat[i]}");
                 Console.WriteLine(sb.Append($" Mixed={MixedFrames}").ToString());
             }
+            if (MsaaSamples > 1) Console.WriteLine($"[HP3] MSAA {MsaaSamples}x: {MsFrames} frames with a multisampled pass, {MsCanvasFrames} of them with canvas draws in it ({MsCanvasDraws} draws)");
             SDL_WaitForGPUIdle(_dev);
             foreach (nint f in _inFlight) if (f != 0) SDL_ReleaseGPUFence(_dev, (SDL_GPUFence*)f);
             _inFlight.Clear();
@@ -2286,6 +2433,8 @@ namespace HPEngine.Hp3
             foreach (var (c, d) in _targets.Values) { SDL_ReleaseGPUTexture(_dev, (SDL_GPUTexture*)c); SDL_ReleaseGPUTexture(_dev, (SDL_GPUTexture*)d); }
             foreach (nint s in _samplers.Values) SDL_ReleaseGPUSampler(_dev, (SDL_GPUSampler*)s);
             foreach (nint p in _pipes.Values) SDL_ReleaseGPUGraphicsPipeline(_dev, (SDL_GPUGraphicsPipeline*)p);
+            foreach (nint p in _pipesAa.Values) SDL_ReleaseGPUGraphicsPipeline(_dev, (SDL_GPUGraphicsPipeline*)p);
+            if (_msColor != null) { SDL_ReleaseGPUTexture(_dev, _msColor); SDL_ReleaseGPUTexture(_dev, _msDepth); }
             if (_loadTex != null) SDL_ReleaseGPUTexture(_dev, _loadTex);
             SDL_ReleaseGPUTexture(_dev, _color); SDL_ReleaseGPUTexture(_dev, _depth); SDL_ReleaseGPUTexture(_dev, _black); SDL_ReleaseGPUTexture(_dev, _blackCube); SDL_ReleaseGPUTexture(_dev, _standIn);
             SDL_ReleaseGPUTransferBuffer(_dev, _download);

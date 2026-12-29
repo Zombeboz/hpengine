@@ -49,16 +49,19 @@ Optional keys in the `[HPEngine]` section of `<game folder>/HPEngineData/Default
 | `UIScaleStep` | `0` | the Interface Size choice above (`-1`, `0`, `1`; saved by the menu) |
 | `SmoothMotion` | `True` | `False`: no interpolated frames between game ticks, one frame per tick |
 | `Anisotropy` | `16` | anisotropic texture filtering, `0` or `1` turns it off |
+| `Msaa` | `8` | anti-aliasing of the 3D world (smooth polygon edges): `1` off, `2`, `4` or `8` samples; the graphics card's highest supported level not above it is used. Harry Potter 1 and 2: Improved graphics only. Harry Potter 3: also the **Anti-aliasing** row of Options > Advanced (Off / 2x / 4x / 8x; all four are offered whatever the card supports). Read when the game starts |
 | `GamepadLookSpeed` | `24` (HP2 `72`, HP3 `32`) | right stick speed at full tilt, pixels per 1/60 s (camera; the menu cursor moves 8 at the default), before the Sensitivity slider |
 | `GamepadDefaults` | `True` | `False`: no default gamepad bindings, only the ones you bind |
-| `Msaa` | `8` | Harry Potter 1 and 2, Improved graphics: anti-aliasing samples of the 3D world, `1`, `2`, `4` or `8` (lowered to what the graphics card supports); `1` turns it off |
 | `LogicHz` | automatic | Harry Potter 1 and 2: `60` or `30` fixes the game logic rate; without the key it is 60 ticks a second, or 30 on a machine that cannot keep up with 60 |
 | `MoveWhileCasting` | `True` | Harry Potter 2: the Move While Casting box in Options (saved by the menu); `False` is the original's rule |
 
 **Harry Potter 3.** Pad defaults: the left stick moves and strafes, the right stick turns the camera, A and the left
 trigger jump, X and the right trigger cast, B uses and skips a cut-scene, LB walks, Back / View opens the map, Start
-opens the menu; the
-d-pad moves in menus, including the New Game and Load Game slots, steps sliders and drop-down lists, and the Controls
+opens the menu. The
+d-pad or the left stick moves in menus by rows and columns (Left / Right along a row, Up / Down along a column; a move
+and its opposite always return). LB / RB switch the tabs at the top of the book, LT / RT the sections of Options. A
+selects; on a slider A takes hold of it, Left / Right change it, A or B lets go. A save slot is one stop, and Right from
+it is its chapter list. B goes one step back: closes an open list, lets go of a slider, closes the menu. The Controls
 page shows the pad's buttons while the pad is in use. Settings are in `HP3Data/HPEngineData/Default.ini` (location in
 [install](install.md#where-things-are)). Harry Potter 3 runs at most 90 logic ticks a second and, like Harry Potter 1
 and 2, draws the frames between ticks at the display rate (smooth motion, improved, not original); to draw one frame

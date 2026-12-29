@@ -313,6 +313,15 @@ namespace HP1.UEScript
         bool _padDefaults, _padSaved, _padConnected;
         internal bool TryGetDispatchBinding(string key, out string command)
         {
+            // NOT ORIGINAL (author 2026-12-29): the gamepad's virtual key does not run a port keyboard default
+            // (UEHp1KeyboardDefaults: B is Space for the console only, as before Space got Jump); a binding the player saved runs.
+            if ((_padVirtualDown.Count > 0 || _padVirtualReleasing is not null)
+                && (_padVirtualDown.Contains(key) || string.Equals(key, _padVirtualReleasing, StringComparison.OrdinalIgnoreCase))
+                && UEHp1KeyboardDefaults.InEffect(UEConfig.Global, key))
+            {
+                command = null;
+                return false;
+            }
             if (_bindings.TryGetValue(key, out command)) return true;
             if (_padDefaults && !_padSaved && _gamepad is not null && _padConnected)
                 foreach (var (k, c) in GamepadDefaultBindings)
@@ -486,7 +495,13 @@ namespace HP1.UEScript
                 if (_padVirtualDown.Add(key)) InputEvent(interp, console, pawn, key, InputAction.Press, 0f);
                 _handled[ik] = true;
             }
-            else if (_padVirtualDown.Remove(key)) InputEvent(interp, console, pawn, key, InputAction.Release, 0f);
+            else if (_padVirtualDown.Remove(key))
+            {
+                _padVirtualReleasing = key;
+                try { InputEvent(interp, console, pawn, key, InputAction.Release, 0f); }
+                finally { _padVirtualReleasing = null; }
+            }
         }
+        string _padVirtualReleasing;   // the virtual key whose Release is being dispatched (TryGetDispatchBinding)
     }
 }

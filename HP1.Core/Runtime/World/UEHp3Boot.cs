@@ -1261,22 +1261,27 @@ namespace HP1.UEScript
             PadCursorRequest = (PadCursorRequest.Seq + 1, (int)(x * r.Scale + r.OffsetX), (int)(y * r.Scale));
         }
 
-        // A check aid (read only; tools/hp3/pad_pages_check.py): the open GUI page's pad targets (UE2Gui.PadTargets) and where a
-        // d-pad press from each one's centre goes (UEInput.PickInDirection, the pick of UEInput.GuiNavStep; a slider's Left /
-        // Right step it instead: "-"). "page=<class> n=<count>" then per target "<index>:<Name>@(<x>,<y>) U:<i> R:<i> D:<i> L:<i>".
+        // A check aid (read only; tools/hp3/pad_pages_check.py): the open GUI page's layout for the pad (UE2Gui.PadLayout, what
+        // UEInput.GuiNavStep / GuiTabStep move by). "page=<class> n=<stops>", per stop " | <index>:<Name>:<class>@(<x>,<y>)
+        // cell=(<l>,<t>,<r>,<b>) r<row>c<col> U:<i> R:<i> D:<i> L:<i>" (reading order, 0 the first stop; a slider adds
+        // " v=<Value> int=<bIntSlider> state=<MenuState>"), per tab strip
+        // " | strip<k>=<Name>,...*" (left to right, * the shown tab), then " | parts=<Name>,..." (click targets a stop stands for).
         public string PadGraph()
         {
             var (ctl, script) = PadGui();
             if (ctl is null) return "page=none n=0";
-            var t = UE2Gui.PadTargets(ctl, script);
-            var sb = new System.Text.StringBuilder($"page={(ctl.GetProp("ActivePage") as UEObject)?.Class?.Name} n={t.Count}");
-            for (int i = 0; i < t.Count; i++)
+            UE2Gui.PadPage p = UE2Gui.PadLayout(ctl, script);
+            var sb = new System.Text.StringBuilder($"page={(ctl.GetProp("ActivePage") as UEObject)?.Class?.Name} n={p.Stops.Count}");
+            for (int i = 0; i < p.Stops.Count; i++)
             {
-                bool slider = UEInterpreter.ClassIsA(t[i].C.Class, "GUISlider");
-                sb.Append($" | {i}:{t[i].C.GetProp("Name")}@({t[i].X:0},{t[i].Y:0})");
-                for (int d = 0; d < 4; d++)
-                    sb.Append($" {"URDL"[d]}:{(slider && d is 1 or 3 ? -1 : UEInput.PickInDirection(t, t[i].X, t[i].Y, d))}");
+                UE2Gui.PadStop s = p.Stops[i];
+                sb.Append($" | {i}:{s.C.GetProp("Name")}:{s.C.Class?.Name}@({s.X:0},{s.Y:0}) cell=({s.L:0},{s.T:0},{s.R:0},{s.B:0}) r{s.Row}c{s.Col}");
+                for (int d = 0; d < 4; d++) sb.Append($" {"URDL"[d]}:{s.To[d]}");
+                if (UEInterpreter.ClassIsA(s.C.Class, "GUISlider")) sb.Append($" v={s.C.GetProp("Value")} int={s.C.GetZ("bIntSlider")} state={UEValue.AsByte(s.C.GetProp("MenuState"))}");
             }
+            for (int k = 0; k < p.Strips.Count; k++)
+                sb.Append($" | strip{k}=" + string.Join(",", p.Strips[k].Tabs.Select((t, i) => t.GetProp("Name") + (i == p.Strips[k].Current ? "*" : ""))));
+            sb.Append(" | parts=" + string.Join(",", p.Parts.Select(c => c.GetProp("Name"))));
             return sb.ToString();
         }
 

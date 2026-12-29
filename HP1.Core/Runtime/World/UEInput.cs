@@ -21,6 +21,8 @@
 //
 // Layout and aliases are NOT invented: both are read from `DefUser.ini`
 // ([Engine.Input] Aliases[n]=(Command="...",Alias=X) and <Key>=<command>).
+// NOT ORIGINAL (author 2026-12-29): HP1's W, S, A, D and Space carry port defaults in that section as the config reads it
+// (UEHp1KeyboardDefaults).
 // OS keys stay outside: Core takes a UE1 key NAME; which hardware produced it is the frontend adapter's business.
 using System;
 using System.Collections.Generic;

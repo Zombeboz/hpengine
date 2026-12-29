@@ -311,7 +311,9 @@ namespace HP1.UEScript
             if (g is null)
             {
                 (UEIniFile sys, UEIniFile user) = InstallInis(systemDir);
-                g = new UEConfig(sys, user) { InstallSystemDir = full };
+                // NOT ORIGINAL (author 2026-12-29): HP1's default keyboard layout gets W/A/S/D and Space (UEHp1KeyboardDefaults).
+                HashSet<string> keyboardDefaults = UEHp1KeyboardDefaults.Apply(user, UEEdition.OfSystem(full).Game);
+                g = new UEConfig(sys, user) { InstallSystemDir = full, Hp1KeyboardDefaults = keyboardDefaults };
                 if (store is not null) g.BindStore(store);
                 UEConfig.Global = g;
                 UEEdition.NativeOrder = UEEdition.OfSystem(full).Data;
