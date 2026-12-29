@@ -64,11 +64,12 @@ namespace HP1.UEScript
         // The write target: the existing entry (the newest variant) when there is one, else path itself.
         public static string WriteTarget(string path) => FindFile(path) ?? path;
 
-        // After writing `written`: every other case variant of its name is deleted, so one file stays.
+        // After writing `written`: every other case variant of its name is deleted, so one file stays. Names are compared, not
+        // paths: on Windows GetFiles returns '\' before the name where `written` may have '/'.
         public static void DropOtherCaseVariants(string written)
         {
             foreach (string f in CaseVariants(written))
-                if (!string.Equals(f, written, StringComparison.Ordinal)) File.Delete(f);
+                if (!string.Equals(Path.GetFileName(f), Path.GetFileName(written), StringComparison.Ordinal)) File.Delete(f);
         }
 
         // A directory listing (names) folded to one name per case-insensitive group: the newest file of each group.
