@@ -34,6 +34,7 @@ static class Program
             DestroyExitProperties();
             UniqueNameStemCut();
             SoundPeriodShippedBranches();
+            Mp2TrailingBytesEndTheStream();
             TextureAnimWallClock();
             StructValueSemantics();
             TravelTextRoundTrip();
@@ -185,6 +186,38 @@ static class Program
         Check("WAV tag 0x11 / 0x55 stop (Galaxy decoders not ported)",
             Dec(Wav(true, true, 0x11, 1, 22050, 4, 100, 100), "WAV") == "NotSupportedException"
             && Dec(Wav(true, true, 0x55, 1, 22050, 16, 100, 100), "WAV") == "NotSupportedException");
+    }
+
+    // MPEG-2 Layer II, 22050 Hz, mono, 32 kbit/s: two whole frames of a synthetic tone (not a game recording).
+    static readonly byte[] Mp2TwoFrames = Convert.FromHexString(
+        "fff540c464422c924ab20000001c01ffe7e8b0631672ce7b3d8ecee7b45ac1ac9b45a4db4bad196b3ed46745cf7bd6c5b1f356c6b5ad6b5ad7cd7ba2b62d8f9ab635ad6b5ad6be69f91a9ed26a263eaa2c24a41e6268c8d48bb3e6ad8d6b5ad6b5af9b31721c5c1ab1e2aa644bc5397a161bac62d881ae30db26eb29d24015bb3ad6c3ed85ccca13311c5eb035a896b6246aea465d5788f43121db84409a00e8420ec1bc0191612f4e15a000a10c906b6e900b211af822f14870a9b064ca9b105d206770a98843eb442b2306dd01c7c2fff542c464442d1254b2000000155553534c19b69b6b9e9b699ebae7b6795f980e3e7d16e4d78d0941d8bc4b9b1f529a35c444995e4d1b8d138134e53d1c69d44912b45add4327b7ecb3d06438ab4dc6c895e556b4f5ee072f4321721c2acb71380f550243bac6bd62cfd4ed1032ad1a24641b1e201f08047689a954389cf87e476e17ec8a4006d412cc2304f5da56cd926f0287c82db43b4dd11744240d26c39498a561ba61f1131e16ee0c621912b91c900cd88bc2295babb6200764588a820052c1674b771153a35231966031af4200");
+
+    // ProcessHeader 0x10452760 / DecodeHeader FUN_104529c0 / FillBuffer 0x1037e65d: after whole frames, a missing
+    // sync word ends the stream. The indexed PCM of the valid prefix stays; the first frame still needs a sync word.
+    static void Mp2TrailingBytesEndTheStream()
+    {
+        var clean = new UEMpegStream(Mp2TwoFrames, "Test.mp2");
+        Check("mp2 two frames index", clean.Frames == 2L * clean.FrameSamples, $"frames={clean.Frames}");
+        var padded = new byte[Mp2TwoFrames.Length + 64];
+        Mp2TwoFrames.CopyTo(padded, 0);
+        UEMpegStream paddedStream = null;
+        string paddedErr = null;
+        try { paddedStream = new UEMpegStream(padded, "Test.mp2.pad"); }
+        catch (Exception e) { paddedErr = e.GetType().Name + ": " + e.Message; }
+        Check("mp2 trailing zeros keep the prefix", paddedErr is null && paddedStream.Frames == clean.Frames,
+            paddedErr ?? $"frames={paddedStream?.Frames}");
+        if (paddedStream is not null)
+        {
+            var a = new short[clean.Frames * clean.Channels];
+            var b = new short[paddedStream.Frames * paddedStream.Channels];
+            clean.Read(a, 0, a.Length);
+            paddedStream.Read(b, 0, b.Length);
+            Check("mp2 trailing zeros decode the same PCM", a.AsSpan().SequenceEqual(b), "pcm differs");
+        }
+        string first = null;
+        try { _ = new UEMpegStream(new byte[] { 0, 0, 0, 0, 0xFF, 0xF5, 0x40, 0xC4 }, "Test.mp2.nosync"); }
+        catch (Exception e) { first = e.GetType().Name; }
+        Check("mp2 without a sync word at the start still refuses", first == "InvalidDataException", first ?? "no throw");
     }
 
     // ── B7: UTexture::Update (Engine 0x10421070): dt = Time − LastUpdateTime on the viewport WALL clock and

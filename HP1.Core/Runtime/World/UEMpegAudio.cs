@@ -143,6 +143,12 @@ namespace HP1.UEScript
             while (pos + 4 <= data.Length)
             {
                 uint h = (uint)(data[pos] << 24 | data[pos + 1] << 16 | data[pos + 2] << 8 | data[pos + 3]);
+                // Original: Engine.dll not exported: CMpegBase::ProcessHeader FUN_10452760 [HP1 0x10452760]
+                // A later header without the sync word returns -1; DecodeHeader FUN_104529c0 fails, FUN_10452c80
+                // returns -1, and FUN_104531e0 does not count that frame. FillBuffer (0x1037e65d) then sees a short
+                // read and finishes the stream, keeping the PCM already delivered. Indexing stops here the same way:
+                // trailing bytes after the last whole frame (padding, a truncated tail) are not a refusal of the sound.
+                if (offsets.Count > 0 && (h & 0xFFE00000u) != 0xFFE00000u) break;
                 var hd = UEMpegAudio.ParseHeader(h, offsets.Count, pos, what);
                 // Original: Engine.dll not exported: CMpegFilePlayer Open, frame decode, frame read [HP1 0x10453030, 0x10452C80, 0x104531E0]
                 // The stream's format is the first frame's: Open fixes the output frame size (+0x249c) and the rate Galaxy
