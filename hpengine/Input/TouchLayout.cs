@@ -1,0 +1,198 @@
+using System;
+using System.Linq;
+using System.Globalization;
+
+namespace HPEngine.Input;
+
+// The first four are the parts of the old saved layout; Skip and HP2's three duel spells (Attack, Second, Shield, in the
+// duel's order) came with the editor (TouchEditor.cs) and follow Menu, Jump and Cast until the player sets them. Lesson is
+// HP2's spell lesson's cross of four arrows, one control: until the player moves it, it stands where the stick stands
+// (also a stick the player moved; author 2026-12-30), and its size and opacity follow the stick's until set. Once moved it
+// has a place of its own: moving the stick no longer moves it, and moving it never moves the stick.
+internal enum TouchPart { Move, Jump, Cast, Pause, Skip, Attack, Second, Shield, Lesson }
+
+// Positions use screen fractions. Untouched controls keep their original edge
+// anchors in units of screen height, even on a different aspect ratio.
+//
+// Menu (Pause) and Skip (author 2026-12-29, DECISIONS "Touch: Menu top right, Skip below it"): the default place of Menu
+// is the TOP RIGHT corner, inside the device's safe area (SafeInsets) and clear of the screen's rounded corner (iOS reports
+// no top inset in landscape, yet the corner is rounded), and Skip sits directly below it. Top left is where
+// HP1 and HP2 draw the health bolt. They do NOT mirror for a left-handed layout: both hands keep them top right (the
+// stick and the action buttons mirror). A saved layout stores -1 for a control the player never moved, so an untouched
+// Menu follows this default; a Menu the player moved keeps the place they chose (also if that place is the old top left:
+// a place dragged there cannot be told from the old default kept on purpose, and it is the player's).
+internal sealed class TouchLayout
+{
+    // -1: never set by the player. X, Y: the part's default place; Scale (the parts that follow another) and Opacity:
+    // the followed part's (Parent), for the old four the layout's Opacity.
+    readonly (float X, float Y, float Scale, float Opacity)[] parts = new (float, float, float, float)[PartCount];
+    readonly Action<string> persist;
+    float opacity, sensitivity;
+    const int PartCount = 9, EditorParts = 8, OldParts = 4;
+    // The saved text: opacity, camera speed, floating, left-handed, x,y,scale of the old four parts (the 16 fields of every
+    // layout saved before the editor), then x,y,scale of the others and every part's own opacity. A layout of the editor
+    // before the lesson's cross has 36 fields (eight parts).
+    const int OldFields = 4 + OldParts * 3, EditorFields = 4 + EditorParts * 4, Fields = 4 + PartCount * 4;
+    // The lesson's cross: an arrow's radius of its arm (the stick's radius at the cross's size), by eye (NOT ORIGINAL).
+    internal const float ArrowSize = .55f;
+    public float Opacity { get => opacity; set => opacity = Math.Clamp(value, .15f, 1); }
+    public float Sensitivity { get => sensitivity; set => sensitivity = Math.Clamp(value, .25f, 3); }
+    public bool Floating { get; set; }
+    public bool LeftHanded { get; private set; }
+    // The device's safe-area insets as fractions of the surface (left and right of its width, top and bottom of its
+    // height): rounded corners, the camera cut-out, the home bar. The frontend sets it from SDL_GetWindowSafeArea
+    // (TouchControls.ReadSafeArea; the editor from the start screen's); zero where the window has none. Used by Menu's and
+    // Skip's default places, and passed to Core as the left inset (HPEngineProgram.PrepareStep: HP2's health bolts).
+    internal static (float Left, float Top, float Right, float Bottom) SafeInsets;
+    // The gap between Menu and Skip, of the screen's height (by eye, NOT ORIGINAL).
+    const float SkipGap = .02f;
+    // Menu's default centre from the right inset and from the top inset, of the screen's height: the place it had before
+    // 2026-12-29's move to .11 / .13 (the author asked for that move while the old editor showed Menu elsewhere than the
+    // game; with one placement for both he asked for it back near the edge the same day; by eye, NOT ORIGINAL).
+    const float MenuFromRight = .07f, MenuFromTop = .07f;
+
+    // The parts on the screen together: on foot and on the broom the same; in HP2's duel Jump and Cast give way to the three.
+    internal static readonly TouchPart[] PlayParts = [TouchPart.Move, TouchPart.Jump, TouchPart.Cast, TouchPart.Pause, TouchPart.Skip];
+    internal static readonly TouchPart[] DuelParts = [TouchPart.Move, TouchPart.Attack, TouchPart.Second, TouchPart.Shield, TouchPart.Pause, TouchPart.Skip];
+    internal static readonly TouchPart[] LessonParts = [TouchPart.Lesson, TouchPart.Pause];
+
+    static TouchPart Parent(TouchPart part) => part switch
+    {
+        TouchPart.Skip => TouchPart.Pause,
+        TouchPart.Attack => TouchPart.Jump,
+        TouchPart.Second or TouchPart.Shield => TouchPart.Cast,
+        TouchPart.Lesson => TouchPart.Move,
+        _ => part,
+    };
+
+    public TouchLayout(string saved = null, Action<string> persist = null)
+    {
+        this.persist = persist;
+        Reset(false);
+        if (saved == null) return;
+        var fields = saved.Split(',');
+        if (fields.Length is not (OldFields or EditorFields or Fields)) return;
+        var v = new float[fields.Length];
+        for (int i = 0; i < fields.Length; ++i)
+            if (!float.TryParse(fields[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) || !float.IsFinite(v[i])) return;
+        Opacity = v[0];
+        Sensitivity = v[1];
+        Floating = v[2] != 0;
+        LeftHanded = v[3] != 0;
+        int count = v.Length == OldFields ? OldParts : (v.Length - 4) / 4;
+        for (int i = 0; i < count; i++)
+        {
+            int j = 4 + i * 3;
+            float scale = i >= OldParts && v[j + 2] < 0 ? -1 : Math.Clamp(v[j + 2], .65f, 1.6f);
+            float own = v.Length != OldFields && v[4 + count * 3 + i] >= 0 ? Math.Clamp(v[4 + count * 3 + i], .15f, 1) : -1;
+            parts[i] = (v[j], v[j + 1], scale, own);
+        }
+    }
+
+    public void Save()
+    {
+        if (persist == null) return;
+        float[] values = [Opacity, Sensitivity, Floating ? 1 : 0, LeftHanded ? 1 : 0,
+            .. parts.SelectMany(p => new[] { p.X, p.Y, p.Scale }), .. parts.Select(p => p.Opacity)];
+        persist(string.Join(",", Array.ConvertAll(values, x => x.ToString("R", CultureInfo.InvariantCulture))));
+    }
+
+    public void Reset(bool leftHanded)
+    {
+        LeftHanded = leftHanded;
+        Floating = true;
+        Opacity = .7f;
+        Sensitivity = 1;
+        for (int i = 0; i < parts.Length; i++) parts[i] = (-1, -1, i < OldParts ? 1 : -1, -1);
+    }
+
+    public void Mirror()
+    {
+        LeftHanded = !LeftHanded;
+        for (int i = 0; i < parts.Length; ++i)
+            if (parts[i].X >= 0 && (TouchPart)i is not (TouchPart.Pause or TouchPart.Skip)) parts[i].X = 1 - parts[i].X;   // Menu and Skip stay where they are in both hands
+    }
+
+    // The part is too close to another one of those shown with it (the editor's red ring).
+    public bool Crowded(TouchPart part, float width, float height, TouchPart[] shown = null)
+    {
+        var a = Circle(part, width, height);
+        foreach (var other in shown ?? PlayParts)
+        {
+            if (other == part) continue;
+            var b = Circle(other, width, height);
+            float dx = a.X - b.X, dy = a.Y - b.Y;
+            float minimum = Math.Max(a.R + b.R, 1.25f * Math.Max(a.R, b.R));
+            if (dx * dx + dy * dy < minimum * minimum) return true;
+        }
+        return false;
+    }
+
+    public float Scale(TouchPart part) => parts[(int)part].Scale is >= 0 and var own ? own : Scale(Parent(part));
+    public void SetScale(TouchPart part, float value) => parts[(int)part].Scale = Math.Clamp(value, .65f, 1.6f);
+    public float OpacityOf(TouchPart part) => parts[(int)part].Opacity is >= 0 and var own ? own : Parent(part) == part ? Opacity : OpacityOf(Parent(part));
+    public void SetOpacity(TouchPart part, float value) => parts[(int)part].Opacity = Math.Clamp(value, .15f, 1);
+
+    public void Move(TouchPart part, float x, float y, float width, float height)
+    {
+        if (width <= 0 || height <= 0) return;
+        var p = parts[(int)part];
+        parts[(int)part] = (Math.Clamp(x / width, 0, 1), Math.Clamp(y / height, 0, 1), p.Scale, p.Opacity);
+    }
+
+    public (float X, float Y, float R) Circle(TouchPart part, float width, float height)
+    {
+        float scale = Scale(part), x, y, r;
+        switch (part)
+        {
+            // the same expressions as before the layout existed (bottom-anchored), so the defaults are those pixels exactly
+            case TouchPart.Move: (x, y, r) = (.22f * height, height - .24f * height, .12f); break;
+            case TouchPart.Jump: (x, y, r) = (width - .14f * height, height - .15f * height, .085f); break;
+            case TouchPart.Cast: (x, y, r) = (width - .34f * height, height - .13f * height, .075f); break;
+            case TouchPart.Pause: (x, y, r) = (width - SafeInsets.Right * width - MenuFromRight * height, SafeInsets.Top * height + MenuFromTop * height, .045f); break;
+            // Skip: Menu's column, directly below it; above it when Menu was moved to the bottom of the screen.
+            case TouchPart.Skip:
+                {
+                    var m = Circle(TouchPart.Pause, width, height);
+                    r = .045f;
+                    float own = r * height * scale, below = m.Y + m.R + SkipGap * height + own;
+                    (x, y) = (m.X, below + own <= height - SafeInsets.Bottom * height ? below : m.Y - m.R - SkipGap * height - own);
+                    break;
+                }
+            // the duel's attack in Jump's place, the shield in Cast's, the second spell above and between the two (one and a
+            // half of Cast's radius clear of the higher of them; by eye, NOT ORIGINAL)
+            case TouchPart.Attack: { var j = Circle(TouchPart.Jump, width, height); (x, y, r) = (j.X, j.Y, .085f); break; }
+            case TouchPart.Shield: { var c = Circle(TouchPart.Cast, width, height); (x, y, r) = (c.X, c.Y, .075f); break; }
+            // the cross as one circle: where the stick stands; its arm (the stick's radius) and an arrow beyond it
+            case TouchPart.Lesson: { var m = Circle(TouchPart.Move, width, height); (x, y, r) = (m.X, m.Y, .12f * (1 + ArrowSize)); break; }
+            default:
+                {
+                    var j = Circle(TouchPart.Jump, width, height); var c = Circle(TouchPart.Cast, width, height);
+                    float above = MathF.Min(j.Y - j.R, c.Y - c.R) - c.R * 1.5f;
+                    // a layout that keeps the two at the top of the screen: below them instead
+                    (x, y, r) = ((j.X + c.X) / 2, above - c.R >= 0 ? above : MathF.Max(j.Y + j.R, c.Y + c.R) + c.R * 1.5f, .075f);
+                    break;
+                }
+        }
+        var saved = parts[(int)part];
+        // the derived places (Skip, the duel's) follow parts that are mirrored or not already
+        if (LeftHanded && part is TouchPart.Move or TouchPart.Jump or TouchPart.Cast) x = width - x;
+        if (saved.X >= 0) (x, y) = (saved.X * width, saved.Y * height);
+        float radius = r * height * scale;
+        float margin = radius + .015f * height;
+        // the whole cross stays inside the safe area
+        var (left, top, right, bottom) = part == TouchPart.Lesson ? SafeInsets : default;
+        float x0 = left * width + margin, y0 = top * height + margin;
+        return (Math.Clamp(x, x0, Math.Max(x0, width - right * width - margin)),
+                Math.Clamp(y, y0, Math.Max(y0, height - bottom * height - margin)), radius);
+    }
+
+    public bool IsMovement(float x, float y, float width, float height)
+    {
+        var stick = Circle(TouchPart.Move, width, height);
+        float dx = x - stick.X, dy = y - stick.Y;
+        if (dx * dx + dy * dy <= 1.5625f * stick.R * stick.R) return true;
+        if (!Floating) return false;
+        return stick.X > width / 2 ? x > width * .6f : x < width * .4f;
+    }
+}

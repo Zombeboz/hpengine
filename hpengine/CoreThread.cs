@@ -212,7 +212,8 @@ namespace HPEngine
     //   pad <lx> <ly> <rx> <ry> <lt> <rt> <buttons> | pad none — the gamepad state Core reads from that tick on
     //   tap <x> <y> down|move|up                          — a finger on a menu at window pixels (InputStage.OnMenuTouch; iOS touch)
     //   probe                                             — after the tick, log the menu state (page, control under the
-    //                                                       cursor, Brightness, Interface Size, an open combo list)
+    //                                                       cursor, Brightness, Interface Size, an open combo list, the saved
+    //                                                       [HPEngine] ImageQuality)
     //   kill                                              — baseHarry.KillHarry(true) on the Core thread before the tick's input
     //                                                       (UEGameEngine.KillPlayerProbe: death -> stateDead -> slot 99 reload)
     //   click <control text>                              — on the Core thread before the tick's input: Notify(DE_Click) of the
@@ -314,7 +315,8 @@ namespace HPEngine
                 + $" brightness={(page?.GetProp("BrightnessSlider") as UEObject)?.GetProp("Value")} size={Val(page?.GetProp("ObjectDetailCombo") as UEObject)}"
                 + $" mode={Val(page?.GetProp("ColorDepthCombo") as UEObject)} res={Val(page?.GetProp("ResolutionCombo") as UEObject)}{list}"
                 + (root is null ? "" : $" root: scale={root.GetProp("GUIScale")} win={root.GetProp("WinWidth")}x{root.GetProp("WinHeight")} real={root.GetProp("RealWidth")}x{root.GetProp("RealHeight")}"
-                    + $" book={book?.GetProp("WinLeft")},{book?.GetProp("WinTop")} mouse={con.GetProp("MouseX")},{con.GetProp("MouseY")} canvas={host.Runtime.FrameProducer?.ViewportX}x{host.Runtime.FrameProducer?.ViewportY}/{host.Runtime.FrameProducer?.CanvasScale}");
+                    + $" book={book?.GetProp("WinLeft")},{book?.GetProp("WinTop")} mouse={con.GetProp("MouseX")},{con.GetProp("MouseY")} canvas={host.Runtime.FrameProducer?.ViewportX}x{host.Runtime.FrameProducer?.ViewportY}/{host.Runtime.FrameProducer?.CanvasScale}"
+                    + $" quality={host.Runtime.Config?.Get(UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEImageQuality.Key)}");
         }
 
         // The tick's input, in file order (window thread, where the loop hands InputStage the tick's polled events).

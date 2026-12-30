@@ -73,7 +73,8 @@ cat > "$T/feed.json" <<'J'
  {"tag_name":"v0.2.0","draft":false,"prerelease":false,"html_url":"https://example.invalid/2","assets":[
    {"name":"HPEngine-Launcher-macOS.zip","browser_download_url":"https://example.invalid/HPEngine-Launcher-macOS.zip"}]}]
 J
-echo '[{"tag_name":"v0.2.0","draft":false,"prerelease":false,"html_url":"https://example.invalid/2","assets":[]}]' > "$T/final.json"
+ZIP='{"name":"HPEngine-Launcher-macOS.zip"}'   # no browser_download_url: the release counts, nothing to download
+echo "[{\"tag_name\":\"v0.2.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://example.invalid/2\",\"assets\":[$ZIP]}]" > "$T/final.json"
 pick() {   # <name> <feed> <current> <expected>
     got=$("$L" --pick-release "$2" "$3" 2>&1)
     [ "$got" = "$4" ] && ok "$1: $got" || bad "$1: want '$4', got '$got'"
@@ -83,11 +84,34 @@ pick prerelease_build_takes_prerelease "$T/feed.json" 0.1.0-beta "0.3.0-beta zip
 pick up_to_date "$T/feed.json" 0.2.0 none
 pick final_after_beta "$T/final.json" 0.2.0-beta "0.2.0 zip=- sig=-"
 # Pre-release precedence (semver.org, item 11): 0.1.0-beta < 0.1.0-beta.2 < 0.1.0-beta.10 < 0.1.0-rc1.
-rel() { echo "[{\"tag_name\":\"v$1\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://example.invalid/p\",\"assets\":[]}]" > "$T/pre.json"; }
+rel() { echo "[{\"tag_name\":\"v$1\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://example.invalid/p\",\"assets\":[$ZIP]}]" > "$T/pre.json"; }
 rel 0.1.0-beta.2; pick beta_dot_two_after_beta "$T/pre.json" 0.1.0-beta "0.1.0-beta.2 zip=- sig=-"
 rel 0.1.0-beta.10; pick numeric_identifier_as_number "$T/pre.json" 0.1.0-beta.2 "0.1.0-beta.10 zip=- sig=-"
 rel 0.1.0-rc1; pick rc_after_beta "$T/pre.json" 0.1.0-beta.10 "0.1.0-rc1 zip=- sig=-"
 rel 0.1.0-beta.2; pick beta_not_after_rc "$T/pre.json" 0.1.0-rc1 none
+
+# Only a release with this system's archive (the Launcher zip) counts: a phone-only one is passed over for the next older.
+# mkrel <tag> <pre-release> <asset names...>: one feed entry, each asset with a URL ending in its name
+mkrel() {
+    t=$1 p=$2 a=; shift 2
+    for n in "$@"; do a="$a${a:+,}{\"name\":\"$n\",\"browser_download_url\":\"https://example.invalid/$n\"}"; done
+    echo "{\"tag_name\":\"$t\",\"draft\":false,\"prerelease\":$p,\"html_url\":\"https://example.invalid/$t\",\"assets\":[$a]}"
+}
+M=HPEngine-Launcher-macOS.zip
+DESKTOP=$(mkrel v1.6.0 false HPEngine-win-x64.zip "$M" "$M.sig" HPEngine-android.apk HPEngine-ios.ipa)
+PHONE=$(mkrel v1.6.1 false HPEngine-android.apk HPEngine-ios.ipa)
+PHONEPRE=$(mkrel v1.6.1-mobile.1 true HPEngine-android.apk HPEngine-ios.ipa)
+echo "[$PHONE,$DESKTOP]" > "$T/phone.json"; echo "[$PHONEPRE,$DESKTOP]" > "$T/phonepre.json"
+echo "[$(mkrel v1.6.1 false HPEngine-win-x64.zip HPEngine-win-x64.zip.sig),$DESKTOP]" > "$T/winonly.json"
+echo "[$PHONE,$(mkrel v1.6.0 false "$M")]" > "$T/nosig.json"
+echo "[$PHONE,$PHONEPRE]" > "$T/noown.json"
+pick phone_only_ignored "$T/phone.json" 1.5.7 "1.6.0 zip=$M sig=$M.sig"
+pick phone_only_prerelease_ignored "$T/phonepre.json" 1.5.7 "1.6.0 zip=$M sig=$M.sig"
+pick phone_only_up_to_date "$T/phone.json" 1.6.0 none
+pick phone_only_prerelease_ignored_by_prerelease_build "$T/phonepre.json" 1.6.0-rc1 "1.6.0 zip=$M sig=$M.sig"
+pick other_desktop_only_ignored "$T/winonly.json" 1.5.7 "1.6.0 zip=$M sig=$M.sig"
+pick desktop_without_sig_still_offered "$T/nosig.json" 1.5.7 "1.6.0 zip=$M sig=-"
+pick no_release_for_this_system "$T/noown.json" 1.5.7 none
 
 # Remove game (--remove-game <root> <keep|all> [fail-after-marker]): keep-mode keeps Save/HPEngineData/Mods, all-mode removes the
 # root, the marker goes first (simulated failure right after it), links are deleted as links (their target survives).
@@ -373,7 +397,7 @@ a=$("$L" --override-warning "$T/font.log"); b=$(DT --override-warning "$T/font.l
 hits=$({ grep -n 'case "WARNING"' "$HERE/Launcher.swift"; grep -nE '_warning = l\.Text|"verified"|"supported"|different data' "$HERE"/Desktop/*.cs "$HERE/Launcher.swift"; } | grep -vE ':[0-9]+: *//')
 [ -z "$hits" ] && ok "no_setup_warning_banner_lock" || bad "no_setup_warning_banner_lock: $hits"
 
-# HP2 tab: the Launcher's mirror of Hp2FrontEnd (launcher/Desktop/Logic.cs, judged against HP2 Game.exe by
+# HP2 tab: the Launcher's mirror of Hp2FrontEnd (hpengine/packaging/LauncherPlay.cs, judged against HP2 Game.exe by
 # tools/hp2/frontend_judge.sh) answers the judge's own cases byte for byte as the owner does (--hp2-frontend), and runs
 # the menu on real folders as the owner does (--hp2-menu: save dir, page texts, scan, New Game / Load clicks, files left).
 python3 "$HERE/../tools/hp2/frontend_judge.py" --cases "$T/h2all" || { echo "NOVERDICT: frontend_judge.py --cases"; exit 3; }
@@ -424,7 +448,7 @@ mkh2l; a=$("$L" --hp2-menu "$T/h2/data/game" "$T/h2/root"); mkh2l; b=$(DT --hp2-
 case "$new_out" in *"go=1 --root|$T/h2/root|--launched-by-launcher|--hp2-savedir|$T/h2/data/HP2Data/Save|--hp2-cmdline|PrivetDr.unr  -SAVESLOT=2"*"files=Slot4/save0.hp1sav,Slot4/zero.txt") ok "hp2_menu_new_game_branch" ;;
     *) bad "hp2_menu_new_game_branch: $new_out" ;; esac
 
-# Gamepad (author 2026-11-16: both launchers the same): the Launcher's PadMap mirrors launcher/Desktop/Logic.cs PadMap, the
+# Gamepad (author 2026-11-16: both launchers the same): the Launcher's PadMap mirrors hpengine/packaging/LauncherPlay.cs PadMap, the
 # whole table (every button x popup x tab, the stick around half way, presses between polls) byte for byte (--pad-map);
 # then the pad on the window's view offscreen (--pad-check): focus starts on the primary, the d-pad walks the targets,
 # A opens the Mods page, B leaves it, Start opens Settings (focus on Back), B closes it (focus back), HP2 Load Game slots. No controller is needed.
@@ -482,7 +506,7 @@ grep -qx 'error hp2Tab=0 hp1=- hp2=e2 launcher=- -> -' "$T/scopeswift" && grep -
     && grep -qx 'openlog none -> openlog/none/logs' "$T/scopeswift" && grep -qx 'runlog now=run_20261117_090000.log before=run_20261117_090000.log -> -' "$T/scopeswift" \
     && ok banner_dismiss_and_open_log || bad banner_dismiss_and_open_log
 # HP3 tab (preview, Hp3Release): the folder check (System/ Maps/ in any case, System/hppoa.exe), the paths, the play arguments and
-# the banner with its × mirror Logic.cs Hp3Scope (--hp3-scope on separate fresh folders: paths print relative, so byte-equal).
+# the banner with its × mirror Hp3Scope (hpengine/packaging/LauncherPlay.cs) (--hp3-scope on separate fresh folders: paths print relative, so byte-equal).
 mkdir -p "$T/hp3scope_s" "$T/hp3scope_o"; "$L" --hp3-scope "$T/hp3scope_s" > "$T/hp3swift"; DT --hp3-scope "$T/hp3scope_o" > "$T/hp3owner"
 cmp -s "$T/hp3swift" "$T/hp3owner" && [ "$(wc -l < "$T/hp3swift" | tr -d ' ')" = 11 ] && grep -qx 'hp3 folder lower -> ok' "$T/hp3swift" && grep -qx 'hp3 folder hp1 -> refused' "$T/hp3swift" \
     && ok hp3_scope_as_owner || { bad hp3_scope_as_owner; diff "$T/hp3swift" "$T/hp3owner" | head -5; }
@@ -573,12 +597,14 @@ sys.exit(0 if starts >= 2 and hands == starts and 'NSApp.yieldActivation(to: app
 PY
 # The game's half (same kind of lock): on macOS it asks for activation itself from the window loop (events pumped), not at
 # the splash close: once on the first pass, and again only while its window never had focus and the launcher (its parent)
-# is frontmost (focus log 2026-12-18); the old "active without a key window" patch is gone.
+# is frontmost (focus log 2026-12-18); the old "active without a key window" patch is gone. A third request is the click's
+# (PR #49): a mouse press while the capture is wanted but the window is not really the active key one asks again.
 python3 - "$HERE/../hpengine/HPEngineProgram.cs" "$HERE/../hpengine/Input/SdlMouseCapture.cs" <<'PY' && ok "game_asks_activation_from_loop" || bad "game_asks_activation_from_loop"
 import sys
 s = open(sys.argv[1], encoding='utf-8').read(); m = open(sys.argv[2], encoding='utf-8').read()
 loop = s[s.index('            while (running)\n'):]
-sys.exit(0 if s.count('SdlMouseCapture.MacActivate(r.Window)') == 2 and loop.count('SdlMouseCapture.MacActivate(r.Window)') == 2
+sys.exit(0 if s.count('SdlMouseCapture.MacActivate(r.Window)') == 3 and loop.count('SdlMouseCapture.MacActivate(r.Window)') == 3
+         and 'SDL_EVENT_MOUSE_BUTTON_DOWN && input.Captured' in loop and 'SdlMouseCapture.MacIsActiveAndKey(r.Window)' in loop
          and 'SdlMouseCapture.MacFrontmostIsParent()' in loop and '!focusEverGained' in loop
          and 'Msg(app, Sel("activate"))' in m and 'MacKeyWindowWhenActive' not in s + m else 1)
 PY

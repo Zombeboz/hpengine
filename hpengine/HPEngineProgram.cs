@@ -23,6 +23,10 @@ namespace HPEngine
 
         static int Run(string[] args)
         {
+            // NOT ORIGINAL: `--mobile-shell <dir>`, the phone's start screen on a desktop (MobileShell.cs); it starts the chosen
+            // game through this function again, without the switch.
+            if (Array.IndexOf(args, "--mobile-shell") is int shell and >= 0)
+                return RunMobileShell(args[shell + 1], [.. args[..shell], .. args[(shell + 2)..]]);
             HugePages.Start();
             JitLog.Start();
             JitPrepare.Start();
@@ -54,8 +58,8 @@ namespace HPEngine
             // native Wayland stops presenting after setres + fullscreen toggles; XWayland does not, and Game Mode runs on it
             // anyway. The SDL_VIDEO_DRIVER environment variable still wins (the hint yields to it).
             if (OperatingSystem.IsLinux()) SDL_SetHint("SDL_VIDEO_DRIVER", "x11,wayland");
-            string root = null, map = null, shot = null, video = null, selftest = null, visual = null, hp2CmdLine = null, hp2SaveDir = null, hp3Data = null, hp3SaveDir = null;
-            bool touchControls = false, noTouchControls = false;
+            string root = null, map = null, shot = null, video = null, selftest = null, visual = null, hp2CmdLine = null, hp2SaveDir = null, hp3Data = null, hp3SaveDir = null, hp1Data = null;
+            bool touchControls = false, noTouchControls = false; string touchSafe = null;
             int videoFrames = 300;
             string lookAt = null;
             int warm = 50, bench = 300, w = 1280, h = 720, post = 0, probeSettle = 0, kill = -1; bool sizeFromArgs = false, warmFromArgs = false;
@@ -74,8 +78,10 @@ namespace HPEngine
                     case "--root": root = args[++i]; break;
                     case "--touch-controls": touchControls = true; break;
                     case "--no-touch-controls": noTouchControls = true; break;
+                    case "--touch-safe-area": touchSafe = args[++i]; break;   // snapshot with --touch-controls, or a hidden judge window (then in the phone mode): left,top,right,bottom insets in pixels, in place of the window's
                     case "--map": map = args[++i]; break;
                     case "--hp2-cmdline": hp2CmdLine = args[++i]; break;
+                    case "--hp1-data": hp1Data = Path.GetFullPath(args[++i]); break;   // a phone's start screen (MobileShell, NOT ORIGINAL): HP1's port files in <dir>/HPEngineData and <dir>/Save, not in the game folder
                     case "--hp3-data": hp3Data = args[++i]; break;   // the launcher's HP3 tab: <HP1 data dir's parent>/HP3Data, the port's HP3 settings and logs (HPEngineData under it); the HP3 install is never written
                     case "--hp2-savedir": hp2SaveDir = args[++i]; break;   // the port's HP2 save directory (the launcher's <HP1 data dir's parent>/HP2Data/Save)   // HP2 Game.exe's own command line (the launcher's HP2 tab): map, -SAVESLOT=, -LOADGAME=
                     case "--hp3-savedir": hp3SaveDir = args[++i]; break;   // overrides the port's HP3 save directory (default: Save in the HP3 data directory, <HP3Data>/HPEngineData/Save)
@@ -109,7 +115,7 @@ namespace HPEngine
                     case "--hp3-benchmark": hp3Checks.Benchmark = true; break;   // HP3: the fixed -BENCHMARK step 1/30 s instead of the frame time
                     case "--hp3-varstep": hp3Checks.VarStep = true; break;   // HP3 (a measurement aid): the frame time as DeltaTime with tick-addressed checks
                     case "--hp3-click": var hc = args[++i].Split(':'); hp3Checks.Buttons.Add((int.Parse(hc[0]), hc.Length > 2 ? Convert.ToInt32(hc[2], 16) : 0xc, int.Parse(hc[1]))); break;   // HP3: <tick>:<ticks held>[:<DIMOFS hex, default c = left>]
-                    case "--hp3-sdl": var hq = args[++i].Split(':'); hp3Checks.Sdl.Add((int.Parse(hq[0]), hq[1])); break;   // HP3: <tick>:quit|close|resize=WxH|keydown=<key>|keyup=<key>, pushed to SDL's queue
+                    case "--hp3-sdl": var hq = args[++i].Split(':'); hp3Checks.Sdl.Add((int.Parse(hq[0]), hq[1])); break;   // HP3: <tick>:quit|close|resize=WxH|keydown=<key>|keyup=<key>|finger{down,move,up}=<x>,<y>,<id>, pushed to SDL's queue
                     case "--hp3-input-window": hp3Checks.InputWindow = true; break;   // HP3 hidden run: a hidden SDL window for the input device's OS half
                     case "--hp3-sdl-midtick": var hqm = args[++i].Split(':'); hp3Checks.SdlMidTick.Add((int.Parse(hqm[0]), hqm[1])); break;   // HP3: <tick>:<--hp3-sdl event>, arriving while Core runs that tick
                     case "--hp3-exec": var hx = args[++i]; int hxi = hx.IndexOf(':'); hp3Checks.Exec.Add((int.Parse(hx[..hxi]), hx[(hxi + 1)..])); break;   // HP3: <tick>:<console line>
@@ -127,6 +133,7 @@ namespace HPEngine
                     case "--visual": visual = args[++i]; break;   // snapshot/probe: [HPEngine] VisualMode (Enhanced|Original) from the start
                     case "--single-thread": SingleThread = true; break;   // window: Core tick on the window thread (CoreThread.cs)
                     case "--draw-hz": DrawHzOverride = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;   // window: assumed display rate (bench)
+                    case "--spot-after": { var sa = args[++i]; int sc = sa.IndexOf(':'); SpotAfter = double.Parse(sa[..sc], System.Globalization.CultureInfo.InvariantCulture); SpotAfterPng = sa[(sc + 1)..]; break; }   // window (a check): <seconds>:<png>, the F12 spot report with its screenshot once, after N s
                     case "--quit-after": QuitAfter = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;   // window: close after N s, [Perf] line (bench)
                     case "--window-script": Script = new WindowScript(args[++i]); break;   // window: fixed-step scripted session (judge)
                     case "--window-stress": WindowStress = true; break;   // window script: key/mouse through the SDL queue, slow Core ticks, forced tick-end interleaving (CoreThread.cs WindowScript)
@@ -193,6 +200,7 @@ namespace HPEngine
                 return Hp3.Hp3Game.Run(root, map, HiddenGame, QuitAfter, shot, sizeFromArgs ? (w, h) : null, hp3Checks, hp3DataDir, hp3SaveDir);
             // The player's settings overlay, run logs and mod working copy: <install>/HPEngineData; HP2 (the launcher's HP2 tab):
             // <HP2Data>/HPEngineData beside --hp2-savedir, never the HP2 install (DECISIONS 2026-11-16, HP2 ini overlay).
+            // HP1 with --hp1-data (phones, DECISIONS 2026-12-29): <HP1Data>/HPEngineData.
             if (windowedGame && hp2CmdLine is not null && hp2SaveDir is null)
             {
                 const string noData = "--hp2-cmdline without --hp2-savedir: the port's HP2 settings and logs have no directory (the HP2 install is never written)";
@@ -202,14 +210,14 @@ namespace HPEngine
             }
             string DataDir(string dir) => hp3 ? hp3DataDir
                 : hp2SaveDir is not null && hp2CmdLine is not null
-                ? HPEngine.Packaging.InstallRoot.Hp2DataDir(hp2SaveDir) : HPEngine.Packaging.InstallRoot.DataDir(dir);
+                ? HPEngine.Packaging.InstallRoot.Hp2DataDir(hp2SaveDir) : HPEngine.Packaging.InstallRoot.DataDir(hp1Data ?? dir);
             if (windowedGame)   // only the windowed game
             {
                 string logs;
                 try { logs = Path.Combine(DataDir(root), "logs"); StartRunLog(logs); }
                 catch (Exception e) when (e is UnauthorizedAccessException or IOException)
                 {
-                    return StartFailed($"HPEngine cannot write its settings and logs to {HPEngine.Packaging.InstallRoot.DataDirName} in {root} " +
+                    return StartFailed($"HPEngine cannot write its settings and logs to {HPEngine.Packaging.InstallRoot.DataDirName} in {hp1Data ?? root} " +
                         $"({e.Message}). The game folder must be writable; unpack HPEngine over a game copy you can write to.", dialog);
                 }
                 // After StartRunLog's handler, so the log has the crash before the dialog waits for OK.
@@ -271,9 +279,9 @@ namespace HPEngine
                     // HP2: a mod with a package newer than the retail format does not run (Core's profile; ModOverlay.NewerPackage)
                     if (UEGameProfile.Of(UEEdition.Of(install).Game).MaxPackageVersion is int maxVersion)
                         foreach (string mod in HPEngine.Packaging.ModOverlay.Enabled(DataDir(install)))
-                            if (HPEngine.Packaging.ModOverlay.FindDir(Path.Combine(install, HPEngine.Packaging.ModOverlay.ModsDirName), mod) is string modDir
+                            if (HPEngine.Packaging.ModOverlay.FindDir(HPEngine.Packaging.ModInstall.ModsDir(install), mod) is string modDir
                                 && HPEngine.Packaging.ModOverlay.NewerPackage(modDir, maxVersion) is string newer)
-                                throw new HPEngine.Packaging.ModOverlayException($"{HPEngine.Packaging.ModOverlay.NewerHp2Engine(mod)} ({newer}; this game reads up to version {maxVersion}). Turn it off in the launcher's Mods page.");
+                                throw new HPEngine.Packaging.ModOverlayException($"{HPEngine.Packaging.ModOverlay.NewerHp2Engine(mod)} ({newer}; this game reads up to version {maxVersion}). Turn it off in {(UEHandheld.Is ? "Mods" : "the launcher's Mods page")}.");
                     var mods = HPEngine.Packaging.ModOverlay.Prepare(install, DataDir(install));
                     root = mods.GameRoot;
                     activeMods = mods.Active;
@@ -306,7 +314,7 @@ namespace HPEngine
                 return NoMapExitCode;
             }
             // Startup splash (HP.exe WinMain): before the engine comes up, closed once the first map is loaded.
-            if (!OperatingSystem.IsIOS() && windowedGame && UELevelRuntime.ShowsSplash(string.Join(" ", args)))
+            if (!UEHandheld.Device && windowedGame && UELevelRuntime.ShowsSplash(string.Join(" ", args)))
             {
                 var inis = UELevelRuntime.InstallInis(Path.Combine(root, "System"));
                 var splashConfig = new UEConfig(inis.System, inis.User);
@@ -331,6 +339,7 @@ namespace HPEngine
                     return ((t / f) << 32) + ((t % f) << 32) / f;   // FTime: seconds, 32.32 fixed point
                 };
             UEGameEngine host;
+            PhoneDisplay.Start();   // phones' Frame Rate row: the display's rates, before the menu pages are created
             try
             {
                 host = UEGameEngine.Boot(root, map, selectHardwareRenderDevice: true,
@@ -338,7 +347,8 @@ namespace HPEngine
                         : visual is null && iniSeeds.Count == 0 ? null
                         : UEConfig.SeededMemory((visual is null ? iniSeeds : iniSeeds.Prepend((UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEConfig.VisualModeKey, visual))).ToArray()),
                     // HP2 (DECISIONS 2026-11-16, save dir (b)): only the launcher's --hp2-savedir, never the install's Save.
-                    saveDir: hp2CmdLine is not null ? hp2SaveDir : root == install ? null : Path.Combine(install, "Save"),
+                    saveDir: hp2CmdLine is not null ? hp2SaveDir : hp1Data is not null ? Path.Combine(hp1Data, "Save")
+                        : root == install ? null : Path.Combine(install, "Save"),
                     mods: activeMods, saveSlot: hp2Cmd.SaveSlot);
             }
             catch (UEFailedBrowseException e)
@@ -499,6 +509,17 @@ namespace HPEngine
             SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
             if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO)) return NoGpu("video: " + SDL_GetError(), dialog);
             if (OperatingSystem.IsLinux() && windowedGame && Script is null && !OffscreenWindow) LinuxTouchStart(touchControls, noTouchControls);
+            // A snapshot with --touch-controls (a measuring aid): the frame is drawn as a phone draws it, with the touch
+            // controls, and the frame's HUD rectangles are printed ([TouchHud]) to measure them against the buttons.
+            if (shot is not null && touchControls) _touchHudLog = true;
+            if ((shot is not null && touchControls) || (OffscreenWindow && touchSafe is not null))
+            {
+                HPEngine.Input.TouchControls.Phone = true;
+                HPEngine.Input.TouchControls.SafeAreaGiven = touchSafe is not null;
+                if (touchSafe?.Split(',') is { Length: 4 } ts)
+                    HPEngine.Input.TouchLayout.SafeInsets = (float.Parse(ts[0], System.Globalization.CultureInfo.InvariantCulture) / w, float.Parse(ts[1], System.Globalization.CultureInfo.InvariantCulture) / h,
+                        float.Parse(ts[2], System.Globalization.CultureInfo.InvariantCulture) / w, float.Parse(ts[3], System.Globalization.CultureInfo.InvariantCulture) / h);
+            }
             var r = new Renderer { Anisotropy = host.Runtime.Config?.Anisotropy ?? 16, Msaa = host.Runtime.Config?.Msaa ?? 8 };
             if (!r.Create(shot is null, w, h, OffscreenWindow)) return NoGpu("GPU: " + SDL_GetError(), dialog);
             if (shot is null)
@@ -881,11 +902,15 @@ namespace HPEngine
         static int lastMenuRegion;
         static bool lastMenuShown;   // the menu predicate above at the last tick post (any aspect; the automatic logic rate)
 
-        static void PrepareStep(int screenW, int screenH, int consoleRegion = 0)
+        // The pixels at the screen's left edge outside the phone's safe area (TouchControls.ReadSafeArea, read every drawn frame, so
+        // it follows a rotation); 0 anywhere but a phone.
+        static int SafeLeft(int screenW) => HPEngine.Input.TouchControls.Phone ? (int)MathF.Round(HPEngine.Input.TouchLayout.SafeInsets.Left * screenW) : 0;
+
+        static void PrepareStep(int screenW, int screenH, int consoleRegion = 0, int? safeLeft = null)
         {
             var fp = Host.Runtime.FrameProducer;
             if (fp is null) return;
-            fp.SetScreen(screenW, screenH);
+            fp.SetScreen(screenW, screenH, safeLeft ?? SafeLeft(screenW));
             fp.SetConsoleRegion(consoleRegion / fp.CanvasScale);
             fp.SetWideScreen(horPlus: true, levelInfo43: true);
         }
@@ -1008,6 +1033,7 @@ namespace HPEngine
             AppDomain.CurrentDomain.UnhandledException += (_, e) => { Console.Error.WriteLine($"[Crash] unhandled exception: {e.ExceptionObject}"); QueuedWriter.Drain(); };
             AppDomain.CurrentDomain.ProcessExit += (_, _) => QueuedWriter.Drain();
             Console.WriteLine($"[Log] journal: {((FileStream)file.BaseStream).Name}");
+            Console.WriteLine($"[Log] HPEngine {HPEngine.Packaging.AppVersion.Current}");
         }
 
         // NOT ORIGINAL (Linux touch screen; public PR #32 and DECISIONS 2026-12-25). The touch path (Input/TouchControls.cs) is
@@ -1207,6 +1233,7 @@ namespace HPEngine
         // takeTick (default: full) — the frame takes the tick's Core reads itself (TakeTick); false — they were taken while Core
         // was idle and this first frame of the tick re-emits the prepared actors at its alpha.
         static bool? _visualModeLogged;   // the WorldFrame.EnhancedVisuals last written to the log (FrameDraws)
+        static bool _touchHudLog;   // --shot with --touch-controls
         static void FrameDraws(Renderer r, WorldFrame f, float alpha = 1f, float? levelTime = null, bool full = true, bool? takeTick = null)
         {
             float lt = levelTime ?? Host.Runtime.PresentedLevelTime;
@@ -1251,7 +1278,16 @@ namespace HPEngine
                 _loggedControl = f.PlayerControl;
                 Console.WriteLine($"[Control] {(f.PlayerControl ? "player controls Harry" : "no direct control")}{(f.PointerTracing ? " (spell lesson)" : "")}");
             }
-            HPEngine.Input.TouchControls.AppendOverlay(_hud2, pw, ph, f.PointerTracing, f.PlayerControl);   // NOT ORIGINAL: touch controls
+            if (HPEngine.Input.TouchControls.Enabled) HPEngine.Input.TouchControls.ReadSafeArea(r.Window);
+            if (_touchHudLog)
+            {
+                Console.WriteLine($"[TouchHud] frame {pw}x{ph} control {f.PlayerControl} broom {f.PlayerOnBroom} tracing {f.PointerTracing} skip {f.SkipButton} duel {f.DuelSpells} arrows {f.LessonArrows}");
+                // one line per HUD command: a tile's rectangle, a text's box around its glyphs
+                foreach (var g in quads.Where(q => q.Command >= 0 && q.X1 > q.X0 && q.Y1 > q.Y0).GroupBy(q => q.Command))
+                    Console.WriteLine(FormattableString.Invariant($"[TouchHud] {g.First().Source} {g.Min(q => q.X0):0.#},{g.Min(q => q.Y0):0.#},{g.Max(q => q.X1):0.#},{g.Max(q => q.Y1):0.#} {(g.First().Source == HPEngine.Hud.HudQuadSource.Glyph ? "\"" + f.Hud[g.Key].Text + "\"" : g.First().Texture)}"));
+            }
+            HPEngine.Input.TouchControls.AppendOverlay(_hud2, pw, ph, f.PointerTracing, f.PlayerControl, f.PlayerOnBroom, f.SkipButton, f.DuelSpells, f.DuelSpell, f.DuelAiming, f.Loading, f.DuelIcons, quads, f.LessonArrows);   // NOT ORIGINAL: touch controls
+            if (_touchHudLog) { HPEngine.Input.TouchControls.PrintOverlay(); HPEngine.Input.TouchControls.PrintLayout(pw, ph); }
             r.SetHud(_hud2);
             r.SetCanvasActors(f.Hud, f.CanvasFovAngle, f.CanvasFrameSize.X * f.CanvasScale, f.CanvasFrameSize.Y * f.CanvasScale);
             // Menu brightness (UClient.Brightness, FEOptionsPage.BrightnessChanged): D3DDrv gamma ramp over the whole frame.
@@ -1525,7 +1561,7 @@ namespace HPEngine
         // without that monitor), Script runs a fixed-step scripted session, DigestOut writes the per-tick state digest,
         // OffscreenWindow keeps the window hidden and draws offscreen, QuitAfter ends the loop after that many seconds.
         static bool SingleThread;
-        static double DrawHzOverride, QuitAfter;
+        static double DrawHzOverride, QuitAfter, SpotAfter; static string SpotAfterPng;
         static WindowScript Script;
         static bool WindowStress;
         static StreamWriter DigestOut;
@@ -1629,7 +1665,7 @@ namespace HPEngine
             // iOS: UIKit shows its on-screen keyboard while text input is on, whatever SDL_ENABLE_SCREEN_KEYBOARD says, and it
             // stayed over the game all session. Text input only with a hardware keyboard there (one connected later types keys
             // but no characters until the next start).
-            if (!OperatingSystem.IsIOS() || SDL_HasKeyboard()) SDL_StartTextInput(r.Window);
+            if (!UEHandheld.Device || SDL_HasKeyboard()) SDL_StartTextInput(r.Window);
             // Mouse capture: InputStage decides (SetMouseCapture events), the window carries it out; a mode switch re-applies.
             // On the Core thread both halves run on the window thread, Core waiting: the capture, then the cursor read right
             // after it (a release puts the cursor back); the cursor of a tick is otherwise read before the tick is posted,
@@ -1643,7 +1679,7 @@ namespace HPEngine
                 if (!HPEngine.Input.TouchControls.LinuxEnabled) return;
                 var (width, height) = r.PixelSize();
                 var frame = host.Runtime.LatestFrame;
-                HPEngine.Input.TouchControls.UpdateContext(width, height, frame.PointerTracing, frame.PlayerControl, frame.PointerTracePoint, frame.Camera.FovAngle);
+                HPEngine.Input.TouchControls.UpdateContext(width, height, frame.PointerTracing, frame.PlayerControl, frame.PointerTracePoint, frame.Camera.FovAngle, frame.PlayerOnBroom, frame.SkipButton, frame.DuelSpells, frame.DuelSpell, frame.DuelAiming, frame.Loading, frame.DuelIcons, frame.LessonArrows);
             }
             bool stress = WindowStress && Script is not null;
             if (stress) Script.OsEvents = true;
@@ -1751,6 +1787,8 @@ namespace HPEngine
                     var (sw2, sh2) = r.PixelSize();
                     // Centred 4:3 with bars, like the menu and pause (Core LevelInfo43).
                     loadHud = new(Hud.Build(screen, sw2, sh2, host.Runtime.FrameProducer?.LevelInfoOffsetX ?? 0));
+                    // NOT ORIGINAL (touch controls): the screen is a load's frame (WorldFrame.Loading): no control is added, held fingers let go
+                    HPEngine.Input.TouchControls.AppendOverlay(loadHud, sw2, sh2, screen.PointerTracing, screen.PlayerControl, skip: screen.SkipButton, loading: screen.Loading);
                     loadScreen = screen;
                 }
                 r.SetHud(loadHud);
@@ -1802,7 +1840,7 @@ namespace HPEngine
             int budgetEntry = 0;   // 1: the next frame is the first of a level's world; 2: the excused frames after it
             int budgetLoadFrames = 6, budgetSyncSeen = budgetSync; WorldFrame budgetCur = null; float budgetAlpha = -1f; double budgetFront = 0;
             WorldFrame jobBefore = null; float jobBeforeLevelTime = 0f, jobDt = 0f; int tickIndex = 0; long jobStart = 0, jobEnd = 0;
-            void TickJob(float dt, int pxw, int pxh, int menuRegion, int k)
+            void TickJob(float dt, int pxw, int pxh, int menuRegion, int safeLeft, int k)
             {
                 long traceT0 = Stopwatch.GetTimestamp(), traceA0 = GC.GetAllocatedBytesForCurrentThread(), tracePa = host.Runtime.SavePersistentActorsTicks; int traceL = loadScreens, traceF = fadeFrames, traceP = progressFrames, tracePaN = host.Runtime.SavePersistentActorsCalls;
                 UESlow.Clear();
@@ -1823,11 +1861,15 @@ namespace HPEngine
                     foreach (string text in Script.ClicksAt(k))
                         Console.WriteLine($"[Script] tick {k} click '{text}' -> {host.MenuClickProbe(text)}");
                 loadShot = Script?.LoadShotAt(k);
-                PrepareStep(pxw, pxh, menuRegion);
+                PrepareStep(pxw, pxh, menuRegion, safeLeft);
                 input.RunFrame(sink, dt);
                 jobBefore = host.Runtime.LatestFrame; jobBeforeLevelTime = host.Runtime.PresentedLevelTime; jobDt = dt;
                 host.Tick(1, dt);
                 PlayBudget.CoreEnd();
+                if (HPEngine.Input.TouchControls.Phone && host.Runtime.LatestFrame is { } drawn)   // a phone's drawing stroke ([Touch] draw)
+                    HPEngine.Input.TouchControls.DrawTick(k, dt, pxw, drawn.PointerTracePoint, drawn.Camera.FovAngle);
+                if (HPEngine.Input.TouchControls.TakeNotes() is string touched)   // a phone's fingers and what Harry did since
+                    Console.WriteLine($"[Touch] tick {k} {touched}: pawn {(host.Runtime.PlayerPawn is UEObject tp ? $"at {tp.GetProp("Location")} rotation {tp.GetProp("Rotation")} velocity {tp.GetProp("Velocity")} physics {tp.GetProp("Physics")} state {tp.CurrentStateName} bAltFire {tp.GetProp("bAltFire")}" : "none")}");
                 if (DigestOut is not null) StateDigest.Write(DigestOut, host, k, dt, sink.UWindowActive);
                 if (WorldDigest.Path is not null) WorldDigest.Write(host, k);
                 if (Script is not null && Script.ProbeAt(k)) Console.WriteLine($"[Script] tick {k} menu: {WindowScript.MenuProbe(host)}");
@@ -1868,7 +1910,9 @@ namespace HPEngine
                 if (sceneChanged || loadShownAt >= 0) { budgetLoadFrames = 6; budgetEntry = sceneChanged ? 1 : 0; budgetMap = Path.GetFileNameWithoutExtension(host.Runtime.LoadedMapPath ?? "?"); r.Presents.Flush(budgetMap); }
                 if (loadShownAt >= 0) PlayBudget.LevelLoaded();
                 if (sceneChanged || loadShownAt >= 0) { host.Runtime.WarmSave(host.Interp); autoRate.LevelStarted(); }
-                if (sceneChanged || loadShownAt >= 0) LoadSettle.Run(Path.GetFileNameWithoutExtension(host.Runtime.LoadedMapPath ?? ""), r.TextureMemory); else LoadSettle.Ticked(budgetMap);
+                // A phone's step is one per level: taken where the level's scene is built (a travel's loading-screen tick comes
+                // one tick before it, and its collection would be a second one). Still before the level's first frame.
+                if (sceneChanged || loadShownAt >= 0 && !UEHandheld.Is) LoadSettle.Run(Path.GetFileNameWithoutExtension(host.Runtime.LoadedMapPath ?? ""), r.TextureMemory); else LoadSettle.Ticked(budgetMap);
                 if (loadShownAt >= 0)
                 {
                     while (running && Wall.Elapsed.TotalSeconds - loadShownAt < MinLoadScreenSeconds)
@@ -1919,7 +1963,7 @@ namespace HPEngine
             {
                 if (vsyncModel is not null && psFrames > 0)
                 {
-                    Console.WriteLine(FormattableString.Invariant($"[PaceModel] {at - psFrom:F1} s: refreshes without a new frame {vsyncModel.Empty - vmEmpty}, held presents {vsyncModel.Held - vmHeld} (HPENGINE_TEST_VSYNC={VsyncModel.TestHz})"));
+                    Console.WriteLine(FormattableString.Invariant($"[PaceModel] {at - psFrom:F1} s: refreshes without a new frame {vsyncModel.Empty - vmEmpty}, held presents {vsyncModel.Held - vmHeld} (HPENGINE_TEST_VSYNC={VsyncModel.TestHz}); {vsyncModel.Cadence} since the start"));
                     vmEmpty = vsyncModel.Empty; vmHeld = vsyncModel.Held;
                 }
                 if (psFrames > 0) Console.WriteLine(FormattableString.Invariant($"[Pace] {at - psFrom:F1} s: frames {psFrames}, ticks {psTicks}; late frames {psLate}, held acquires {psHeld} (GPU {psFence}, max {psFenceMax:F1} ms), slow ticks {psSlow} (max {psTickMax:F1} ms), uneven ticks {psOff}, GC pauses {psGc} (max {psGcMax:F1} ms), of them the engine's own {PlayCollect.Taken} (max {PlayCollect.TakenMaxMs:F1} ms); frames that waited for a tick {psWaited}, underruns {psUnder} (max {psUnderMax:F1} ms late), animation error mean {(psAnimN > 0 ? psAnimSum / psAnimN : 0):F3} ms max {psAnimMax:F2} ms, delay {(pacer.Interpolates && threaded ? shown.Delay.Value * 1000 : 0):F1} ms; map {budgetMap}"));
@@ -1985,6 +2029,9 @@ namespace HPEngine
                     gamescopeHz = hz;
                 }
                 double shownHz = DrawHzOverride > 0 ? DrawHzOverride : gamescopeHz > 0 ? gamescopeHz : r.Presents.Hz > 0 ? r.Presents.Hz : DisplayHz(r);
+                // Frame Rate (phones, PhoneFrameRate.cs): the player's cap (HP1, HP2)
+                shownHz = PhoneDisplay.Pace(r.Window, shownHz, sw.Elapsed.TotalSeconds, out bool rateChanged);
+                if (rateChanged) r.Presents.Reset();
                 double drawHz = FramePacer.DrawHz(shownHz, threaded ? smooth : Host.Runtime.Config?.SmoothMotion ?? true);
                 if (pacer is null || Math.Abs(1.0 / pacer.LogicStep - logicHz) > 1e-9 || drawHz != pacerDrawHz)
                 {
@@ -1997,6 +2044,7 @@ namespace HPEngine
                         + (FramePacer.Slack != FramePacer.DefaultSlack ? FormattableString.Invariant($", HPENGINE_TEST_SLACK={FramePacer.Slack}") : ""));
                     if (!displayLogged) { displayLogged = true; LogDisplay("start", r); WindowsTimer.Log("[Pace]"); SystemLoad.Start(); }
                 }
+                pacer.Vsync = PhoneDisplay.Phase(1.0 / pacer.RenderStep, sw.Elapsed.TotalSeconds, vsyncModel, sw.Elapsed.TotalSeconds);
                 // While the Core thread runs a tick no tick is due, only a frame (none while Core's presentation holds the
                 // window): a tick that is already late is no reason to loop without sleeping.
                 bool coreBusy = threaded && coreThread.Busy;
@@ -2041,6 +2089,14 @@ namespace HPEngine
                         if (HPEngine.Input.TouchControls.Feed(e)) continue;   // the touch path's alone (Linux: the compositor's pointer)
                         var type = (SDL_EventType)e.type;
                         if (type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED) { Console.WriteLine("[Focus] gained"); focusEverGained = true; }
+                        if (OperatingSystem.IsMacOS() && type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN && input.Captured
+                            && (!SDL_GetWindowRelativeMouseMode(r.Window)
+                                || (SDL_GetWindowFlags(r.Window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0
+                                || !HPEngine.Input.SdlMouseCapture.MacIsActiveAndKey(r.Window)))
+                        {
+                            HPEngine.Input.SdlMouseCapture.MacActivate(r.Window);
+                            HPEngine.Input.SdlMouseCapture.Apply(r.Window, true);
+                        }
                         if (!input.OnWindowEvent(e, sink, audio.Focus)) { running = false; break; }
                         // NOT ORIGINAL: F12 (unbound in HP1's and HP2's DefUser.ini) = report this spot (SpotReport); not passed to the game.
                         if (type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_F12)
@@ -2074,10 +2130,14 @@ namespace HPEngine
                 // already the frontmost one and its window still has no input focus (run log 2026-12-25: 10 s so): the
                 // activation came after the first request's raise, and a raise of the frontmost app's own window takes
                 // nothing from anybody.
-                else if (activationAsked && !focusEverGained && !isolated && OperatingSystem.IsMacOS()
+                // A capture that is pending after the first focus (PR #49) asks the same way, but from the launcher only until
+                // a capture has once completed: after the hand-off the game never takes activation back from the launcher.
+                else if (activationAsked && (!focusEverGained || HPEngine.Input.SdlMouseCapture.PendingFocus) && !isolated && OperatingSystem.IsMacOS()
                          && sw.Elapsed.TotalSeconds - activationAskedAt >= 0.5
-                         && (HPEngine.Input.SdlMouseCapture.MacFrontmostIsParent() || HPEngine.Input.SdlMouseCapture.MacFrontmostIsSelf()))
+                         && ((HPEngine.Input.SdlMouseCapture.MacFrontmostIsParent() && (!focusEverGained || !HPEngine.Input.SdlMouseCapture.EverCompleted))
+                             || HPEngine.Input.SdlMouseCapture.MacFrontmostIsSelf()))
                 { activationAskedAt = sw.Elapsed.TotalSeconds; HPEngine.Input.SdlMouseCapture.MacActivate(r.Window); }
+                if (!isolated && OperatingSystem.IsMacOS()) HPEngine.Input.SdlMouseCapture.RetryIfPending(r.Window);
                 // Stress: every second tick ends between the poll and the dispatch decision (its requests served meanwhile).
                 if (stress && !coreIdle && (tickIndex & 1) == 0)
                 {
@@ -2086,6 +2146,7 @@ namespace HPEngine
                 }
                 double now = sw.Elapsed.TotalSeconds;
                 if (QuitAfter > 0 && now >= QuitAfter) running = false;
+                if (SpotAfterPng is not null && now >= SpotAfter) { spotRequest ??= SpotAfterPng; SpotAfterPng = null; }
                 bool ticked = false;
                 // The finished job's Core time is booked as soon as Core is idle, before the next tick can be posted (which
                 // sets jobStart again): a late tick posts its successor in the same iteration it ends.
@@ -2110,7 +2171,7 @@ namespace HPEngine
                         int menuRegion = MenuRegionFor(pxw, pxh);
                         Script?.Inject(input, tickIndex);
                         if (FrameTrace is not null) lock (FrameTrace) FrameTrace.WriteLine(FormattableString.Invariant($"post {tickIndex} t={t0 / (double)Stopwatch.Frequency:F5} dt={dt * 1000.0:F3}"));
-                        TickJob(dt, pxw, pxh, menuRegion, tickIndex++);
+                        TickJob(dt, pxw, pxh, menuRegion, SafeLeft(pxw), tickIndex++);
                         TakeTickResult(ref now);
                         Script?.Push(tickIndex);
                         pacer.LogicDone(now);
@@ -2180,7 +2241,8 @@ namespace HPEngine
                         // Core's frame sets (UEFrameSets, DECISIONS 2026-12-23 rule 1): the window reads the two frames of its pair
                         // and nothing older; Core may build the next frames in any other set.
                         host.Runtime.FrameProducer?.Sets.Hold(prevFrame?.Arrays, curDraw?.Arrays);
-                        coreThread.Start(() => TickJob(dt, pxw, pxh, menuRegion, k));
+                        int safeLeft = SafeLeft(pxw);
+                        coreThread.Start(() => TickJob(dt, pxw, pxh, menuRegion, safeLeft, k));
                         Script?.Push(tickIndex);
                         jobPending = true; ticked = true; ticks++; allTicks++;
                         jobStart = t0; jobMenu = lastMenuShown;

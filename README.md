@@ -7,7 +7,7 @@
 <p align="center">
   <a href="../../releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/artemnikonov/hpengine?include_prereleases&label=release"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
-  <img alt="Platforms: macOS, Windows, Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey">
+  <img alt="Platforms: macOS, Windows, Linux; iOS and Android in beta" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%26%20Android%20(beta)-lightgrey">
 </p>
 
 <p align="center">
@@ -33,6 +33,23 @@ sounds and music from **a copy you own** and runs them on new code.
 First launch: the builds are not signed. macOS: **System Settings → Privacy & Security → Open Anyway**. Windows
 SmartScreen: **More info → Run anyway**. Step by step for each system, the Steam Deck, and running without the
 launcher: [docs/install.md](docs/install.md).
+
+## iPhone, iPad and Android (beta)
+
+The three games also run on phones and tablets. This is a **beta**: tested on one iPhone and in the Android emulator
+only, never on a real Android device or on an iPad by me.
+
+**What works:** a start screen for the three games, on-screen touch controls with a layout editor, gamepads, saves,
+languages, mods of the first two games, and Image Quality and Frame Rate settings in each game's Options. What is not
+done yet is in [the list](docs/phones.md#not-done-yet).
+
+**You need** iOS / iPadOS 16 or newer, or Android 7.0 or newer on a 64-bit ARM device with Vulkan, and **your own copy
+of the PC game**: HPEngine contains no game files.
+
+- **iPhone, iPad:** `HPEngine-ios.ipa` is unsigned; you sign it with your own Apple ID. [How to install](docs/install-ios.md).
+- **Android:** `HPEngine-android.apk`. [How to install](docs/install-android.md).
+
+Neither is in an app store. If something is wrong, [open an issue](../../issues/new/choose).
 
 ## Status
 
@@ -165,6 +182,7 @@ Please [open an issue](../../issues/new/choose) with:
 - **where and what**: the map or place in the story, what you did, what happened, what you expected;
 - **the log** of that session: launcher **Settings → Files → Open Logs Folder**, the newest `run_<date>_<time>.log` (it may contain
   your user name; remove it if you prefer);
+- on a phone: **Options → Share log** on the start screen sends the log of the game's last run;
 - **a save** close to the problem, if there is one (launcher **Settings → Files → Open Saved Games Folder**).
 
 Questions and help with setup: [Discussions](../../discussions).
@@ -193,13 +211,12 @@ stick; details in [docs/install.md](docs/install.md).
 **Do saves from the original games work?** No: HPEngine has its own save format; its saves stay loadable in later
 versions.
 
-**iPhone, iPad, Android?** An **experimental** iOS build of HP1 can be built from source with Xcode
-([docs/building.md](docs/building.md)); it is not tested or supported, and there is no store version. No Android.
+**iPhone, iPad, Android?** Yes, as a beta: [iPhone, iPad and Android](#iphone-ipad-and-android-beta). No store version.
 
 **Is this legal?** HPEngine contains no code, data or assets of the games; it runs a copy you own. See [Legal](#legal).
 
-**Does it go online?** Only to check GitHub for a new HPEngine version and download a signed update. It sends no
-statistics and collects no data.
+**Does it go online?** Only to check GitHub for a new HPEngine version and, on computers, to download a signed update
+(a phone only tells you and opens the release page). It sends no statistics and collects no data.
 
 ## More
 

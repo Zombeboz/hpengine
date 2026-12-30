@@ -145,8 +145,11 @@ namespace HPEngine.Input
 
         // Physical key + layout character -> US scancode of the key with that character (Windows VK).
         // Other keys (F, arrows, NumPad, modifiers) are not changed by the layout.
+        // NOT ORIGINAL, a phone only: the system's Back (Android's button or gesture, trapped by android/AndroidEntry.cs) is
+        // the Escape key.
         public static SDL_Scancode LayoutScancode(SDL_Scancode sc, SDL_Keycode key)
-            => LayoutPositions.Contains(sc) && ByLayoutChar.TryGetValue((uint)key, out var us) ? us : sc;
+            => sc == SDL_Scancode.SDL_SCANCODE_AC_BACK && HP1.UEScript.UEHandheld.Device ? SDL_Scancode.SDL_SCANCODE_ESCAPE
+            : LayoutPositions.Contains(sc) && ByLayoutChar.TryGetValue((uint)key, out var us) ? us : sc;
 
         static Dictionary<SdlControl, string> BuildIndex()
         {

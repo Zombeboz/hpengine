@@ -44,8 +44,9 @@ namespace HP1.UEScript
         static readonly ConcurrentDictionary<string, Held> s_held = new(StringComparer.Ordinal);
         static volatile bool s_any;
 
-        // HPENGINE_TEST_NO_HELD_FILES=1: a check's switch, the readers go to the file as before this change. Not on iOS (memory).
-        public static bool Enabled => !OperatingSystem.IsIOS() && Environment.GetEnvironmentVariable("HPENGINE_TEST_NO_HELD_FILES") != "1";
+        // HPENGINE_TEST_NO_HELD_FILES=1: a check's switch, the readers go to the file as before this change. Not on a phone
+        // (iOS, Android: memory; the system ends an app that holds a few hundred MB more than it needs).
+        public static bool Enabled => !UEHandheld.Device && Environment.GetEnvironmentVariable("HPENGINE_TEST_NO_HELD_FILES") != "1";
 
         // The file when it is held and `length` (the reader's own knowledge of the file's size) agrees, else null.
         public static Held Get(string path, long length = -1)

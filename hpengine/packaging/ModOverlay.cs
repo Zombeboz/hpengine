@@ -42,7 +42,7 @@ namespace HPEngine.Packaging
     public static class ModOverlay
     {
         public const int ExitCode = 5;
-        public const string ModsDirName = "Mods";
+        public const string ModsDirName = ModInstall.ModsDirName;
         public const string ConfigName = "Mods.ini";
         public const string WorkDirName = "modroot";
 
@@ -189,7 +189,7 @@ namespace HPEngine.Packaging
             List<string> ignored, List<string> misplaced)
         {
             var mods = new List<List<(string Source, string Rel)>>();
-            string modsDir = Path.Combine(install, ModsDirName);
+            string modsDir = ModInstall.ModsDir(install);
             var gameDirs = Directory.GetDirectories(install).Select(Path.GetFileName)
                 .Where(d => !NotGameData.Contains(d, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> extDirs = null;
@@ -197,7 +197,7 @@ namespace HPEngine.Packaging
             {
                 string dir = FindDir(modsDir, name)
                     ?? throw new ModOverlayException($"mod \"{name}\" is enabled in {Path.Combine(dataDir, ConfigName)} " +
-                        $"but there is no folder {Path.Combine(install, ModsDirName, name)}");
+                        $"but there is no folder {Path.Combine(modsDir, name)}");
                 var files = Directory.GetDirectories(dir)
                     .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
                     .Where(f => !Path.GetFileName(f).StartsWith('.'))
@@ -290,9 +290,25 @@ namespace HPEngine.Packaging
             return at;
         }
 
+        // Phones: the working copy is inside the app's own storage, where symbolic links are expected to work (not yet
+        // confirmed on a device). Where the system refuses one, the file is copied instead and the journal says so once.
+        internal static bool CopyWhereLinksFail = OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+        internal static Action<string, string> SymbolicLink = (path, target) => File.CreateSymbolicLink(path, target);
+        static bool _copied;
+
         static void Link(string path, string target)
         {
-            if (!OperatingSystem.IsWindows()) { File.CreateSymbolicLink(path, target); return; }
+            if (!OperatingSystem.IsWindows())
+            {
+                try { SymbolicLink(path, target); }
+                catch (Exception e) when (CopyWhereLinksFail && e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    if (!_copied) Console.Error.WriteLine($"[Mods] symbolic links are refused here ({e.Message}): the working copy is made of copies (it takes the game's size again)");
+                    _copied = true;
+                    CopyWritable(path, target);
+                }
+                return;
+            }
             // CD distributions mark their files read-only. Windows rejects their hard links (error 5), and a
             // read-only working file could not be replaced by a language/mod or deleted on the next start.
             if ((File.GetAttributes(target) & FileAttributes.ReadOnly) == 0)
@@ -302,6 +318,11 @@ namespace HPEngine.Packaging
                 if (error is not (1 or 5 or 17 or 50))
                     throw new ModOverlayException($"cannot link {path} -> {target} (Windows error {error})");
             }
+            CopyWritable(path, target);
+        }
+
+        static void CopyWritable(string path, string target)
+        {
             File.Copy(target, path);
             File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);   // an independent copy only
         }

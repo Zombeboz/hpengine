@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.6.0 — 2026-12-30
+
+Added (not as in the original):
+
+- **iPhone, iPad and Android, as a beta.** All three games, with touch controls and a layout editor, gamepads, languages,
+  mods (the first two games) and Image Quality and Frame Rate settings. You need your own copy of the PC game. iOS:
+  an unsigned `HPEngine-ios.ipa` that you sign yourself; Android: `HPEngine-android.apk`. Tested on one iPhone and in the
+  Android emulator only. The spell lessons are played on touch: in the first game the wand follows your finger, in Chamber
+  of Secrets four arrow buttons stand where the stick is. In Prisoner of Azkaban, on Buckbeak and as the dragon, Jump
+  becomes a wing button and the stick turns. The start screen's Options has **Reset Settings…**. How to install:
+  [iPhone and iPad](docs/install-ios.md), [Android](docs/install-android.md).
+
+Changed (not as in the original):
+
+- Launcher: an update is offered only when the release has a package for your system.
+
+Fixed:
+
+- macOS: the game sometimes started, or entered fullscreen, without taking the mouse: the cursor stayed free until a
+  click. The capture is now completed as soon as the window is really the active one. By squeaksquad (#49).
+
 ## 1.5.7 — 2026-12-29
 
 Added (not as in the original):

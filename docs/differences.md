@@ -126,13 +126,11 @@ not have.
   Left/Right and steps through open drop-down lists (A picks, B closes).
 - HP2 shops (not original, UI improvement): on a vendor's Yes/No bar the cursor starts on Yes, and the d-pad or the
   left stick moves it between Yes (up) and No (down); A presses the button. The right stick still moves the cursor freely.
-- iOS (not original, D-91): on-screen touch controls act as a gamepad (movement and camera sticks, Jump, Cast, Menu)
-  when no gamepad is in use and only while the player controls Harry; a gamepad is therefore always reported as
-  connected, so the Controls page and prompts follow the gamepad profile. Menus take taps where the finger is (a tap is a
-  mouse click at that point, on the same control rectangles), and a spell lesson's pattern is traced by dragging a finger
-  along it (the finger is the mouse with Cast held). The screen keyboard is not shown (typing needs a hardware keyboard);
-  there is no start-up splash window; the window is always full screen at the device's resolution. The iOS target starts
-  HP1 only.
+- Phones: iOS and Android, a beta (not original). On-screen touch controls act as a gamepad (a movement stick, camera
+  turned by dragging, buttons) when no gamepad is in use and only while the player controls Harry; a gamepad is therefore
+  always reported as connected, so the Controls page and prompts follow the gamepad profile. The app opens on a start
+  screen of its own; the games' Options show Image Quality and Frame Rate rows; the window is always full screen. All of
+  it: [HPEngine on a phone](phones.md).
 - Linux touch screen (not original): with a gamepad connected at start (a Steam Deck) a finger taps menus and traces
   the HP1 spell lesson, and no on-screen controls are drawn; in the lesson the wand goes under the finger, so the
   figure is traced where it is drawn (also when the system hands the screen over as a mouse). Without a gamepad,

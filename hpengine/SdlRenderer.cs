@@ -93,7 +93,7 @@ namespace HPEngine
             if (window && !offscreenWindow)
             {
                 var flags = SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WindowFlags.SDL_WINDOW_HIDDEN;
-                if (OperatingSystem.IsIOS()) flags |= SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
+                if (UEHandheld.Device) flags |= SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
                 Window = SDL_CreateWindow(UELocalization.ViewportCaption(), w, h, flags);
                 // Hidden until the startup mode is applied (HPEngineProgram shows it after OpenStartup): the first visible frame has the final size.
                 if (Window == null || !SDL_ClaimWindowForGPUDevice(_dev, Window)) return false;
@@ -1155,10 +1155,38 @@ namespace HPEngine
             DrawGamma(cmd, target);
         }
 
+        // IMAGE QUALITY (NOT ORIGINAL, author 2026-12-28; handheld targets only, DECISIONS "Phones: Image Quality instead of
+        // Resolution"). Core gives the world pass's pixel size for this drawable (UEImageQuality.WorldSize: the drawable's own
+        // off a handheld and at High). Smaller: every world pass of the frame (the views' targets, the multisampled pair,
+        // the depth) is that size, the main pass ends in _worldRt, and one linear blit stretches it over the frame's target
+        // before the HUD pass, which stays at the drawable's size with its own depth (the canvas actors'). The camera rows
+        // keep w x h: clip space does not know the target's size, so what is drawn and clipped is the same at every level.
+        SDL_GPUTexture* _worldRt, _worldDepth; int _worldW, _worldH;
+        // The world pass size of the last drawn frame (0 x 0: the world was hidden), for the log and the check.
+        public (int W, int H) LastWorldSize;
+
+        bool EnsureWorldRt(int w, int h)
+        {
+            if (_worldRt != null && _worldW == w && _worldH == h) return _worldDepth != null;
+            DropWorldRt();
+            _worldRt = Tex(_colorFmt, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            _worldDepth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+            _worldW = w; _worldH = h;
+            return _worldRt != null && _worldDepth != null;
+        }
+
+        void DropWorldRt()
+        {
+            if (_worldRt != null) SDL_ReleaseGPUTexture(_dev, _worldRt);
+            if (_worldDepth != null) SDL_ReleaseGPUTexture(_dev, _worldDepth);
+            _worldRt = _worldDepth = null;
+        }
+
         void DrawScene(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, int w, int h, Camera cam)
         {
             EnsureDepth(w, h);
             UseSamples(false);
+            LastWorldSize = default;
             _clipped.Clear(); _clipV = _clipI = 0;
             if (!HideWorld)
             {
@@ -1178,6 +1206,19 @@ namespace HPEngine
             }
             var fu = stackalloc float[16];
             var samplers = stackalloc SDL_GPUTextureSamplerBinding[3];
+            // Image Quality: from here to the blit below w x h is the world pass's size and target the world's.
+            int screenW = w, screenH = h;
+            SDL_GPUTexture* screen = target;
+            (int ww, int wh) = UEImageQuality.WorldSize(w, h);
+            if ((ww, wh) != (w, h) && EnsureWorldRt(ww, wh)) { w = ww; h = wh; target = _worldRt; _passDepth = _worldDepth; _screenW = w; _screenH = h; }
+            else if (_worldRt != null && (ww, wh) == (w, h)) DropWorldRt();
+            LastWorldSize = (w, h);
+            bool scaled = target != screen;
+            if (scaled != _worldScaledSaid || scaled && _worldSaid != (w, h, screenW, screenH))   // the journal: each change of the world pass's size
+            {
+                _worldScaledSaid = scaled; _worldSaid = (w, h, screenW, screenH);
+                Console.WriteLine($"[GPU] image quality: the 3D world drawn at {w}x{h} for the {screenW}x{screenH} screen");
+            }
             // Child views (mirrors, warp portals, sky) before the parent, each into its own target: view camera (rows · M),
             // view NearClip clipping. The sky view is the sky-zone geometry (Render.dll.c:6047-6094); it reaches the parent
             // frame only through PF_FakeBackdrop windows (DrawWorld: the window takes the sky target colour in screen
@@ -1231,9 +1272,24 @@ namespace HPEngine
             _screenW = w; _screenH = h;
             DrawGroups(cmd, main, fu, samplers);
             SDL_EndGPURenderPass(main);
+            if (target != screen)
+            {
+                var blit = new SDL_GPUBlitInfo
+                {
+                    source = new SDL_GPUBlitRegion { texture = target, w = (uint)w, h = (uint)h },
+                    destination = new SDL_GPUBlitRegion { texture = screen, w = (uint)screenW, h = (uint)screenH },
+                    load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE,
+                    filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                };
+                SDL_BlitGPUTexture(cmd, &blit);
+                target = screen; w = screenW; h = screenH;
+                _passDepth = null; _screenW = w; _screenH = h;   // the canvas actors' pass: the drawable's size and depth
+            }
             DrawHud(cmd, target, w, h);   // 2D frame over the world (Hud)
         }
         int _screenW, _screenH;
+        bool _worldScaledSaid; (int, int, int, int) _worldSaid;
+        SDL_GPUTexture* _passDepth;   // the single-sampled depth of a scaled world pass (Image Quality); null: _depth
 
         // Draw-log pass of a view: the chain from the root (mirror<view>, warp<iSurf>, sky; nested through '/'), like the
         // original's CHILD chain the judge rebuilds (drawlog_compare.py). iSurf — the surface that created the Core frame.
@@ -1395,7 +1451,7 @@ namespace HPEngine
             }
             var depth = new SDL_GPUDepthStencilTargetInfo
             {
-                texture = _ms ? _msDepth : _depth,
+                texture = _ms ? _msDepth : _passDepth != null ? _passDepth : _depth,
                 clear_depth = ClearDepth,
                 load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR,
                 store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE,
@@ -1611,6 +1667,7 @@ namespace HPEngine
             if (Offscreen) { RenderOffscreen(cam, out _, download: false); return; }
             var cmd = SDL_AcquireGPUCommandBuffer(_dev);
             if (cmd == null) { FrameNotShown("no command buffer"); return; }
+            if (PhoneSurface.Gone(Window)) { FrameNotShown("the app is in the background (no surface)", error: false); SDL_SubmitGPUCommandBuffer(cmd); return; }
             Presents.Logging = true;
             SDL_GPUTexture* sc; uint w, h;
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();

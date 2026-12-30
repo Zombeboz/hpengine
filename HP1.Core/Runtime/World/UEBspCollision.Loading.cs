@@ -79,7 +79,7 @@ namespace HP1.UEScript
                 if (_packageCache.TryGetValue(key, out var cached)) return cached;
                 UnrealPackage package = HP1.UEScript.UEPackageOpen.Load(mapPath, FileAccess.Read);
                 package.InitializePackage(UnrealPackage.InitFlags.All);
-                byte[] bytes = File.ReadAllBytes(mapPath);
+                byte[] bytes = HP1.UEScript.UEPackageBytes.Read(mapPath);
                 return _packageCache[key] = (package, bytes);
             }
         }

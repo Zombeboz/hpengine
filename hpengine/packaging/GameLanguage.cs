@@ -30,8 +30,32 @@ namespace HPEngine.Packaging
         public override string ToString() => Label;
     }
 
+    // The "Language" choice as every start screen shows it (both desktop launchers, the phones). Labels: "Game default",
+    // the languages' names, and "Unavailable (%@)" (with its code) for a chosen language the data no longer has; they are
+    // Tr keys, the screen translates them. Codes: what Select takes for each label (null: the game's default). Visible:
+    // there is something to choose (author 2026-12-28: one language, no row), or a chosen one is gone.
+    public sealed record LanguageMenu(IReadOnlyList<LanguageChoice> Languages, IReadOnlyList<string> Labels,
+        IReadOnlyList<string> Codes, int Index, string Unavailable)
+    {
+        public bool Visible => Languages.Count >= 2 || Unavailable != null;
+    }
+
     public static class GameLanguage
     {
+        public const string UnavailableLabel = "Unavailable (%@)";
+
+        public static LanguageMenu Menu(string install, string dataDir = null)
+        {
+            var languages = Available(install);
+            string selected = Selected(install, dataDir);
+            var labels = languages.Select(l => l.Label).Prepend(DefaultLabel).ToList();
+            var codes = languages.Select(l => l.Code).Prepend(null).ToList();
+            int index = languages.FindIndex(l => l.Code == selected) + 1;
+            string unavailable = !string.IsNullOrEmpty(selected) && index == 0 ? selected : null;
+            if (unavailable != null) { labels.Add(UnavailableLabel); codes.Add(unavailable); index = labels.Count - 1; }
+            return new(languages, labels, codes, index, unavailable);
+        }
+
         public const string SelectionKey = "DataLanguage";
         public const string DefaultLabel = "Game default";
         static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)

@@ -62,7 +62,7 @@ namespace HP1.UEScript
         // viewport differs from it (null: the viewport is the asked size); the movie surface is made at it (UEHp3FrameHost.Draw).
         public (int W, int H)? AskedViewport;
         public static (int W, int H) ViewportSizeFor(bool fullscreen, int x, int y)
-            => fullscreen && UEHp3ActorNatives.DesktopSize?.Invoke() is (int, int) d && d.Item1 > 0 && d.Item2 > 0 ? d : (x, y);
+            => (fullscreen || UEHandheld.Is) && UEHp3ActorNatives.DesktopSize?.Invoke() is (int, int) d && d.Item1 > 0 && d.Item2 > 0 ? d : (x, y);
         UEObject worldInfo;                     // UGameEngine +0x1a8 (GWorldInfo): made once by Init after Entry, kept across maps
         UEObject engine;                        // the UGameEngine (Client +0x2c), made once
         // THE SESSION'S OBJECTS GO ON INTO THE NEW LEVEL. The original has one VM for the process (GNatives, one FFrame code
@@ -1025,6 +1025,37 @@ namespace HP1.UEScript
             D3DSetRes(x, y, false, true);
         }
 
+        // NOT ORIGINAL (a phone, from PR #49; DECISIONS 2026-12-29 "PR #49"): sync the fullscreen viewport to the updated
+        // drawable pixel size (the frontend's DesktopSize) without touching saved ini keys. Called by the iOS window only.
+        public void ResizeToDesktop()
+        {
+            if (UEHp3ActorNatives.DesktopSize?.Invoke() is not (int dw, int dh) || dw <= 0 || dh <= 0) return;
+            ResizeViewport(true, dw, dh, false);
+        }
+
+        // NOT ORIGINAL, PHONE ONLY (from PR #49; DECISIONS 2026-12-29 "PR #49"): a touch menu tap. Place the GUI cursor at
+        // the touched client point right before the click arrives in UpdateInput, so a tap hits the control on the same
+        // tick instead of waiting for NativePostRender. The window's own route (WindowMouseMove, then the button) cannot do
+        // that in one tick: the controller's MouseX / MouseY take WindowsMouseX / Y only in NativePreRender / NativePostRender
+        // (UE2GuiDraw), after the tick's UpdateInput, so a press that arrives with the move is hit-tested where the cursor
+        // was. Runs on the Core thread as a window message of the device's queue (Hp3Device.InjectTouchCursor), iOS only.
+        public void TouchMenuCursor(int clientX, int clientY)
+        {
+            WindowMouseMove(clientX, clientY);
+            var (ctl, script) = PadGui();
+            if (ctl is null) return;
+            int sx = Viewport.GetI(UE2GuiViewport.SizeX), sy = Viewport.GetI(UE2GuiViewport.SizeY);
+            var r = UE2GuiRegion.Of(Master, sx, sy, UE2Gui.InterfaceScale(sy));
+            float gx = (clientX - r.OffsetX) / (float)r.Scale;
+            float gy = clientY / (float)r.Scale;
+            float ox = ctl.GetF("MouseX"), oy = ctl.GetF("MouseY");
+            ctl.SetProp("LastMouseX", ox);
+            ctl.SetProp("LastMouseY", oy);
+            ctl.SetProp("MouseX", gx);
+            ctl.SetProp("MouseY", gy);
+            UE2Gui.LookUnderCursor(ctl, gx - ox, gy - oy, script);
+        }
+
         // Original: WinDrv.dll ?EndFullscreen@UWindowsViewport@@QAEXXZ [HP3 WinDrv thunk 0x11101078, body FUN_11106d00]
         // GLog "EndFullscreen"; RenDev (+0x74) with BlitFlags & 0x90 (D3D's SetRes gives 0x10) and neither the viewport's
         // FullscreenOnly copy (+0xc0) nor RenDev->FullscreenOnly (+0x68): RenDev->SetRes(this, Client WindowedViewportX / Y (+0x6c /
@@ -1407,6 +1438,8 @@ namespace HP1.UEScript
             var (ri, f, refused) = m.Draw(w, h);
             var frame = m.Frames.Finish($"{m.Name} {label}", ri, f, refused);
             frame.Width = w; frame.Height = h;
+            UEImageQuality.Publish(UEConfig.Global);   // NOT ORIGINAL, handheld only: the frontend's world pass size (the frame keeps w x h)
+            UEFrameRate.Publish(UEConfig.Global);      // NOT ORIGINAL, handheld only: the frontend's present rate (no Core reader)
             frame.ShotFile = m.PendingShot; m.PendingShot = null;
             return frame;
         }

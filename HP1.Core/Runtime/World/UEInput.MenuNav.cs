@@ -66,7 +66,8 @@ namespace HP1.UEScript
         // UI tuning, not from a source (author asked to tune, 2026-11-13): delay as a keyboard's autorepeat (Windows default
         // ~0.5 s), then 10 steps/s, the pace of console menu lists; slower than a keyboard (~30/s) so a hold through a column
         // of buttons stays readable.
-        const float NavRepeatDelay = 0.4f, NavRepeatInterval = 0.1f;
+        // public: the phone's start screen repeats a held direction at the same pace (hpengine/MobileShell.cs).
+        public const float NavRepeatDelay = 0.4f, NavRepeatInterval = 0.1f;
         static readonly (float X, float Y)[] NavDirs = { (0, -1), (1, 0), (0, 1), (-1, 0) };   // up, right, down, left (Root y down)
 
         float _pollDelta;

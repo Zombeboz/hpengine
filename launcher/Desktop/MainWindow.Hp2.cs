@@ -17,7 +17,7 @@ namespace HPEngine.Launcher;
 
 public sealed partial class MainWindow
 {
-    public const string Hp2Title = "Harry Potter and the Chamber of Secrets";
+    public const string Hp2Title = Hp2FrontEnd.Title;
     bool _hp2Tab;
     string _hp2Page = "Main";                        // Main | NewGame | LoadGame (the dialog's pages; its Options are the game's own menu, author 2026-11-16)
     List<Hp2FrontEnd.Slot> _hp2Slots = new();
@@ -39,7 +39,7 @@ public sealed partial class MainWindow
               try { var r = File.Exists(Hp2RootFile) ? File.ReadAllText(Hp2RootFile).Trim() : null; return Hp2Valid(r) ? r : null; } catch (IOException) { return null; } }
     }
     bool OwnHp2 => DataDir.OwnHp2(_appDir) && Hp2Valid(_appDir);
-    static bool Hp2Valid(string r) => r != null && File.Exists(Path.Combine(r, "System", "Engine.dll")) && File.Exists(Path.Combine(r, "System", "Startup.int"));
+    static bool Hp2Valid(string r) => HPEngine.Packaging.InstallRoot.Hp2Valid(r);
 
     // The game tabs (text, the selected one underlined: MainWindow.Tab).
     Button[] BuildTabs()

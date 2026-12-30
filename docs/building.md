@@ -17,7 +17,9 @@ Tests that need no game files:
 
 ## iOS
 
-Experimental: not tested or supported; bug reports are welcome but may wait.
+A beta: see [Installing on iPhone and iPad](install-ios.md) and [HPEngine on a phone](phones.md).
+
+The release's unsigned `HPEngine-ios.ipa` is made by `sh hpengine/ios/build-ipa.sh` (its header has the rest).
 
 Use .NET SDK 11.0.100 with iOS workload set 11.0.100.1 and Xcode 27.2. The `BuildForIos`
 property selects the iOS app target. The app uses the same engine and Metal shaders as the desktop builds.
@@ -56,8 +58,8 @@ the build script above for the selected destination (`iossimulator-arm64` or `io
 Xcode's product and signs nested code with the identity Xcode chose. Pick a team under **Signing & Capabilities**
 (automatic signing) and change the bundle identifier if `org.hpengine.ios` is taken for it; Build and Run then work as
 for any iOS app, on a device or in "My Mac (Designed for iPad)". The app icon is the launcher's original artwork
-(`launcher/icon.swift --ios`, drawn and compiled by the build phase, nothing committed); the home screen shows "Harry
-Potter". For gameplay tests, enable the shared scheme's `--map Lev_Tut1`
+(`launcher/icon.swift --ios`, drawn and compiled by the build phase, nothing committed); the home screen shows
+"HPEngine". For gameplay tests, enable the shared scheme's `--map Lev_Tut1`
 argument (Edit Scheme > Run > Arguments) to start in a level instead of the start-up sequence. The iOS Simulator builds and installs, but its GPU
 (Metal family Apple2) is below what SDL_GPU needs, so the game draws nothing there.
 
@@ -68,21 +70,36 @@ cannot have them can set `CODE_SIGN_ENTITLEMENTS =` (empty) in `Signing.local.xc
 
 ### Game files
 
-Copy an installed PC Harry Potter 1 folder (the folder containing `System` and `Maps`) into the app's folder
-under **On My iPhone** or **On My iPad** in Files, or drag it onto the app in Finder's file sharing (device connected
-by USB), and name it `game`. The iOS target starts Harry Potter 1 only.
+Copy an installed PC game folder (the folder containing `System` and `Maps`) into the app's folder under
+**On My iPhone** or **On My iPad** in Files, or drag it onto the app in Finder's file sharing (device connected by USB),
+and name it `hp1` (Harry Potter 1), `hp2` (Chamber of Secrets) or `hp3` (Prisoner of Azkaban). The app opens on a
+start screen that shows the three games and which of them it found; tap a game's card or swipe to bring it forward, tap
+Play. A gamepad works there too (d-pad or LB/RB to change the game, A to start). Quitting a game closes the app.
+
+The app keeps its own files beside the game folders, not inside them, so a game folder can be deleted and replaced without
+losing saves: `HP1Data`, `HP2Data` and `HP3Data`. Harry Potter 1's saves are in `HP1Data/Save` and its settings and logs
+in `HP1Data/HPEngineData`; Chamber of Secrets has `HP2Data/Save` and `HP2Data/HPEngineData`; Prisoner of Azkaban has
+everything in `HP3Data/HPEngineData` (saves in its `Save`). A build from before this layout kept Harry Potter 1's in
+`Save` and `HPEngineData` inside the game folder: they are not moved or deleted, and not read; to keep such saves, copy
+the `.hp1sav` and `GameSaveInfo` files into `HP1Data/Save`.
+
+The same screen runs on a desktop for development: `HPEngine --mobile-shell <folder>` with `hp1`, `hp2`, `hp3` inside
+the folder. `python3 tools/mobile/shell_check.py <out folder>` checks it in hidden runs.
 
 ### Controls
 
-A paired gamepad works as on the desktop. Without one, on-screen touch controls are a virtual gamepad while the player
-directly controls Harry: drag on the left part of the screen to move, on the right part to turn the camera, the green
-button jumps (A), the blue button casts (X), the small top-left button opens the menu (Start). Touch and hold still for a
-moment on the right part, then drag: the finger is the PC mouse with its button held (Cast). The overlay hides while a
-physical pad is connected and the screen is not touched. On iOS a gamepad is always reported as connected (the touch
-controls are one), so the Controls page and the prompts follow the gamepad profile. In cut-scenes, menus and pauses the sticks and buttons are off
-(the Menu button stays): in a menu a tap is a click where the finger is (drag for sliders). In a spell lesson any touch
-draws at once and the wand follows the finger, so the pattern is traced by dragging along it. The desktop launcher is
-outside this iOS target.
+Touch controls, the layout editor, gamepad and keyboard: [HPEngine on a phone](phones.md).
+
+## Android
+
+A beta: see [Installing on Android](install-android.md). On a Mac:
+
+    HPENGINE_ANDROID_BOOTSTRAP=1 sh hpengine/android/build-apk.sh
+
+The result is `.artifacts/android/apk/org.hpengine.android-Signed.apk` (`arm64-v8a`), signed with your machine's debug
+key. It needs a JDK 21 to 25. Everything else lives in `.artifacts/android`; `HPENGINE_ANDROID_BOOTSTRAP=1` lets the
+script download the .NET SDK 11.0.100 and android workload and the Android SDK (which accepts its licences) — the
+script's header lists them.
 
 ## What is not in this repository
 

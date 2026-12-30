@@ -3,6 +3,8 @@
 # HPENGINE_BUILD_ONLY=1 stops after the .NET build (the Xcode target copies and signs the app itself).
 # HPENGINE_IOS_BOOTSTRAP=1 lets it download and install the .NET SDK (Microsoft's dotnet-install.sh, run unverified) and the
 # iOS workload (NuGet) into .artifacts/ios-simulator; without it a missing SDK or workload is an error with instructions.
+# HPENGINE_RELEASE=1 builds what is published (build-ipa.sh): from scratch, no debug symbols, the repository's path mapped away.
+# HPENGINE_IOS_ANY_XCODE=1 builds with an Xcode other than the one the workload names (27.2): its version check is switched off.
 set -eu
 rid=${1:-iossimulator-arm64}
 
@@ -51,8 +53,11 @@ fi
 
 out="$build_dir/app"
 [ "$rid" = iossimulator-arm64 ] || out="$build_dir/app-$rid"
+release=
+if [ -n "${HPENGINE_RELEASE:-}" ]; then release=1; fi
 "$dotnet" build "$repo/hpengine/HPEngine.csproj" -c Release -r "$rid" \
-    -p:BuildForIos=true -p:SdlIosFramework="$framework" -p:EnableCodeSigning=false \
+    ${release:+--no-incremental -p:DebugType=none -p:DebugSymbols=false "-p:PathMap=$repo=/_/"} \
+    -p:BuildForIos=true -p:SdlIosFramework="$framework" -p:EnableCodeSigning=false ${HPENGINE_IOS_ANY_XCODE:+-p:ValidateXcodeVersion=false} \
     -o "$out"
 built_app="$out/HPEngine.app"
 test -f "$built_app/Info.plist"

@@ -140,6 +140,7 @@ namespace HP1.UEScript
         public int RunLoadMapFade(UEInterpreter interp, float deltaSeconds, Func<int> frameNumber, Func<double> wallSeconds)
         {
             BeginLoadMapFade(interp);
+            if (FrameProducer is not null) FrameProducer.LoadMapDraw = true;   // WorldFrame.Loading of every Draw below
             int frames = 0;
             float step = deltaSeconds;
             double prev = wallSeconds();
@@ -195,13 +196,14 @@ namespace HP1.UEScript
                 if (LatestFrame is { } lf)
                     LastLoadMapScreen = new WorldFrame(lf.Tick, "loading", Array.Empty<ActorSnapshot>(), default,
                         Array.Empty<AudioCommand>(), default, lf.Hud, Array.Empty<ParticleInstance>(), -1,
-                        canvasScale: lf.CanvasScale, textureFrames: lf.TextureFrames, enhancedVisuals: lf.EnhancedVisuals);
+                        canvasScale: lf.CanvasScale, textureFrames: lf.TextureFrames, enhancedVisuals: lf.EnhancedVisuals, loading: true);
                 if (LastLoadMapScreen is not null) PresentLoadMapScreenNow?.Invoke(LastLoadMapScreen);
                 Log($"loadmap_loading_screen flash={LatestFrame?.ViewFlash.R},{LatestFrame?.ViewFlash.G},{LatestFrame?.ViewFlash.B},{LatestFrame?.ViewFlash.W} bShowLoadingScreen="
                     + UEInterpreter.ToBool((Viewport?.GetProp(PK.Actor) as UEObject)?.GetProp("bShowLoadingScreen"))
                     + " hud=" + string.Join("|", (LatestFrame?.Hud ?? Array.Empty<HudCommand>())
                         .Select(h => h.Kind == HudKind.Text ? "text:" + h.Text : h.TexturePath)));
             }
+            if (FrameProducer is not null) FrameProducer.LoadMapDraw = false;
             if (PresentFadeFrameNow is not null && frames > 0 && FrameProducer is not null) FrameProducer.SetPostFadeClock(wallSeconds, deviceWall);
             // 3a: after the final Draw, before BeginLoad (0x1039c8af-0x1039c8c7).
             // HP2 [HP2 0x103a58f5..0x103a590a]: the same call, Engine+0x5c, vtable +0x8c GetViewport / +0x60 SetViewport of

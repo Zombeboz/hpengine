@@ -102,7 +102,7 @@ namespace HP1.Core
                 var e = cls.ExportTable;
                 byte[] file;
                 lock (_files)
-                    if (!_files.TryGetValue(pkg.FullPackageName, out file)) _files[pkg.FullPackageName] = file = System.IO.File.ReadAllBytes(pkg.FullPackageName);
+                    if (!_files.TryGetValue(pkg.FullPackageName, out file)) _files[pkg.FullPackageName] = file = UEPackageBytes.Read(pkg.FullPackageName);
                 d.Start = (int)(long)_tagPosition.GetValue(tags[0]);
                 var names = new string[pkg.Names.Count];
                 for (int i = 0; i < names.Length; i++) names[i] = pkg.Names[i].Name;

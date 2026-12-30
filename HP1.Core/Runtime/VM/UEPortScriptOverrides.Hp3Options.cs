@@ -333,7 +333,37 @@ namespace HP1.UEScript
             credits.SetProp("WinLeft", F(free.GetProp("WinLeft")));
             credits.SetProp("WinTop", F(free.GetProp("WinTop")) + RowGap);
             AddResetButton(interp, self, ResetSlot, "reset:soundvid");
+            AddFrameRateCombo(interp, self);
             return r;
+        }
+
+        // Frame Rate (author 2026-12-29, NOT ORIGINAL; handheld targets only, UEFrameRate): slot 7, the bottom of Image
+        // Quality's column, a combo like the Resolution one; its change is the page's TabOptions_OnChange (Hp3VideoOnChange).
+        const int FrameRateSlot = 7;
+
+        static void AddFrameRateCombo(UEInterpreter interp, UEObject page)
+        {
+            if (UEFrameRate.OfferedNow(UEConfig.Global).Length == 0) return;
+            UEObject like = Prop(page, "cbResolution");
+            UEObject cb = AddControl(interp, page, FrameRateSlot, "HGame.HPGUIComboBox", Tr(FrameRateText), "framerate", "TabOptions_OnChange");
+            foreach (string k in new[] { "StyleName", "EditBoxStyleName", "ArrowStyleName", "ListBoxStyleName", "SelectionMaterial" })
+                cb.SetProp(k, like.GetProp(k));
+            Call(interp, cb, "InitComponent", page.GetProp("Controller"), page);   // the styles of the names set above
+            cb.SetProp("__OnChange__Delegate", new UEDelegate(page, "TabOptions_OnChange"));
+            string hint = Text("How many pictures a second the screen shows. A lower value saves battery and keeps the phone cooler.",
+                "\u0421\u043A\u043E\u043B\u044C\u043A\u043E \u043A\u0430\u0434\u0440\u043E\u0432 \u0432 \u0441\u0435\u043A\u0443\u043D\u0434\u0443 \u043F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442 \u044D\u043A\u0440\u0430\u043D. \u041C\u0435\u043D\u044C\u0448\u0435 \u2014 \u043C\u0435\u043D\u044C\u0448\u0435 \u0440\u0430\u0441\u0445\u043E\u0434 \u0431\u0430\u0442\u0430\u0440\u0435\u0438 \u0438 \u043D\u0430\u0433\u0440\u0435\u0432 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0430.");
+            cb.SetProp("Hint", hint);
+            foreach (object part in cb.Props.Select(kv => kv.Value).ToArray())
+                if (part is UEObject c && ReferenceEquals(c.GetProp("MenuOwner"), cb)) c.SetProp("Hint", hint);
+            foreach (string n in FrameRateNames(UEFrameRate.OfferedNow(UEConfig.Global))) Call(interp, cb, "AddItem", n);
+            Call(interp, cb, "ReadOnly", true);
+            ShowFrameRate(interp, cb);
+        }
+
+        static void ShowFrameRate(UEInterpreter interp, UEObject cb)
+        {
+            int[] offered = UEFrameRate.OfferedNow(UEConfig.Global);
+            Call(interp, cb, "SetText", FrameRateNames(offered)[Array.IndexOf(offered, UEFrameRate.Selected(UEConfig.Global, offered, UEFrameRate.Default))]);
         }
 
         // The ambient slider's change (its OnChange is Tab_Options.InternalOnClick, Hp3TabsClick: the page's OnChange handler is
@@ -350,9 +380,11 @@ namespace HP1.UEScript
         // SUPPORTEDRESOLUTION finds; the port lists the display's own: fullscreen the desktop's size (the fullscreen viewport is
         // always the desktop's, DECISIONS 2026-12-12 "HP3 display"), windowed every 32-bit display mode that fits inside the
         // desktop (a window with its frame needs less than the desktop's height). Sorted by area, as HP1/HP2's GetRes.
+        // A handheld (NOT ORIGINAL, author 2026-12-28): the combo is Image Quality (UEPortScriptOverrides.Hp3ShowImageQuality).
         static object Hp3Resolutions(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
             UEObject combo = Prop(self, "cbResolution");
+            if (UEHandheld.Is) { Hp3ShowImageQuality(interp, self, combo); return null; }
             string current = Call(interp, Prop(combo, "Edit"), "GetText") as string ?? "";
             if (UEInterpreter.ToInt(Call(interp, combo, "ItemCount")) > 0) Call(interp, combo, "RemoveItem", 0, UEInterpreter.ToInt(Call(interp, combo, "ItemCount")));
             foreach (var (w, h) in ResolutionList(UEHp3ActorNatives.ViewportFullscreen?.Invoke() ?? false,
@@ -569,7 +601,8 @@ namespace HP1.UEScript
 
         // Sound & Video: Gamma / Brightness / Contrast, Music / Sound / Ambient Volume, Reverse Stereo (SET of the shipped values:
         // both config copies, the live client's ramp and the device's volumes), Interface Size (the HPEngine key dropped: its
-        // default). Resolution is not reset: a display mode change goes through Apply and its confirmation.
+        // default; a handheld's Image Quality the same way: ReloadPage shows it again). Resolution is not reset: a display mode
+        // change goes through Apply and its confirmation.
         static void Hp3ResetSoundVid(UEInterpreter interp, UEObject page)
         {
             foreach (string k in new[] { "Gamma", "Brightness", "Contrast" })
@@ -579,8 +612,14 @@ namespace HP1.UEScript
             Console(interp, page, "SetVolumes");
             (UEConfig.Global ?? throw new InvalidOperationException("HP3 Options reset: config not initialized"))
                 .Reset(UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEConfig.UIScaleStepKey);
+            if (UEHandheld.Is)
+            {
+                UEConfig.Global.Reset(UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEImageQuality.Key);
+                UEConfig.Global.Reset(UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEFrameRate.Key);
+            }
             ReloadPage(interp, page, () =>
             {
+                if (Extra(page, "framerate") is { } rate) ShowFrameRate(interp, rate);
                 if (Extra(page, "ambient") is { } amb) Call(interp, amb, "SetValue", F(Console(interp, page, "get ini:Engine.Engine.AudioDevice AmbientVolume")));
             });
         }

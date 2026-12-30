@@ -55,7 +55,10 @@ namespace HPEngine.Hp3
                         SDL_PixelFormat.SDL_PIXELFORMAT_ARGB2101010 => 0x23,
                         _ => 0,
                     };
-                    modes.Add(((int)MathF.Round(list[i]->w * list[i]->pixel_density), (int)MathF.Round(list[i]->h * list[i]->pixel_density), fmt));
+                    int mw = (int)MathF.Round(list[i]->w * list[i]->pixel_density);
+                    int mh = (int)MathF.Round(list[i]->h * list[i]->pixel_density);
+                    if (HP1.UEScript.UEHandheld.Device && mw < mh) (mw, mh) = (mh, mw);
+                    modes.Add((mw, mh, fmt));
                 }
                 SDL_free(list);
             }
@@ -114,6 +117,7 @@ namespace HPEngine.Hp3
             SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
             if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | (hidden ? 0 : SDL_InitFlags.SDL_INIT_AUDIO))) { Console.Error.WriteLine("[HP3] SDL: " + SDL_GetError()); return 2; }
             UEHp3ActorNatives.DisplayModes = DisplayModes();
+            HPEngine.PhoneDisplay.Start(DisplayHz(null));
             // the desktop's bit depth (D3D Init's GetDeviceCaps(BITSPIXEL)): the primary display's desktop mode, bytes per pixel x 8
             SDL_DisplayMode* desk = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
             int deskBits = desk == null ? 0 : SDL_BYTESPERPIXEL(desk->format) * 8;
@@ -122,14 +126,23 @@ namespace HPEngine.Hp3
             // the desktop's size in pixels (a platform input, as HP1/HP2's SdlViewport.Desktop): a fullscreen viewport takes it
             // (Core: UEHp3Boot.ViewportSizeFor, NOT ORIGINAL). A hidden check run or a --size window gives none: the asked mode.
             (int W, int H) deskPx = desk == null ? (0, 0) : ((int)MathF.Round(desk->w * desk->pixel_density), (int)MathF.Round(desk->h * desk->pixel_density));
-            UEHp3ActorNatives.DesktopSize = !hidden && debugSize is null && deskPx.W > 0 && deskPx.H > 0 ? () => deskPx : null;
+            // On iOS the app is locked to landscape (Info.plist / SDL_ORIENTATIONS), while SDL_GetDesktopDisplayMode
+            // reports the panel's native portrait mode before a window exists. Normalize to landscape so Core and the
+            // Metal swapchain match instead of stretching a portrait frame across the landscape screen.
+            if (HP1.UEScript.UEHandheld.Device && deskPx.W < deskPx.H) deskPx = (deskPx.H, deskPx.W);
+            // Core reads the size on its thread while the iOS window replaces it on a drawable change (below): one 64-bit
+            // value, read and written whole, so Core never sees one size's width with another's height.
+            long deskPacked = ((long)deskPx.W << 32) | (uint)deskPx.H;
+            void SetDesk(int dw, int dh) => Volatile.Write(ref deskPacked, ((long)dw << 32) | (uint)dh);
+            (int W, int H) Desk() { long d = Volatile.Read(ref deskPacked); return ((int)(d >> 32), (int)d); }
+            UEHp3ActorNatives.DesktopSize = !hidden && debugSize is null && deskPx.W > 0 && deskPx.H > 0 ? Desk : null;
             (bool Fullscreen, int SizeX, int SizeY) mode;
             // the settings overlay goes to the data directory (the store appInit binds before the first ini read)
             try { mode = UEHp3Boot.StartupViewport(root, null, new UEConfig.FileStore(dataDir)); }
             catch (NotSupportedException e) { Console.Error.WriteLine("[HP3] STOP: " + e.Message); return 1; }
-            var vs = UEHp3Boot.ViewportSizeFor(debugSize is null && mode.Fullscreen, mode.SizeX, mode.SizeY);
+            bool fullscreen = debugSize is null && (mode.Fullscreen || HP1.UEScript.UEHandheld.Device);
+            var vs = UEHp3Boot.ViewportSizeFor(fullscreen, mode.SizeX, mode.SizeY);
             int w = debugSize?.W ?? vs.W, h = debugSize?.H ?? vs.H;
-            bool fullscreen = debugSize is null && mode.Fullscreen;
             Console.WriteLine(debugSize is null ? $"[HP3] viewport {w}x{h}{(mode.Fullscreen ? " fullscreen" : " windowed")} (the ini's startup mode{((w, h) != (mode.SizeX, mode.SizeY) ? $" {mode.SizeX}x{mode.SizeY}, at the desktop's size" : "")})"
                 : $"[HP3] viewport {w}x{h} (--size, a debug window; the ini's startup mode is {mode.SizeX}x{mode.SizeY}{(mode.Fullscreen ? " fullscreen" : " windowed")})");
             string saves = saveDir ?? Path.Combine(dataDir, "Save");
@@ -185,7 +198,20 @@ namespace HPEngine.Hp3
                 catch (Exception e) { Console.Error.WriteLine($"[HP3] STOP: {e.GetType().Name}: {e.Message}"); return 1; }
                 window = SDL_CreateWindow(caption, w, h, SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WindowFlags.SDL_WINDOW_FULLSCREEN : 0));
                 if (window == null || !dev.ClaimWindow(window)) { Console.Error.WriteLine("[HP3] window: " + (window == null ? SDL_GetError() : UE2GpuDevice.Error)); return 2; }
-                SDL_StartTextInput(window);
+                if (HP1.UEScript.UEHandheld.Device)
+                {
+                    int pw, ph;
+                    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+                    if (pw > 0 && ph > 0 && (pw != w || ph != h))
+                    {
+                        SetDesk(pw, ph);
+                        w = pw; h = ph;
+                        dev.Resize(w, h);
+                        OnCore(core, () => game.Map.ResizeToDesktop());
+                        Console.WriteLine($"[HP3] viewport {w}x{h} (iOS drawable size)");
+                    }
+                }
+                if (!HP1.UEScript.UEHandheld.Device || SDL_HasKeyboard()) SDL_StartTextInput(window);
                 // The window icon: HP3 ships no .ico in System/; Help/hppoa.ico holds the same 48/32/16 images as hppoa.exe's
                 // own icon resource (the one the original's window shows), byte for byte.
                 Program.SetWindowIcon(window, UEInstallPath.File(Path.Combine(root, "Help", "hppoa.ico")) ?? Path.Combine(root, "Help", "hppoa.ico"));
@@ -193,7 +219,31 @@ namespace HPEngine.Hp3
             SDL_Window* inputWindow = window;
             if (hidden && checks.InputWindow && (inputWindow = SDL_CreateWindow("", w, h, SDL_WindowFlags.SDL_WINDOW_HIDDEN)) == null)
             { Console.Error.WriteLine("[HP3] input window: " + SDL_GetError()); return 2; }
-            var input = new Hp3Device(inputWindow, w, h);
+            var input = new Hp3Device(inputWindow, w, h, HP1.UEScript.UEHandheld.Device ? SetDesk : null);
+            // The on-screen controls of a phone (from PR #49; Input/TouchControls.cs; drawn by ios/Hp3Touch.cs's views on iOS,
+            // by the device over the presented frame elsewhere, UE2GpuDevice.Touch.cs): a finger on a menu is the menu's
+            // mouse at that point (Core's UEHp3Map.TouchMenuCursor, NOT ORIGINAL, phone only, then the left button), a camera
+            // finger is the device's mouse travel; touch: Core's UEHp3TouchState (the last tick's, read on the window thread).
+            // a hidden check run that injects fingers (--hp3-sdl finger...) under the phone condition takes the same path
+            bool checkFingers = hidden && HP1.UEScript.UEHandheld.Is && checks.Sdl.Any(q => q.Event.StartsWith("finger", StringComparison.Ordinal));
+            bool phoneTouch = !hidden && HP1.UEScript.UEHandheld.Device || checkFingers;
+            if (checkFingers) Input.TouchControls.Phone = true;
+            if (phoneTouch) Input.TouchControls.MenuPointer = (x, y, down) =>
+            {
+                input.InjectTouchCursor((int)x, (int)y);
+                if (down.HasValue) input.InjectButton(0xc, down.Value);
+            };
+            if (phoneTouch) Input.TouchControls.MouseMotion = input.InjectMouseFloat;
+            if (phoneTouch) Input.TouchControls.ArrowKey = (right, down) =>
+            {
+                Console.WriteLine($"[HP3] touch arrow {(right ? "Right" : "Left")} {(down ? "down" : "up")}");
+                input.Inject(right ? "Right" : "Left", down);
+            };
+            // Core's UEHp3TouchState after the last tick (or its Loading, from a loading frame until the next tick)
+            UEHp3TouchState.Controls touch = new(false, false, -1);
+            bool touchAudit = Environment.GetEnvironmentVariable("HP3_TOUCH_AUDIT") == "1";
+            string touchAudited = null;
+            var touchDiscs = new List<Input.TouchControls.OverlayDisc>();
             bool captured = false, look = false, windowFull = fullscreen;
             // The viewport's mode and size Core set (UEHp3Map.ToggleFullscreen, ResizeViewport), executed on the window and device:
             // the device's canvas at the frame's size, the window fullscreen or at that size, the OS cursor captured or free.
@@ -220,13 +270,35 @@ namespace HPEngine.Hp3
                 }
                 if (capture != captured) { captured = capture; input.Capture(captured); }
             }
+            void ShowTouch()
+            {
+                Input.TouchControls.ReadSafeArea(window);
+#if IOS
+                Input.TouchControls.Hp3Context(window, dev.Width, dev.Height, touch.Play, touch.Skip, touch.Loading, touch.Flying, touch.CanFire);
+#else
+                Input.TouchControls.CollectOverlay(touchDiscs, dev.Width, dev.Height, false, touch.Play, skip: touch.Skip, loading: touch.Loading, flying: touch.Flying, canFire: touch.CanFire);
+                dev.TouchOverlay(touchDiscs);
+#endif
+            }
             // LoadMap's PaintProgress (a level travel without ?quiet): Core hands the old level's loading frame over and waits
             // while the window executes and presents it (MainThread.Invoke: Core is idle meanwhile)
             int hLoads = 0;   // loading frames Core handed over (the hitch line's `load`)
+            // Set once the display loop exists. dropDisplay: the old level's display frames not shown yet (the timed display's
+            // buffer, a tick's remaining slots) are dropped and counted - the loop shows the due ones while Core loads
+            // (ShowSlots), and shown after the loading frame they replaced it on the screen for the whole load (an iPhone,
+            // 2026-12-29: each present held the window thread 13-16 ms, so the buffer was not empty yet). presented (HP3_PRESENT_DIGEST=1, a check aid of tools/hp3/travel_loading_check.py; inert
+            // unset): one line per presented picture with a hash of its pixels.
+            Func<int> dropDisplay = null;
+            Action<string> presented = null;
             game.PresentLoading = f => MainThread.Invoke(() =>
             {
                 hLoads++;
+                // Core is in LoadMap: no on-screen control over the loading frame, held fingers let go (UEHp3TouchState.Loading)
+                touch = UEHp3TouchState.Loading;
+                if (phoneTouch) ShowTouch();
+                if (touchAudit) Console.WriteLine($"[HP3] loading frame {f.Name}: touch controls {touch}");
                 if (f.List is null) { Console.WriteLine($"[HP3] loading frame {f.Name}: refused by Core: {f.Refused}"); return; }
+                int dropped = dropDisplay?.Invoke() ?? 0;
                 // the device's texture pixels come from the frame it executes (`frame` feeds UE2GpuDevice's provider)
                 UE2FinishedFrame shown = frame;
                 frame = f;
@@ -245,6 +317,7 @@ namespace HPEngine.Hp3
                         Console.WriteLine($"[HP3] shot {loadShot} of loading frame {f.Name} (wide HUD groups={UE2HudAnchor.LastGroups} pictures={UE2HudAnchor.LastPictures} scaled={UE2HudAnchor.LastScaled} k={UE2HudAnchor.LastK})");
                     }
                     if (window != null) dev.PresentLast();
+                    presented?.Invoke($"loading frame {f.Name} (display frames of the old level dropped: {dropped})");
                 }
                 finally { frame = shown; }
                 Console.WriteLine($"[HP3] loading frame {f.Name}: commands={f.List.Commands.Count}");
@@ -381,7 +454,8 @@ namespace HPEngine.Hp3
                 "grid" => Hp3Pacer.Mode.Grid,
                 _ => Hp3Pacer.Mode.Free,
             };
-            var pace = new Hp3Pacer(PaceHz(), MinTickSeconds, perTickWork: interp is not null, paceMode);
+            double displayHz = PaceHz();
+            var pace = new Hp3Pacer(displayHz, MinTickSeconds, perTickWork: interp is not null, paceMode);
             if (!hidden || pace.Hz > 0) Console.WriteLine($"[HP3] frame pacing: {pace}");
             void AskRate() { dev.Presents.Asked = pace.Hz; dev.Presents.RateKnown = gsHz > 0 && pace.Hz == gsHz; }
             if (pace.Hz > 0) AskRate();
@@ -527,6 +601,7 @@ namespace HPEngine.Hp3
                     Png.WriteOpaque(presentShot, dev.Width, dev.Height, dev.PresentedPixels());
                     Console.WriteLine($"[HP3] present shot {presentShot} after tick {tick} (gamma ramp {(dev.GammaRamp is null ? "none" : "applied")})");
                 }
+                presented?.Invoke($"tick {tick} {(between ? "between" : "frame")}");
                 frames++;
                 HPEngine.PlayBudget.Presented("hp3", hMap, tick, pace.Hz > 0 ? 1000 / pace.Hz : 1000 * MinTickSeconds, load: tick <= budgetLoadUntil, dev.Presents.LastWait * 1000, drawMs: (fEnd - f0) * 1000.0 / Stopwatch.Frequency, lateMs: budgetLate, entry: tick <= budgetLoadUntil ? budgetEntry : 0);
                 if (budgetEntry == 1) budgetEntry = 2;
@@ -565,7 +640,6 @@ namespace HPEngine.Hp3
             const int LagWindow = 90;
             // HP3_PACE_LAG_Q=<0..1> (a measurement aid): the quantile of the frames' need the lag follows
             double LagQuantile = double.TryParse(Environment.GetEnvironmentVariable("HP3_PACE_LAG_Q"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double lq) && lq > 0 && lq <= 1 ? lq : 0.95;
-            const int QueueMax = 3;
             var queued = new Queue<(UE2FinishedFrame F, int Tick, double Start, double Dt)>();
             var lag = new HPEngine.PresentDelay(LagWindow, LagQuantile, 0.001) { Min = double.NegativeInfinity };
             bool seqOwnShown = false;
@@ -588,7 +662,7 @@ namespace HPEngine.Hp3
                     double r = 1 / pace.Hz, at = display.Next + Math.Ceiling((now - display.Next) / r) * r;
                     lag.Need(at - r - (start - dt));
                 }
-                if (queued.Count >= QueueMax) { while (queued.Count > 0) TakeQueued(); lag.Value = double.NaN; shownGame = double.NaN; }   // far behind (a lag grown on a hitch): the newest, then the lag again from it
+                if (queued.Count >= HPEngine.DisplayClock.QueueMax(pace.Hz > 0 ? 1 / pace.Hz : 0, MinTickSeconds, HP1.UEScript.UEFrameRate.Published > 0)) { while (queued.Count > 0) TakeQueued(); lag.Value = double.NaN; shownGame = double.NaN; }   // far behind (a lag grown on a hitch): the newest, then the lag again from it
                 queued.Enqueue((f, tick, start, dt));
                 if (seq is null || !(dt > 0)) { while (queued.Count > 0) TakeQueued(); lag.Value = double.NaN; shownGame = double.NaN; }
                 ShowSlots(now);
@@ -679,10 +753,27 @@ namespace HPEngine.Hp3
             // The exe's main loop runs while GIsRequestingExit is clear (hppoa 0x1090f2b0): EXIT / QUIT, or the closed window's next
             // tick ("All Windows Closed"). --quit-after and --hp3-ticks end a check run without the engine's exit.
             showDue = () => ShowSlots(wall.Elapsed.TotalSeconds);
+            dropDisplay = () =>
+            {
+                int n = seq is null ? 0 : seqTimed ? queued.Count + (seqOwnShown ? 0 : 1) : seqSlots - 1 - seqShown;
+                FinishSeq();
+                return n;
+            };
+            if (Environment.GetEnvironmentVariable("HP3_PRESENT_DIGEST") == "1")
+                presented = what => Console.WriteLine($"[HP3] presented {what} px={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(dev.PresentedPixels()), 0, 8)}");
             while (!game.Map.Level.RequestingExit && (quitAfter <= 0 || wall.Elapsed.TotalSeconds < quitAfter) && (checks.Ticks <= 0 || ticks < checks.Ticks))
             {
                 input.Pump();
                 double now = wall.Elapsed.TotalSeconds;
+                // Frame Rate (phones, PhoneFrameRate.cs): the pacer's rate is the player's, the display's phase the grid's
+                double paceHz = HPEngine.PhoneDisplay.Pace(window, displayHz, now, out bool rateChanged);
+                if (rateChanged) dev.Presents.Reset();
+                if (rateChanged || Math.Abs(paceHz - pace.Hz) >= 0.01)
+                {
+                    pace.SetHz(paceHz); if (pace.Hz > 0) AskRate();
+                    Console.WriteLine($"[HP3] frame pacing: {pace}");
+                }
+                display.Vsync = HPEngine.PhoneDisplay.Phase(pace.Hz, now, dev.VsyncModel, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
                 if (fixedStep && now < next && !unpaced)
                 {
                     // waiting for the next fixed tick: the last frame is executed now, not a tick later
@@ -724,7 +815,7 @@ namespace HPEngine.Hp3
                 hDropped = audio is null ? 0 : (long)audio.QueueDropped;
                 if (!fixedStep)
                 {
-                    if (HPEngine.GamescopeRate.Active && now - gsReadAt >= 1.0) { double was = gsHz; ReadGamescope(now); if (gsHz != was) { pace.SetHz(PaceHz()); Console.WriteLine($"[HP3] frame pacing: {pace}"); } }
+                    if (HPEngine.GamescopeRate.Active && now - gsReadAt >= 1.0) { double was = gsHz; ReadGamescope(now); if (gsHz != was) displayHz = PaceHz(); }
                     pace.Ticked(now);
                 }
                 pendStart = now; pendDt = now - lastTime;
@@ -745,7 +836,9 @@ namespace HPEngine.Hp3
                 foreach (var p in checks.Pad) if (p.Tick == ticks) padHeld.Add((ticks + p.Held, p.Control));
                 padHeld.RemoveAll(x => x.Until == ticks);
                 if (checks.Pad.Count > 0) { padOk = true; padState = default; padState.Type = checks.PadType; foreach (var p in padHeld) PadControl(ref padState, p.Control); }
-                else if (!hidden) padOk = HPEngine.Input.SdlGamepad.Read(out padState);
+                else if (!hidden || checkFingers) padOk = HP1.UEScript.UEHandheld.Device || checkFingers   // the on-screen controls merged with a pad, as HP1/HP2's pad read
+                    ? HPEngine.Input.TouchControls.Read(out padState)
+                    : HPEngine.Input.SdlGamepad.Read(out padState);
                 bool logPad = checks.Pad.Any(p => p.Tick == ticks || p.Tick + p.Held == ticks || p.Tick + 1 == ticks);
                 bool padGraph = checks.PadGraph;
                 string mapBefore = game.Map.Name;
@@ -781,6 +874,11 @@ namespace HPEngine.Hp3
                         ticked = game.Tick(dt);
                         HPEngine.PlayBudget.CoreEnd();
                         s_slowNew = Stopwatch.GetElapsedTime(new0).TotalMilliseconds > SlowTickMs ? UESlow.Take() : "";
+                        if (phoneTouch || touchAudit) touch = UEHp3TouchState.Of(game.Map);
+                        // HP3_TOUCH_AUDIT=1 (a check run, no phone): what Core tells the on-screen Skip button, on every change
+                        if (touchAudit && UEHp3TouchState.Audit(game.Map) is string audit && audit != touchAudited)
+                            Console.WriteLine($"[HP3] tick {ticks} touch skip button: {touchAudited = audit}");
+                        if (phoneTouch && Input.TouchControls.TakeNotes() is string touched) Console.WriteLine($"[HP3] tick {ticks} touch {touched}: {PawnLine(game)}{(touch.Play ? "" : "; no control (a menu page or a cut-scene)")}");
                         vpFull = game.Map.Fullscreen; vpCapture = game.Map.MouseCaptured; vpLook = game.Map.WindowedMouseLook; vpGamma = game.Map.PresentedGammaRamp;
                         if (audio is not null) tickAudio = game.Map.Audio.Drain();
                         if (coreScale > 1) { long spinTo = Stopwatch.GetTimestamp() + (long)((Stopwatch.GetTimestamp() - jobStart) * (coreScale - 1)); while (Stopwatch.GetTimestamp() < spinTo) Thread.SpinWait(50); }
@@ -879,6 +977,7 @@ namespace HPEngine.Hp3
                     heldChecked += heldPoses.Count;
                 }
                 ApplyViewport(ticked, vpFull, vpCapture);
+                if (phoneTouch) ShowTouch();
                 if (input.Look(vpLook)) Console.WriteLine($"[HP3] tick {ticks - 1}: mouse look {(vpLook ? "on" : "off")}: {input.MouseState}");
                 dev.GammaRamp = vpGamma;   // the device gamma ramp Core says the display shows
                 GapFrame(gaps, game, ticked);
@@ -897,7 +996,7 @@ namespace HPEngine.Hp3
                     int nf = frames - fpsFrames0, nt = ticks - fpsTicks0;
                     Console.WriteLine($"[HP3] rate {game.Map.Name}: {nf / (fpsT - fpsT0):F1} frames/s, {nt / (fpsT - fpsT0):F1} ticks/s; per tick Core {fpsCore / Math.Max(1, nt):F1} ms;"
                         + $" per frame executor {fpsExec / Math.Max(1, nf):F1} ms, end+present {fpsPresent / Math.Max(1, nf):F1} ms");
-                    if (window != null) { pace.SetHz(PaceHz()); if (pace.Hz > 0) AskRate(); }   // the window moved to another display, a mode change
+                    if (window != null) displayHz = PaceHz();   // the window moved to another display, a mode change
                     fpsT0 = fpsT; fpsTicks0 = ticks; fpsFrames0 = frames; fpsCore = fpsExec = fpsPresent = 0;
                 }
             }
@@ -905,7 +1004,7 @@ namespace HPEngine.Hp3
             FinishSeq();
             if (pending is not null) Show(pending, pendingTick);
             dev.Presents.Flush();
-            if (dev.VsyncModel is { } vm) Console.WriteLine($"[PaceModel] run: refreshes without a new frame {vm.Empty}, held presents {vm.Held} (HPENGINE_TEST_VSYNC={HPEngine.VsyncModel.TestHz})");
+            if (dev.VsyncModel is { } vm) Console.WriteLine($"[PaceModel] run: refreshes without a new frame {vm.Empty}, held presents {vm.Held} (HPENGINE_TEST_VSYNC={HPEngine.VsyncModel.TestHz}); {vm.Cadence}");
             HPEngine.PlayBudget.Close("hp3");
             Console.WriteLine(interp is null ? "[HP3] display interpolation: off ([HPEngine] SmoothMotion=False)"
                 : $"[HP3] display interpolation: on; {betweenFrames} display frames between ticks ({interp.InterpFrames} interpolated), {interp.Lerped} transforms interpolated, {interp.Cuts} cut, {interp.Unmatched} without a previous tick; {interp.RunSummary()}");
@@ -1061,8 +1160,10 @@ namespace HPEngine.Hp3
         }
 
         // The GUI menu that takes the keys, its cursor and the control under it, with a slider's Value, a check box's bChecked, a
-        // combo part's combo Index, an open combo list (its hot-tracked Index) and the page's bPolling (the Controls page waiting
+        // combo part's combo Index and text, the Sound & Video page's fifth row label (Resolution; Image Quality on a handheld:
+        // tools/mobile/quality_check.py), an open combo list (its hot-tracked Index) and the page's bPolling (the Controls page waiting
         // for a key) when there (a check's log line; read only).
+        static string Word(object text) => (text as string ?? "").Replace(' ', '_');
         static string PadLine(UEHp3Game game)
         {
             if (UE2Gui.ActiveController(game.Map.Master) is not UEObject gc) return " menu=none";
@@ -1074,6 +1175,8 @@ namespace HPEngine.Hp3
                 + (ac is not null && UEInterpreter.ClassIsA(ac.Class, "GUISlider") ? $" value={ac.GetProp("Value")}" : "")
                 + (ac?.GetProp("bChecked") is object ck ? $" checked={ck}" : "")
                 + (ac?.GetProp("MenuOwner") is UEObject mo && UEInterpreter.ClassIsA(mo.Class, "GUIComboBox") ? $" combo={mo.GetProp("Index") ?? 0}" : "")
+                + (ac?.GetProp("MenuOwner") is UEObject cb && UEInterpreter.ClassIsA(cb.Class, "GUIComboBox") && cb.GetProp("Edit") is UEObject ed ? $" text={Word(ed.GetProp("TextStr"))}" : "")
+                + (page?.GetProp("OptionLabel") is List<object> ol && ol.Count > 4 && ol[4] is UEObject l4 ? $" row4={Word(l4.GetProp("Caption"))}" : "")
                 + (open.List is not null ? $" list={open.Combo.GetProp("Name")}:{open.List.GetProp("Index")}" : "")
                 + (page?.GetProp("bPolling") is object pl ? $" polling={pl}" : "")
                 + (page?.GetProp("KeyButton") is List<object> kb ? " keys=" + string.Join("|", kb.Select(b => (b as UEObject)?.GetProp("Caption"))) : "")
@@ -1191,7 +1294,8 @@ namespace HPEngine.Hp3
             // the OS cursor taken (hidden, confined, the device's relative counts): a captured viewport, or a windowed one's look
             // outside a menu (Core's WindowedMouseLook, NOT ORIGINAL)
             bool Relative => _captured || _look;
-            public Hp3Device(SDL_Window* window, int w, int h) { _window = window; _w = w; _h = h; }
+            readonly Action<int, int> _onPixelResize;
+            public Hp3Device(SDL_Window* window, int w, int h, Action<int, int> onPixelResize = null) { _window = window; _w = w; _h = h; _onPixelResize = onPixelResize; }
             // the client area's new size (Core's ResizeViewport): the cursor stays inside it
             public void Resize(int w, int h) { _w = w; _h = h; _cx = Math.Clamp(_cx, 0f, w - 1); _cy = Math.Clamp(_cy, 0f, h - 1); }
 
@@ -1248,6 +1352,13 @@ namespace HPEngine.Hp3
                 _events.Add(m => m.WindowMouseMove(ix, iy));
             }
             public void InjectCursor(int x, int y) => MoveCursor(x, y);
+            public void InjectTouchCursor(int x, int y)
+            {
+                _cx = Math.Clamp(x, 0f, _w - 1); _cy = Math.Clamp(y, 0f, _h - 1);
+                int ix = (int)_cx, iy = (int)_cy;
+                _lastX = ix; _lastY = iy;
+                _events.Add(m => m.TouchMenuCursor(ix, iy));
+            }
 
             public bool KeyDown(string name) => Held(_read, name);   // Core's GetKeyState (the Core thread)
             static bool Held(Dictionary<string, int> state, string name) => state.TryGetValue(name, out int n) && n > 0;
@@ -1279,6 +1390,13 @@ namespace HPEngine.Hp3
                     if (dy != 0) _mouse.Enqueue(new UEInput.DIMouseData { Ofs = 4, Data = dy });
                 }
             }
+            public void InjectMouseFloat(float dx, float dy)
+            {
+                _remX += dx; _remY += dy;
+                int ix = (int)_remX, iy = (int)_remY;
+                _remX -= ix; _remY -= iy;
+                InjectMouse(ix, iy);
+            }
 
             public void Queue(Action<UEHp3Map> ev) => _events.Add(ev);
             public void InjectButton(int ofs, bool down) { lock (_mouse) _mouse.Enqueue(new UEInput.DIMouseData { Ofs = ofs, Data = down ? 0x80 : 0 }); }
@@ -1289,6 +1407,7 @@ namespace HPEngine.Hp3
                 SDL_Event e;
                 while (SDL_PollEvent(&e))
                 {
+                    if (Input.TouchControls.Phone && Input.TouchControls.Feed(e)) continue;   // a phone's fingers (the on-screen controls)
                     HPEngine.WindowJournal.Event((SDL_EventType)e.type, _window);
                     switch ((SDL_EventType)e.type)
                     {
@@ -1297,6 +1416,7 @@ namespace HPEngine.Hp3
                         // destroyed once, as Alt+F4 destroys the original's (UEHp3Map.DestroyViewport); the engine's next tick ends the game.
                         case SDL_EventType.SDL_EVENT_QUIT:
                         case SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                            if ((SDL_EventType)e.type == SDL_EventType.SDL_EVENT_QUIT) Program.SystemQuit = true;
                             if (!_closed) { _closed = true; _events.Add(m => m.DestroyViewport()); }
                             break;
                         case SDL_EventType.SDL_EVENT_KEY_DOWN:
@@ -1354,8 +1474,24 @@ namespace HPEngine.Hp3
                         // viewport's size (ApplyViewport) arrives here too, as the original's MoveWindow sends WM_SIZE
                         case SDL_EventType.SDL_EVENT_WINDOW_RESIZED:
                             {
+                                // iOS (from PR #49): the one fullscreen window follows the drawable's pixel size (below); this
+                                // event's size is in points and would be a windowed viewport's SetRes, saved to the ini.
+                                if (HP1.UEScript.UEHandheld.Device) break;
                                 int rw = e.window.data1, rh = e.window.data2;
                                 _events.Add(m => m.WindowResized(rw, rh));
+                                break;
+                            }
+                        // iOS (from PR #49): the drawable's new pixel size is the "desktop" Core's viewport takes
+                        // (UEHp3Map.ResizeToDesktop, NOT ORIGINAL); Image Quality scales the world pass inside that frame.
+                        case SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                            {
+                                if (!HP1.UEScript.UEHandheld.Device) break;
+                                int pw = e.window.data1, ph = e.window.data2;
+                                if (pw > 0 && ph > 0)
+                                {
+                                    _onPixelResize?.Invoke(pw, ph);
+                                    _events.Add(m => m.ResizeToDesktop());
+                                }
                                 break;
                             }
                         // WM_SIZE SIZE_MINIMIZED: SetMouseCapture(0, 0, 0) and OnGameMinimize (UEHp3Map.Minimized)
@@ -1407,6 +1543,24 @@ namespace HPEngine.Hp3
                 return;
             }
             // keydown=<SDL key name> / keyup=<name>: a keyboard key's event as the OS sends it, through Pump (with its WM_CHAR)
+            // fingerdown= / fingermove= / fingerup=<x>,<y>,<id>: a finger of the phone's on-screen controls, x and y the
+            // window's fractions as SDL gives them
+            if (what.StartsWith("finger", StringComparison.Ordinal) && what.Split('=') is [var kind, var at] && at.Split(',') is [var fx, var fy, var fid])
+            {
+                e.type = (uint)(kind switch
+                {
+                    "fingerdown" => SDL_EventType.SDL_EVENT_FINGER_DOWN,
+                    "fingermove" => SDL_EventType.SDL_EVENT_FINGER_MOTION,
+                    "fingerup" => SDL_EventType.SDL_EVENT_FINGER_UP,
+                    _ => throw new ArgumentException($"--hp3-sdl {what}: fingerdown, fingermove or fingerup"),
+                });
+                e.tfinger.fingerID = (SDL_FingerID)ulong.Parse(fid);
+                e.tfinger.x = float.Parse(fx, System.Globalization.CultureInfo.InvariantCulture);
+                e.tfinger.y = float.Parse(fy, System.Globalization.CultureInfo.InvariantCulture);
+                if (!SDL_PushEvent(&e)) Console.Error.WriteLine("[HP3] SDL_PushEvent: " + SDL_GetError());
+                return;
+            }
+
             if (what.StartsWith("keydown=", StringComparison.Ordinal) || what.StartsWith("keyup=", StringComparison.Ordinal))
             {
                 bool kdown = what.StartsWith("keydown=", StringComparison.Ordinal);

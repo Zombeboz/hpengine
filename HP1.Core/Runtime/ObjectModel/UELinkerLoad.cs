@@ -1036,7 +1036,7 @@ namespace HP1.Core
         void SerializeHp3(Exp e)
         {
             Linker l = e.L;
-            l.Data ??= File.ReadAllBytes(l.Path);
+            l.Data ??= UEPackageBytes.Read(l.Path);
             byte[] b = new byte[e.Size];
             Buffer.BlockCopy(l.Data, e.Offset, b, 0, e.Size);
             var r = new Reader(l, b);

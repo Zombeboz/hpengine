@@ -123,6 +123,24 @@ namespace HPEngine.Packaging
         public const string Hp3Exe = "hppoa.exe";
         public static bool IsHp3(string dir) => UEInstallPath.File(Path.Combine(dir, "System", Hp3Exe)) is not null;
 
+        // Which game an install folder holds, as the launcher's tabs tell them (Logic.cs DataDir.OwnGame / OwnHp2, Hp3Scope.Why)
+        // and the phone's start screen (MobileShell.cs): an HP1 install has System/HPBase.u (an HP2 folder is never HP1's:
+        // issue #17, 2026-12-13); an HP2 install System/hgame.u, and is not an HP3 folder (HP3 ships System/HGame.u too).
+        public static bool IsHp1(string dir) => Missing(dir) is null && HasSystemFile(dir, "HPBase.u");
+        public static bool IsHp2(string dir) => Missing(dir) is null && HasSystemFile(dir, "hgame.u") && !IsHp3(dir);
+        // An HP2 game folder the player names (the launcher's "Change Game Folder…", the phone's game2): an installed HP2.
+        public static bool Hp2Valid(string r) => r != null && File.Exists(Path.Combine(r, "System", "Engine.dll")) && File.Exists(Path.Combine(r, "System", "Startup.int"));
+
+        // A file of the game's System folder, any case (some HP2 copies ship system/hgame.u in lower case).
+        public static bool HasSystemFile(string dir, string file)
+        {
+            string sys = Path.Combine(dir, "System");
+            if (!Directory.Exists(sys)) return false;
+            foreach (string f in Directory.EnumerateFiles(sys))
+                if (string.Equals(Path.GetFileName(f), file, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         // ---- read-only files (issue #19) ----
         // A copy keeps its source's read-only attribute (Windows CopyFile; .NET File.Copy on Unix keeps the mode): the game
         // copied from a CD, a mounted image or an archive arrived read-only in the install, and HP2's Save0.bmp (copied from

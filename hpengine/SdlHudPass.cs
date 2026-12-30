@@ -19,7 +19,7 @@ namespace HPEngine
     {
         SDL_GPUGraphicsPipeline*[] _hudPipe;
         SDL_GPUSampler* _hudSampler, _hudLinear, _hudLinearClamp;
-        SDL_GPUTexture* _hudWhite, _hudCircle;
+        SDL_GPUTexture* _hudWhite, _hudCircle, _hudGlyphs;
         SDL_GPUBuffer* _hvb; uint _hvbCap;
         SDL_GPUTransferBuffer* _hudUp; uint _hudUpCap;
         readonly Dictionary<string, nint> _hudTex = new(StringComparer.OrdinalIgnoreCase);
@@ -95,18 +95,12 @@ namespace HPEngine
             // NOT ORIGINAL: the touch controls' disc (Input/TouchControls.cs), white with an anti-aliased edge in alpha.
             if (HPEngine.Input.TouchControls.Enabled)
             {
-                const int cs = 128;
-                var disc = new byte[cs * cs * 4];
-                for (int y = 0; y < cs; y++)
-                    for (int x = 0; x < cs; x++)
-                    {
-                        float dx = x + 0.5f - cs / 2f, dy = y + 0.5f - cs / 2f;
-                        float a = Math.Clamp(cs / 2f - MathF.Sqrt(dx * dx + dy * dy), 0f, 1f);
-                        int o = (y * cs + x) * 4;
-                        disc[o] = disc[o + 1] = disc[o + 2] = 255; disc[o + 3] = (byte)(a * 255);
-                    }
+                byte[] disc = HPEngine.Input.TouchControls.DiscPixels(out int cs);
                 _hudCircle = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, cs, cs, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
                 UploadLevels(_hudCircle, new[] { (cs, cs, disc) });
+                byte[] glyphs = HPEngine.Input.TouchControls.GlyphPixels(out int gw, out int gh);   // the buttons' symbols
+                _hudGlyphs = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, gw, gh, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+                UploadLevels(_hudGlyphs, new[] { (gw, gh, glyphs) });
             }
             return true;
         }
@@ -185,6 +179,7 @@ namespace HPEngine
         {
             if (string.IsNullOrEmpty(path)) return (nint)_hudWhite;
             if (path == HPEngine.Input.TouchControls.CircleTexture) return (nint)_hudCircle;
+            if (path == HPEngine.Input.TouchControls.GlyphTexture) return (nint)_hudGlyphs;
             // Runtime texture (CreateTextureFromBMP, SavePics): pixels from the Core registry; version is in the key:
             // the script recreates the object under the same name (slot pictures on every UpdateSlots).
             // Glyph pages of native fonts (UENativeFonts) are runtime textures too: alpha by the glyph rule below.

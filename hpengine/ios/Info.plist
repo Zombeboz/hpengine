@@ -5,9 +5,9 @@
     <!-- The names the macOS package uses (hpengine/Packaging/make_app.sh): HP1, "Harry Potter (HPEngine)"; the home
          screen shows about twelve characters, so it is "Harry Potter" there. -->
     <key>CFBundleName</key>
-    <string>HP1</string>
+    <string>HPEngine</string>
     <key>CFBundleDisplayName</key>
-    <string>Harry Potter</string>
+    <string>HPEngine</string>
     <key>UIDeviceFamily</key>
     <array>
         <integer>1</integer>
@@ -42,9 +42,13 @@
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
+    <key>UIApplicationSupportsIndirectInputEvents</key>
+    <true/>
     <key>UIRequiresFullScreen</key>
     <true/>
-    <key>UIFileSharingEnabled</key>
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+<true/>
+<key>UIFileSharingEnabled</key>
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <true/>

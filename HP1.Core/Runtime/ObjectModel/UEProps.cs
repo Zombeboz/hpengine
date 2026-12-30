@@ -192,8 +192,11 @@ namespace HP1.UEScript
         byte[] _marks = new byte[16];      // slot -> VersionBlind (its key is in UEProps.VersionBlindKeys) | Link (in UEProps.LinkKeys)
         internal const byte VersionBlind = 1, Link = 2;
         int _count;
-        int[] _slotByKey = Array.Empty<int>();    // key id -> slot+1
-        int[] _slotByProp = Array.Empty<int>();   // UProperty id -> slot+1
+        // 16 bits: a layout's slots are distinct property keys, and all packages of an install together declare under 29000 of them
+        // (every edition: DECISIONS 2026-12-29 "16-bit layout tables"); past MaxSlots AddKeyLocked refuses by name, never wraps.
+        ushort[] _slotByKey = Array.Empty<ushort>();    // key id -> slot+1
+        ushort[] _slotByProp = Array.Empty<ushort>();   // UProperty id -> slot+1
+        internal const int MaxSlots = ushort.MaxValue;
 
         public int SlotCount => Volatile.Read(ref _count);
         public string KeyAt(int slot) => Volatile.Read(ref _keys)[slot];
@@ -220,7 +223,7 @@ namespace HP1.UEScript
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int FindSlot(int keyId)
         {
-            int[] a = Volatile.Read(ref _slotByKey);
+            ushort[] a = Volatile.Read(ref _slotByKey);
             return (uint)keyId < (uint)a.Length ? a[keyId] - 1 : -1;
         }
 
@@ -233,9 +236,10 @@ namespace HP1.UEScript
 
         int AddKeyLocked(int keyId)
         {
-            int[] a = _slotByKey;
+            ushort[] a = _slotByKey;
             if ((uint)keyId < (uint)a.Length && a[keyId] != 0) return a[keyId] - 1;
             int slot = _count;
+            if (slot >= MaxSlots) throw new NotSupportedException($"property layout {Label}: more than {MaxSlots} properties (adding {UEPropKeys.Name(keyId)})");
             if (slot == _keys.Length)
             {
                 var nk = new string[slot * 2]; Array.Copy(_keys, nk, slot);
@@ -252,11 +256,11 @@ namespace HP1.UEScript
             Volatile.Write(ref _count, slot + 1);
             if (keyId >= a.Length)
             {
-                var na = new int[Math.Max(UEPropKeys.Count, keyId + 1) + 64];
+                var na = new ushort[Math.Max(UEPropKeys.Count, keyId + 1) + 64];
                 Array.Copy(a, na, a.Length);
                 a = na;
             }
-            a[keyId] = slot + 1;
+            a[keyId] = (ushort)(slot + 1);
             Volatile.Write(ref _slotByKey, a);
             return slot;
         }
@@ -266,7 +270,7 @@ namespace HP1.UEScript
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int SlotForProp(int propId)
         {
-            int[] a = Volatile.Read(ref _slotByProp);
+            ushort[] a = Volatile.Read(ref _slotByProp);
             if ((uint)propId < (uint)a.Length && a[propId] != 0) return a[propId] - 1;
             return ResolveProp(propId);
         }
@@ -280,14 +284,14 @@ namespace HP1.UEScript
             lock (_lock)
             {
                 int slot = AddKeyLocked(keyId);
-                int[] a = _slotByProp;
+                ushort[] a = _slotByProp;
                 if (propId >= a.Length)
                 {
-                    var na = new int[propId + 256];
+                    var na = new ushort[propId + 256];
                     Array.Copy(a, na, a.Length);
                     a = na;
                 }
-                a[propId] = slot + 1;
+                a[propId] = (ushort)(slot + 1);
                 Volatile.Write(ref _slotByProp, a);
                 return slot;
             }

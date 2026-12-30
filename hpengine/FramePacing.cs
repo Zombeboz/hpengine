@@ -15,6 +15,21 @@ using HP1.UEScript;
 
 namespace HPEngine
 {
+    // THE DISPLAY'S PHASE (NOT ORIGINAL, render scheduling; phones' Frame Rate below the display's refresh, UEFrameRate).
+    // A grid that merely runs at the asked rate drifts against the display's refreshes, and whenever it crosses one the
+    // presents land one or three refreshes apart instead of two. With the time of a refresh (At) and the refresh step the
+    // source reports (Period) every grid point is moved to just after a refresh, so consecutive points stay a whole number
+    // of refreshes apart. Period 0: no phase known or none wanted, the grids are as before.
+    public readonly struct VsyncPhase
+    {
+        public const double Lead = 0.001;   // the frame is drawn this long after a refresh: the rest of it is the GPU's
+        public const double Stale = 0.25;   // a source silent this long (the app in the background) gives no phase
+        public readonly double At, Period;
+        public VsyncPhase(double at, double period) { At = at; Period = period; }
+        public bool On => Period > 0;
+        public double Snap(double due) => At + Lead + Math.Round((due - At - Lead) / Period) * Period;
+    }
+
     public sealed class FramePacer
     {
         // Draw rate for the pacer: the monitor rate, no cap (interpolation is always on, no menu item); 0 (no interpolation)
@@ -66,9 +81,12 @@ namespace HPEngine
         public double LastTick => _last;   // the grid time of the last tick
         public void LogicDone(double now) { _prev = _last; _last = now - _last < 2 * LogicStep ? _last + LogicStep : now; }
 
-        public bool RenderDue(double now) => now - _lastRender >= RenderStep;
+        public VsyncPhase Vsync;   // set by the window loop before it asks for a frame (default: none)
+        bool Locked => Vsync.On && Interpolates && !double.IsNegativeInfinity(_lastRender);
+        public bool RenderDue(double now) => Locked ? now >= Vsync.Snap(_lastRender + RenderStep) : now - _lastRender >= RenderStep;
         // Seconds past the frame's due time (a measurement: PlayBudget's `late`).
-        public double RenderLate(double now) => double.IsNegativeInfinity(_lastRender) ? 0 : Math.Max(0, now - _lastRender - RenderStep);
+        public double RenderLate(double now) => double.IsNegativeInfinity(_lastRender) ? 0
+            : Math.Max(0, Locked ? now - Vsync.Snap(_lastRender + RenderStep) : now - _lastRender - RenderStep);
         // THE FRAME GRID. A frame's time is a point of a grid of RenderStep (plus Slack of it), not the moment the loop got
         // to draw it: the display shows frames a refresh apart whenever the loop woke, so the time a frame interpolates at
         // (Shown) advances by whole steps. A wake's lateness or the tick hand-off before the draw then do not move the
@@ -90,13 +108,14 @@ namespace HPEngine
         public double FrameTime(double now)
         {
             if (!Interpolates || double.IsNegativeInfinity(_lastRender)) return now;
-            double due = _lastRender + RenderStep * (1 + Slack);
+            double due = NextGrid;
             return OnGrid(due, now, RenderStep);
         }
         // The grid's rule, shared with HP3's display clock (DisplayClock): under half a step late the grid point, else `now`.
         public static double OnGrid(double due, double now, double step) => now - due < step / 2 ? due : now;
         // The grid time of the next frame to be drawn: the due one's, else the point after the last frame's.
-        public double NextFrameTime(double now) => !Interpolates || RenderDue(now) ? FrameTime(now) : _lastRender + RenderStep * (1 + Slack);
+        public double NextFrameTime(double now) => !Interpolates || RenderDue(now) ? FrameTime(now) : NextGrid;
+        double NextGrid => Locked ? Vsync.Snap(_lastRender + RenderStep) : _lastRender + RenderStep * (1 + Slack);
         public void RenderDone(double now, bool held = false)
         {
             _lastRender = FrameTime(now);
@@ -124,7 +143,7 @@ namespace HPEngine
         // holds the window, or a frame per tick). Neither: +infinity (the caller waits for the Core thread's signal).
         public double SleepUntil(double now, bool logic = true, bool frame = true)
             => Math.Min(logic ? _last + LogicStep : double.PositiveInfinity,
-                        frame && Interpolates ? _lastRender + RenderStep : double.PositiveInfinity) - now;
+                        frame && Interpolates ? (Locked ? Vsync.Snap(_lastRender + RenderStep) : _lastRender + RenderStep) : double.PositiveInfinity) - now;
     }
 
     // THE PRESENTATION DELAY (NOT ORIGINAL; DECISIONS 2026-12-23 "A frame never waits for a tick"; all three games). The
@@ -255,14 +274,19 @@ namespace HPEngine
     public sealed class DisplayClock
     {
         public double Next = double.NaN;   // NaN: not started, the next frame is due at once
+        public VsyncPhase Vsync;   // as FramePacer.Vsync
         public bool Due(double now) => double.IsNaN(Next) || now >= Next;
         // the display time of the frame drawn at `now`; the next one is due a step (plus Slack) after it
         public double Take(double now, double step)
         {
             double w = double.IsNaN(Next) ? now : FramePacer.OnGrid(Next, now, step);
-            Next = w + step * (1 + FramePacer.Slack);
+            Next = Vsync.On ? Vsync.Snap(w + step) : w + step * (1 + FramePacer.Slack);
             return w;
         }
+        // Tick frames the display's buffer may hold before the oldest are taken at once: 3, and at a capped present rate as
+        // many more as ticks (tickStep apart) arrive in the longer display step (30 Hz: 3 ticks a frame at 90 ticks/s).
+        public static int QueueMax(double displayStep, double tickStep, bool capped)
+            => 3 + (capped ? Math.Max(0, (int)Math.Ceiling(displayStep / tickStep - 1e-6) - 1) : 0);
         // the full queue (PresentClock.TakeFull): one step is left out
         public void LeaveOut(double step) => Next += step;
     }
@@ -283,7 +307,12 @@ namespace HPEngine
         readonly double _step; double _next = double.NaN; int _queued, _waited;
         public int Empty, Held, Miss;
         public double LastShown;   // the refresh the last presented frame is shown at
+        // the run's presented frames by the refreshes the one before stayed on the screen: 1, 2, 3, 4, 5 or more
+        public readonly int[] Stayed = new int[5];
+        public string Cadence => $"frames on screen for 1/2/3/4/5+ refreshes {string.Join('/', Stayed)}";
         public VsyncModel(double hz) { _step = 1.0 / hz; }
+        // seconds since the model's last refresh at `now` (its phase, as a phone's refresh callback gives it)
+        public double SinceRefresh(double now) => double.IsNaN(_next) ? double.NaN : ((now - _next) % _step + _step) % _step;
         void Advance(double now)
         {
             for (; _next <= now; _next += _step) { if (_queued > 0) _queued--; else Empty++; }
@@ -299,7 +328,10 @@ namespace HPEngine
                 if (Miss > 0 && ++_waited % Miss == 0) _next += _step;
                 wait = _next - now; Advance(_next); Held++;
             }
-            LastShown = _next + _queued * _step;
+            double shown = _next + _queued * _step;
+            int n = (int)Math.Round((shown - LastShown) / _step);
+            if (LastShown > 0 && n > 0) Stayed[Math.Min(n, Stayed.Length) - 1]++;
+            LastShown = shown;
             _queued++;
             return wait;
         }
@@ -1166,7 +1198,7 @@ namespace HPEngine
                 drawn,
                 lerps ? u.Textures : cur.DrawnTextures,
                 cur.AudioCallStops, cur.AudioMixDt, cur.DrawOrder, cur.CanvasScale, cur.TextureFrames, cur.ScriptedTexels,
-                cur.PointerTracing, cur.PlayerControl, cur.PrecacheBits, cur.CanvasFovAngle, cur.CanvasFrameSize, cur.PointerTracePoint)
+                cur.PointerTracing, cur.PlayerControl, cur.PrecacheBits, cur.CanvasFovAngle, cur.CanvasFrameSize, cur.PointerTracePoint, cur.PlayerOnBroom, cur.SkipButton, cur.DuelSpells, cur.DuelSpell, cur.DuelAiming, cur.Loading, cur.DuelIcons, cur.LessonArrows)
             { Arrays = cur.Arrays };
         }
         static WorldFrame _pairPrev, _pairCur;
@@ -1233,7 +1265,7 @@ namespace HPEngine
                 f.Views, f.MeshPoses, f.SpriteActors,
                 f.AudioChannels, f.AudioResumeSerial, f.ActorViews, f.Coronas, f.EnhancedVisuals,
                 f.Drawn, f.DrawnTextures, f.AudioCallStops, f.AudioMixDt, f.DrawOrder, f.CanvasScale, f.TextureFrames, f.ScriptedTexels,
-                f.PointerTracing, f.PlayerControl, f.PrecacheBits, f.CanvasFovAngle, f.CanvasFrameSize, f.PointerTracePoint)
+                f.PointerTracing, f.PlayerControl, f.PrecacheBits, f.CanvasFovAngle, f.CanvasFrameSize, f.PointerTracePoint, f.PlayerOnBroom, f.SkipButton, f.DuelSpells, f.DuelSpell, f.DuelAiming, f.Loading, f.DuelIcons, f.LessonArrows)
             { Arrays = f.Arrays };
         }
 

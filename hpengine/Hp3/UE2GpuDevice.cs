@@ -23,7 +23,7 @@ using static SDL.SDL3;
 
 namespace HPEngine.Hp3
 {
-    public sealed unsafe class UE2GpuDevice : IUE2Device, IDisposable
+    public sealed unsafe partial class UE2GpuDevice : IUE2Device, IDisposable
     {
         const int VFloats = 46;   // pos 3, normal 3, diffuse 4, specular 4, 8 texcoord sets x 4 (ue2ff.hlsl VIn)
         SDL_GPUDevice* _dev;   // null after Dispose
@@ -73,7 +73,7 @@ namespace HPEngine.Hp3
         // alpha-to-coverage: an alpha-tested texel is cut per pixel by the shader's discard as at 1x, only polygon edges get
         // the samples. MsaaSamples 1: none of this exists (no extra target, pipeline or pass).
         public int MsaaSamples { get; private set; } = 1;
-        SDL_GPUTexture* _msColor, _msDepth;
+        SDL_GPUTexture* _msColor, _msDepth; int _msW, _msH;
         readonly Dictionary<PipeKey, nint> _pipesAa = new();   // the pipelines of the multisampled pass, per state as _pipes
         // the run's count: frames with a multisampled pass, and of those the frames whose multisampled part held canvas draws
         // (a canvas draw before a later world draw: drawn multisampled, its edges covered per sample), and those draws
@@ -89,7 +89,7 @@ namespace HPEngine.Hp3
         sealed class Pending
         {
             // VOff: the draw's first float in the frame's vertex buffer (-1: a Clear)
-            public int VOff = -1; public int Count; public nint Pipe, PipeMs; public bool Tail; public nint[] Tex = new nint[9]; public nint[] Smp = new nint[9];
+            public int VOff = -1; public int Count; public nint Pipe, PipeMs; public bool Tail; /* may be drawn after the MSAA resolve / the scaled world's upscale (Draw) */ public nint[] Tex = new nint[9]; public nint[] Smp = new nint[9];
             public byte[] VU, FU; public float[] World, View, Proj; public bool DebugCamera;
             public int ClearFlags; public uint ClearColor; public float ClearZ;   // a Clear between draws (Count 0)
             public object Target;                                                // SetRenderTarget's target (null: the frame's)
@@ -125,6 +125,7 @@ namespace HPEngine.Hp3
         {
             for (int i = 0; i < _rented; i++) { var p = _pendingPool[i]; p.World = p.View = p.Proj = null; p.Target = null; p.Cache = null; }
             _frame.Clear(); _order.Clear(); _vertsUsed = 0; _rented = 0; _idxUsed = 0; _flatPrims = 0;
+            _worldKnown = false;
             VCacheFrameEnd();
         }
         Pending Rent()
@@ -273,14 +274,18 @@ namespace HPEngine.Hp3
             Width = w; Height = h;
             _color = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
             _depth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
-            if (MsaaSamples > 1)
-            {
-                _msColor = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, samples: MsaaSamples);
-                _msDepth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, samples: MsaaSamples);
-                if (_msColor == null || _msDepth == null) throw new InvalidOperationException($"MSAA {MsaaSamples}x targets {w}x{h}: " + SDL_GetError());
-            }
+            if (MsaaSamples > 1) MsTargets(w, h);
             var tb = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = (uint)(w * h * 4) };
             _download = SDL_CreateGPUTransferBuffer(_dev, &tb);
+        }
+
+        // The multisampled pair at w x h: the frame's size, or the scaled world's while Image Quality draws it smaller (EndFrame).
+        void MsTargets(int w, int h)
+        {
+            _msColor = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, samples: MsaaSamples);
+            _msDepth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, w, h, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, samples: MsaaSamples);
+            if (_msColor == null || _msDepth == null) throw new InvalidOperationException($"MSAA {MsaaSamples}x targets {w}x{h}: " + SDL_GetError());
+            _msW = w; _msH = h;
         }
 
         // The viewport resized (Core's ResizeViewport: Alt+Enter): the frame's targets are made again at the new size, as D3D's
@@ -810,12 +815,14 @@ namespace HPEngine.Hp3
             var pk = new PipeKey(primClass, blend, src, dst, R(UE2PassState.ZFUNC, 4), R(UE2PassState.ZWRITEENABLE, 1), R(UE2PassState.CULLMODE, 1), R(UE2PassState.FILLMODE, 3), s.ZBias, fsv);
             if (WireMode == 1 && _target is null) pk = pk with { ZFunc = 8, ZWrite = 0, Fill = 2 };
             p.Pipe = Pipeline(pk, s, ps);
-            // the frame's own draws: also the multisampled pass's pipeline (EndFrame decides which pass draws it); Tail: a draw
-            // that may be drawn after the resolve (a canvas draw that does not read the depth)
-            if (MsaaSamples > 1 && _target is null)
+            // the frame's own draws. With MSAA: also the multisampled pass's pipeline (EndFrame decides which pass draws it).
+            // Tail (MSAA or a scaled world, Image Quality): a draw that may be drawn after the resolve / the world's upscale
+            // (a canvas draw that does not read the depth)
+            if (_target is null)
             {
-                p.PipeMs = Pipeline(pk, s, ps, ms: true);
-                p.Tail = !world && (pk.ZFunc == 8 || DepthZero(p, s));
+                bool scaled = WorldScaled();
+                if (MsaaSamples > 1) p.PipeMs = Pipeline(pk, s, ps, ms: true);
+                if (scaled || MsaaSamples > 1) p.Tail = !world && (pk.ZFunc == 8 || DepthZero(p, s));
             }
             _frame.Add(p);
             if (fast) FixedCascadeDraws++;
@@ -1582,9 +1589,12 @@ namespace HPEngine.Hp3
                 if (newest != 0) Presents.Gpu(SDL_QueryGPUFence(_dev, (SDL_GPUFence*)newest), (t0 - _newestSubmit) / (double)System.Diagnostics.Stopwatch.Frequency);
                 t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             }
+            if (HPEngine.PhoneSurface.Gone(_window)) return;   // a phone's app in the background: no surface to ask for
             if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, _window, &sc, &sw, &sh) || sc == null) return;   // minimized: nothing to show
             Presents.Acquired(At(t0), At(System.Diagnostics.Stopwatch.GetTimestamp()));
-            Present(cmd, sc, sw, sh, SDL_GetGPUSwapchainTextureFormat(_dev, _window));
+            var scFmt = SDL_GetGPUSwapchainTextureFormat(_dev, _window);
+            Present(cmd, sc, sw, sh, scFmt);
+            DrawTouch(cmd, sc, scFmt);
         }
 
         // The device gamma ramp the display shows (Core's UEHp3Map.PresentedGammaRamp: 256 entries, the same for R, G and B),
@@ -2007,6 +2017,46 @@ namespace HPEngine.Hp3
         const int MaxFramesInFlight = 2;
         readonly Queue<nint> _inFlight = new();   // the fences of the frames submitted by EndFrame, oldest first
         bool _newestFence; long _newestSubmit;   // the newest of them is the previous frame's, for the GPU probe (PresentClock.Gpu)
+        // IMAGE QUALITY (NOT ORIGINAL, author 2026-12-28; handheld targets only, DECISIONS "Phones: Image Quality instead of
+        // Resolution"). Core gives the world's pixel size for this frame size (UEImageQuality.WorldSize: the frame's own off
+        // a handheld and at High; asked once per frame, at its first draw). Smaller: the frame's items up to its last draw
+        // that is not a Tail (wLast in EndFrame: the 3D world, and whatever canvas draw comes before a later world draw) go
+        // into _worldColor / _worldDepth of that size - the D3D half pixel and the projector scissors in that target's pixels -
+        // then one linear stretch puts it over the frame's colour and the Tail draws after it (HUD, GUI, text: canvas draws
+        // that do not read the depth) are drawn at the frame's size as at High. A frame with no such draw (a menu, a movie)
+        // is drawn exactly as at High. Core's matrices, canvas, render targets and the frame's size are the same at every level.
+        // With MSAA (MsaaSamples > 1) the smaller target's items are drawn multisampled at that smaller size and resolved
+        // into _worldColor before the stretch (EndFrame, msLast).
+        // WorldFrames / WorldCanvasDraws: the run's count of frames drawn that way and of the canvas draws that went into
+        // the smaller target with the world (drawn before a later world draw).
+        SDL_GPUTexture* _worldColor, _worldDepth; int _worldW, _worldH;
+        bool _worldKnown, _worldScaled; int _ww, _wh;
+        public long WorldFrames, WorldCanvasDraws;
+        public (int W, int H) LastWorldSize;   // of the last frame EndFrame drew (the frame's own size: not scaled)
+        bool _worldSaid;
+        bool WorldScaled()
+        {
+            if (_worldKnown) return _worldScaled;
+            (_ww, _wh) = HP1.UEScript.UEImageQuality.WorldSize(Width, Height);
+            _worldKnown = true;
+            return _worldScaled = (_ww, _wh) != (Width, Height);
+        }
+        bool EnsureWorldTargets()
+        {
+            if (_worldColor != null && _worldW == _ww && _worldH == _wh) return _worldDepth != null;
+            DropWorldTargets();
+            _worldColor = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _ww, _wh, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            _worldDepth = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT, _ww, _wh, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+            _worldW = _ww; _worldH = _wh;
+            return _worldColor != null && _worldDepth != null;
+        }
+        void DropWorldTargets()
+        {
+            if (_worldColor != null) SDL_ReleaseGPUTexture(_dev, _worldColor);
+            if (_worldDepth != null) SDL_ReleaseGPUTexture(_dev, _worldDepth);
+            _worldColor = _worldDepth = null;
+        }
+
         public byte[] EndFrame(uint clearRgba, out bool debugCamera, bool download = true)
         {
             debugCamera = _frame.Exists(p => p.DebugCamera);
@@ -2149,14 +2199,32 @@ namespace HPEngine.Hp3
             // pass: no later pass or read uses it (the next frame clears it, and the download, PresentLast and the movie
             // read the colour only); nor is a frame pass's colour or depth that a Clear before the frame's next draw clears.
             var draws = PassOrder();
-            // NOT ORIGINAL (MsaaSamples > 1, see MsaaSamples): msLast, the frame's last draw that is not a canvas draw with ZFUNC
-            // ALWAYS (-1: none, the frame is drawn as with MsaaSamples 1). The frame's items up to it are drawn into the
-            // multisampled pair (their pipelines PipeMs), the pass that draws it resolves into the frame's colour, and the
-            // items after it (canvas draws that do not read the depth, and Clears) are drawn onto the resolved frame.
+            // Image Quality (see WorldScaled): wLast, the frame's last draw that is not a Tail (-1: none, or not scaled: the
+            // frame is drawn as at High); fw x fh: the size of the target the frame's items go to now.
+            int wLast = -1;
+            if (WorldScaled()) for (int i = draws.Count - 1; i >= 0 && wLast < 0; i--) if (draws[i].Target is null && draws[i].Drawn && !draws[i].Tail) wLast = i;
+            if (wLast >= 0 && !EnsureWorldTargets()) wLast = -1;
+            if (!_worldScaled && _worldColor != null) DropWorldTargets();
+            int fw = Width, fh = Height;
+            if (wLast >= 0)
+            {
+                color->texture = _worldColor; depth->texture = _worldDepth; fw = _ww; fh = _wh;
+                WorldFrames++;
+                for (int i = 0; i <= wLast; i++) if (draws[i].Target is null && draws[i].Canvas) WorldCanvasDraws++;
+            }
+            if (LastWorldSize != (fw, fh)) { LastWorldSize = (fw, fh); if (_worldScaled || _worldSaid) { _worldSaid = true; Console.WriteLine($"[HP3] image quality: the 3D world drawn at {fw}x{fh} for the {Width}x{Height} frame"); } }
+            // NOT ORIGINAL (MsaaSamples > 1, see MsaaSamples): msLast, the frame's last draw that is not a Tail (-1: none, the
+            // frame is drawn as with MsaaSamples 1; the same item as wLast when the world is scaled too). The frame's items up
+            // to it are drawn into the multisampled pair (their pipelines PipeMs), which has the size those items are drawn
+            // at (fw x fh: the scaled world's with Image Quality below High, else the frame's); the pass that draws it
+            // resolves into the single-sampled colour of that size (the scaled world's, which is then stretched over the
+            // frame's as without MSAA; else the frame's), and the items after it (Tail draws, and Clears) are drawn onto the
+            // frame's own colour at the frame's size.
             int msLast = -1;
             if (MsaaSamples > 1) for (int i = draws.Count - 1; i >= 0 && msLast < 0; i--) if (draws[i].Target is null && draws[i].Drawn && !draws[i].Tail) msLast = i;
             if (msLast >= 0)
             {
+                if ((_msW, _msH) != (fw, fh)) { SDL_ReleaseGPUTexture(_dev, _msColor); SDL_ReleaseGPUTexture(_dev, _msDepth); MsTargets(fw, fh); }
                 color->texture = _msColor; depth->texture = _msDepth;
                 MsFrames++;
                 long before = MsCanvasDraws;
@@ -2188,6 +2256,7 @@ namespace HPEngine.Hp3
                 int j = i;
                 passMs = cur is null && i <= msLast;
                 while (j < draws.Count && draws[j].Drawn && ReferenceEquals(draws[j].Target, cur) && !(passMs && j > msLast)) j++;
+                bool lastWorld = cur is null && i <= wLast && j > wLast;   // Image Quality: the pass that ends the scaled world
                 // the frame's own target: what its next draw finds cleared (by the Clears before it), or its depth with no draw
                 // after this pass, is not stored
                 int dead = 0;
@@ -2197,13 +2266,14 @@ namespace HPEngine.Hp3
                     for (; k < draws.Count && !(draws[k].Target is null && draws[k].Drawn); k++) if (draws[k].Target is null) dead |= draws[k].ClearFlags;
                     if (k == draws.Count) dead |= 2;
                 }
+                if (lastWorld) dead = 2;   // its colour is stretched over the frame's, its depth is read by nothing after
                 color->store_op = (dead & 1) != 0 ? SDL_GPUStoreOp.SDL_GPU_STOREOP_DONT_CARE : SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE;
                 if (passMs && msLast < j)
                 {
                     // the last multisampled pass: its colour resolved into the frame's (unless a Clear clears that before its
                     // next draw), its samples and depth dropped
                     dead |= 2;
-                    if ((dead & 1) == 0) { color->store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_RESOLVE; color->resolve_texture = _color; }
+                    if ((dead & 1) == 0) { color->store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_RESOLVE; color->resolve_texture = wLast >= 0 ? _worldColor : _color; }
                 }
                 // after the resolve no draw reads the frame's depth (Tail)
                 if (cur is null && msLast >= 0 && i > msLast) { dead |= 2; if (depth->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD) depth->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE; }
@@ -2223,7 +2293,7 @@ namespace HPEngine.Hp3
                 if (passLog is not null)
                 {
                     var ti = cur is null ? null : _textures(cur);
-                    passLog.Append(FormattableString.Invariant($"  pass {plIndex++} {plWhy} target={(cur is null ? $"frame {Width}x{Height}{(passMs ? $" {MsaaSamples} samples" : "")}" : $"rt {ti?.Width}x{ti?.Height} {cur}")} world={plWorld} canvas={plCanvas} verts={plVerts}\n"));
+                    passLog.Append(FormattableString.Invariant($"  pass {plIndex++} {plWhy} target={(cur is null ? $"frame {fw}x{fh}{(passMs ? $" {MsaaSamples} samples" : "")}" : $"rt {ti?.Width}x{ti?.Height} {cur}")} world={plWorld} canvas={plCanvas} verts={plVerts}\n"));
                 }
                 plWorld = plCanvas = plVerts = 0; plWhy = next;
             }
@@ -2232,17 +2302,39 @@ namespace HPEngine.Hp3
             // every draw is moved half a pixel right and down in its target: clip.x += w / W, clip.y -= w / H, folded into
             // the projection (row vectors: Proj * T). Without it a full-target tile (the shadow bitmap's blur) leaves the
             // target's last row and column uncovered: black texels the shadow projectors then multiply into the floor.
-            float hx = 1f / Width, hy = -1f / Height;
+            float hx = 1f / fw, hy = -1f / fh;
             var projHalf = new float[16];
+            // Image Quality: the scaled world is finished (its last draw was item wLast, on the frame's target, so that target
+            // is the current one): stretched over the frame's colour, and the frame's items from here go to the frame's own
+            // colour and depth (the depth cleared: Tail draws do not read it).
+            void Upscale(int i)
+            {
+                End(i, "upscale");
+                if (!RampPass(cmd, BlitRamp, _worldColor, _color, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, null))
+                {
+                    var up = new SDL_GPUBlitInfo
+                    {
+                        source = new SDL_GPUBlitRegion { texture = _worldColor, w = (uint)fw, h = (uint)fh },
+                        destination = new SDL_GPUBlitRegion { texture = _color, w = (uint)Width, h = (uint)Height },
+                        load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE,
+                        filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                    };
+                    SDL_BlitGPUTexture(cmd, &up);
+                }
+                fw = Width; fh = Height; hx = 1f / fw; hy = -1f / fh;
+                color->texture = _color; depth->texture = _depth;
+                color->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD; depth->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR; depth->clear_depth = 1;
+            }
             for (int pi = 0; pi < draws.Count; pi++)
             {
                 var p = draws[pi];
-                if (msLast >= 0 && pi == msLast + 1 && cur is null && p.Target is null)
+                if (msLast >= 0 && wLast < 0 && pi == msLast + 1 && cur is null && p.Target is null)
                 {
                     // the resolve: the frame's items from here are drawn onto its single-sampled colour
                     End(pi, "resolve");
                     color->texture = _color; depth->texture = _depth;
                 }
+                if (wLast >= 0 && pi == wLast + 1) Upscale(pi);   // with MSAA: the pass it ends resolved into _worldColor
                 if (!ReferenceEquals(p.Target, cur))
                 {
                     // another render target: its pass keeps what it holds
@@ -2253,9 +2345,9 @@ namespace HPEngine.Hp3
                     }
                     End(pi, "target");
                     cur = p.Target;
-                    var (tc, td) = cur is not null ? Target(cur) : pi <= msLast ? ((nint)_msColor, (nint)_msDepth) : ((nint)_color, (nint)_depth);
+                    var (tc, td) = cur is not null ? Target(cur) : pi <= msLast ? ((nint)_msColor, (nint)_msDepth) : pi <= wLast ? ((nint)_worldColor, (nint)_worldDepth) : ((nint)_color, (nint)_depth);
                     var ti = cur is null ? null : _textures(cur);
-                    hx = 1f / (ti?.Width ?? Width); hy = -1f / (ti?.Height ?? Height);
+                    hx = 1f / (ti?.Width ?? fw); hy = -1f / (ti?.Height ?? fh);
                     color->texture = (SDL_GPUTexture*)tc; depth->texture = (SDL_GPUTexture*)td;
                     color->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD; depth->load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
                     if (cur is null && held)
@@ -2310,6 +2402,12 @@ namespace HPEngine.Hp3
                 {
                     if (p.SW < 0) continue;   // a shadow projector whose [0,1]^2 region is off the screen
                     var r = p.SW > 0 ? new SDL_Rect { x = p.SX, y = p.SY, w = p.SW, h = p.SH } : new SDL_Rect { x = 0, y = 0, w = Width, h = Height };
+                    if (p.SW > 0 && cur is null && fw != Width)   // Image Quality: the projector's rectangle in the scaled world's pixels (outwards)
+                    {
+                        int x0 = (int)((long)p.SX * fw / Width), y0 = (int)((long)p.SY * fh / Height);
+                        int x1 = (int)(((long)(p.SX + p.SW) * fw + Width - 1) / Width), y1 = (int)(((long)(p.SY + p.SH) * fh + Height - 1) / Height);
+                        r = new SDL_Rect { x = x0, y = y0, w = x1 - x0, h = y1 - y0 };
+                    }
                     SDL_SetGPUScissor(pass, &r);
                     scissored = p.SW > 0;
                 }
@@ -2318,6 +2416,7 @@ namespace HPEngine.Hp3
                 plVerts += p.Count;
             }
             End(draws.Count, null);
+            if (wLast >= 0 && wLast == draws.Count - 1) Upscale(draws.Count);   // the world's last draw was the frame's last item
             if (passLog is not null) Console.Write($"[HP3pass] frame {_endFrames - 1} {Width}x{Height}:\n{passLog}");
             SDL_GPUTransferBuffer* mtb = null;
             SDL_GPUTexture* mtex = null;
@@ -2436,6 +2535,8 @@ namespace HPEngine.Hp3
             foreach (nint p in _pipesAa.Values) SDL_ReleaseGPUGraphicsPipeline(_dev, (SDL_GPUGraphicsPipeline*)p);
             if (_msColor != null) { SDL_ReleaseGPUTexture(_dev, _msColor); SDL_ReleaseGPUTexture(_dev, _msDepth); }
             if (_loadTex != null) SDL_ReleaseGPUTexture(_dev, _loadTex);
+            DropWorldTargets();
+            ReleaseTouch();
             SDL_ReleaseGPUTexture(_dev, _color); SDL_ReleaseGPUTexture(_dev, _depth); SDL_ReleaseGPUTexture(_dev, _black); SDL_ReleaseGPUTexture(_dev, _blackCube); SDL_ReleaseGPUTexture(_dev, _standIn);
             SDL_ReleaseGPUTransferBuffer(_dev, _download);
             VertexUnmap();

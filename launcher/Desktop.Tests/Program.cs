@@ -127,7 +127,9 @@ static partial class T
         if (fails > 0) return 1;
         foreach (var b in new[] { "language:overlay", "language:window", "language:missing", "language:stale", "language:default", "language:readonly", "language:edition" })
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
-        foreach (var b in new[] { "proto:all-kinds", "proto:malformed", "ini:roundtrip", "ini:missing-section", "dir:3os", "pick:prerelease-build", "smoke:not-installed", "smoke:installed", "smoke:toggle", "smoke:reorder", "smoke:pad", "rm:keep", "rm:all", "rm:marker-first", "notice:cases", "notice:window", "err:pick", "mods:missing", "mods:misplaced", "mods:play-blocked", "mods:conflict", "mods:order-window", "map:list", "map:window", "own:rule", "own:window", "pad:reset", "pad:nothing", "pad:map", "keys:shortcuts", "scope:rules", "scope:window", "hp2:off", "title:rules", "title:window", "steam:vdf", "steam:running", "steam:add", "steam:damaged", "steam:denied" })
+        foreach (var b in new[] { "proto:all-kinds", "proto:malformed", "ini:roundtrip", "ini:missing-section", "dir:3os", "pick:prerelease-build",
+            "pick:win:phone-only ignored", "pick:win:phone-only pre-release ignored", "pick:win:own archive without .sig still offered",
+            "pick:linux:phone-only ignored", "pick:linux:phone-only pre-release ignored", "pick:linux:own archive without .sig still offered", "smoke:not-installed", "smoke:installed", "smoke:toggle", "smoke:reorder", "smoke:pad", "rm:keep", "rm:all", "rm:marker-first", "notice:cases", "notice:window", "err:pick", "mods:missing", "mods:misplaced", "mods:play-blocked", "mods:conflict", "mods:order-window", "map:list", "map:window", "own:rule", "own:window", "pad:reset", "pad:nothing", "pad:map", "keys:shortcuts", "scope:rules", "scope:window", "hp2:off", "title:rules", "title:window", "steam:vdf", "steam:running", "steam:add", "steam:damaged", "steam:denied" })
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
         foreach (var b in new[] { "upd:signed-good", "upd:refused", "upd:zip", "upd:apply", "upd:rollback", "upd:rollback-backup", "upd:rollback-incomplete", "upd:marker-shown", "upd:log-denied", "upd:helper-cleanup", "upd:helper", "upd:helper-waits", "upd:helper-timeout", "upd:install-error", "upd:pick" })
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
@@ -224,6 +226,27 @@ static partial class T
         Eq("rc after beta", "0.1.0-rc1 https://example.invalid/p", P(Rel("0.1.0-rc1"), "0.1.0-beta.10"));
         Eq("beta not after rc", "none", P(Rel("0.1.0-beta.2"), "0.1.0-rc1"));
         Check("bad feed is loud", Throws(() => Updates.Pick("{}", "0.1.0")) && Throws(() => Updates.Pick("nope", "0.1.0")));
+
+        // Only a release with this system's archive counts (both desktop systems; the same cases as launcher/test_update.sh).
+        static string One(string tag, bool pre, params string[] assets) =>
+            $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"html_url":"https://example.invalid/{{tag}}","assets":[{{string.Join(",",
+                assets.Select(a => $$"""{"name":"{{a}}","browser_download_url":"https://example.invalid/{{a}}"}"""))}}]}""";
+        var phone = One("v1.6.1", false, "HPEngine-android.apk", "HPEngine-ios.ipa");
+        var phonePre = One("v1.6.1-mobile.1", true, "HPEngine-android.apk", "HPEngine-ios.ipa");
+        foreach (var (os, own, other) in new[] { ("win", "HPEngine-win-x64.zip", "HPEngine-linux-x64.tar.gz"), ("linux", "HPEngine-linux-x64.tar.gz", "HPEngine-win-x64.zip") })
+        {
+            var desktop = One("v1.6.0", false, own, own + ".sig", "HPEngine-android.apk");
+            string O(string current, params string[] rels) =>
+                Updates.Pick("[" + string.Join(",", rels) + "]", current, own) is { } r ? r.Version + " sig=" + (r.Sig != null ? "yes" : "no") : "none";
+            void Case(string branch, string want, string got) { Eq($"pick ({os}): {branch}", want, got); fired.Add($"pick:{os}:{branch}"); }
+            Case("phone-only ignored", "1.6.0 sig=yes", O("1.5.7", phone, desktop));
+            Case("phone-only pre-release ignored", "1.6.0 sig=yes", O("1.5.7", phonePre, desktop));
+            Case("phone-only, up to date", "none", O("1.6.0", phone, desktop));
+            Case("phone-only pre-release ignored by a pre-release build", "1.6.0 sig=yes", O("1.6.0-rc1", phonePre, desktop));
+            Case("the other system's release ignored", "1.6.0 sig=yes", O("1.5.7", One("v1.6.1", false, other, other + ".sig"), desktop));
+            Case("own archive without .sig still offered", "1.6.0 sig=no", O("1.5.7", phone, One("v1.6.0", false, own)));
+            Case("no release for this system", "none", O("1.5.7", phone, phonePre));
+        }
     }
     static string MakeGame(string tmp, string name)
     {

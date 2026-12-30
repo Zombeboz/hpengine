@@ -141,7 +141,7 @@ namespace HP1.UEScript
             _hud.Clear(); _hudDepthZ = null;
             return new WorldFrame(tick, "levelinfo", Array.Empty<ActorSnapshot>(), default,
                 Array.Empty<AudioCommand>(), default, hud, Array.Empty<ParticleInstance>(), -1, canvasScale: _canvasScale,
-                enhancedVisuals: UEConfig.Global?.VisualModeIsOriginal != true);
+                enhancedVisuals: UEConfig.Global?.VisualModeIsOriginal != true, loading: true);
         }
         public UEObject CanvasForTest => _canvas;
 
@@ -528,6 +528,25 @@ namespace HP1.UEScript
                                UEValue.AsByte(c.GetProp(PK.G)),
                                UEValue.AsByte(c.GetProp(PK.B)))
                 : default;
+        // WorldFrame.DuelIcons (its comment has the rule). The same array while the selector and its selection stand.
+        static readonly string[] _duelSpellNames = { "Rictusempra", "Mimblewimble", "Expelliarmus" };
+        UEObject _duelIconSelector; int _duelIconSelection = -1; string[] _duelIcons;
+        IReadOnlyList<string> DuelIconsOf(UEObject player, int duelSpells)
+        {
+            if (duelSpells == 0 || (player?.GetProp(PK.myHUD) as UEObject)?.GetProp("managerSpellSelector") is not UEObject { Destroyed: false } selector)
+                return Array.Empty<string>();
+            int selection = Convert.ToInt32(selector.GetProp("CurrSelection") ?? 0);
+            if (!ReferenceEquals(selector, _duelIconSelector) || selection != _duelIconSelection)
+            {
+                var icons = new string[3];
+                for (int k = 0; k < 3; k++)
+                    if (selector.GetProp("textureSpell" + _duelSpellNames[k] + (k == selection ? "Sel" : "")) is { } tex)
+                        icons[k] = TexPathOf(CanvasAnimCur(tex));
+                (_duelIconSelector, _duelIconSelection, _duelIcons) = (selector, selection, icons);
+            }
+            return _duelIcons;
+        }
+
         static string TexPathOf(object v)
             => v is UEResourceRef rr ? (rr.ObjectPath ?? rr.Name)
              // Texture literals (Texture'HPBase.Icons.HarryBarFull') evaluate

@@ -94,6 +94,31 @@ namespace HP1.UEScript
             return r;
         }
 
+        // PHONES: THE HEALTH BOLTS INSIDE THE SAFE AREA (NOT ORIGINAL, DECISIONS 2026-12-29 "Phones: HP2's health bolts"): moved right
+        // by the screen's left inset (UEWorldFrameProducer.SafeLeft, 0 without one: the shipped place). x only; the rest of the
+        // HUD stays at the screen's edges.
+        static int Hp2SafeLeft(UEInterpreter interp) => (interp.Natives as UENativesCore)?.FrameProducer?.SafeLeft ?? 0;
+
+        // StatusItemHealth.DrawItem(Canvas, nCurrX, nCurrY, fScaleFactor): draws at constants (5 f, 4 f), nCurrX / nCurrY unread.
+        static object Hp2HealthBolts(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
+        {
+            int left = Hp2SafeLeft(interp);
+            if (left <= 0 || args is not { Length: > 0 } || args[0] is not UEObject c) { Hp2HudBranch("health_bolts_in_place"); return original(); }
+            Hp2HudBranch("health_bolts_moved");
+            return Hp2WithOrigin(c, "OrgX", left, original);
+        }
+
+        // StatusGroupHealth.GetGroupFinalXY_2 ((0, 0) in the original): where a picked-up chocolate frog flies to; nOutX moved
+        // with the bolts. DrawItem does not read it, so the bolts are not moved twice.
+        static object Hp2HealthPlace(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
+        {
+            object r = original();
+            int left = Hp2SafeLeft(interp);
+            Hp2HudBranch(left > 0 ? "health_place_moved" : "health_place_in_place");
+            if (left > 0 && args is { Length: > 5 }) args[5] = UEInterpreter.ToInt(args[5]) + left;
+            return r;
+        }
+
         static object Hp2WithOrigin(UEObject canvas, string prop, int extra, Func<object> original)
         {
             if (extra <= 0) return original();

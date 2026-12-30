@@ -67,7 +67,7 @@ namespace HP1.UEScript
         // drawn at the fonts' fixed pixel sizes grows with the screen. Off (scale 1, the original's layout) in the headless
         // checks and judges.
         public static bool InterfaceScaleOn;
-        public static int InterfaceScale(int screenY) => InterfaceScaleOn ? UEConfig.UIScaleFor(screenY, UEConfig.Global?.UIScaleStep ?? 0) : 1;
+        public static int InterfaceScale(int screenY) => InterfaceScaleOn ? UEConfig.UIScaleFor(screenY, UEConfig.Global?.UIScaleStep ?? UEConfig.UIScaleDefault) : 1;
         // A screen size in canvas units: rounded up (HP1's UEWorldFrameProducer.SetScreen), so the canvas covers the screen.
         public static int Scaled(int n, int scale) => (n + scale - 1) / scale;
 

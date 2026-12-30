@@ -3,6 +3,8 @@
 # public/images, the letterbox bars cut off, cropped to the frame's aspect (404 x 456) centred on the picture's subject
 # (CENTRE: a fraction of the width, chosen per picture; one shared position cut the subjects of several pictures) and written as <game>-<name>.jpg here. Both launchers ship these files (make_launcher.sh,
 # launcher/Desktop/HPEngineLauncher.csproj); run again after a picture in public/images changes.
+# wide/<game>-<name>.jpg: the same pictures with only the bars cut off, at full width, for the phones' start screen
+# (hpengine/MobileShell.cs), whose stage is wide: the framed crop would show half of its height there.
 import os, sys
 from PIL import Image
 
@@ -18,6 +20,7 @@ CENTRE = {
     "hp3-hagrid-buckbeak": .62, "hp3-express-viaduct": .79, "hp3-boggart-dementor": .55, "hp3-castle-facade": .48,
 }
 here = os.path.dirname(os.path.abspath(__file__))
+os.makedirs(os.path.join(here, "wide"), exist_ok=True)
 src = os.path.join(here, "..", "..", "public", "images")
 
 def bars(im):
@@ -39,4 +42,5 @@ for game, names in SETS.items():
         out = im.crop((x, top, x + w, bot))
         name = n if n.startswith(game) else f"{game}-{n}"
         out.save(os.path.join(here, name + ".jpg"), quality=86, optimize=True, progressive=True)
+        im.crop((0, top, im.width, bot)).save(os.path.join(here, "wide", name + ".jpg"), quality=86, optimize=True, progressive=True)
         print(name, out.size, f"bars {top}/{im.height - bot}")

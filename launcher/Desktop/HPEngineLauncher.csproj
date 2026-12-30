@@ -28,6 +28,12 @@
     <Compile Include="../../hpengine/packaging/ModOverlay.cs" Link="ModOverlay.cs" />
     <Compile Include="../../hpengine/packaging/ModInstall.cs" Link="ModInstall.cs" />
     <Compile Include="../../hpengine/packaging/GameLanguage.cs" Link="GameLanguage.cs" />
+    <!-- Play arguments, HP2's front end, HP3's folders, the gamepad table: shared with the engine's phone start screen (MobileShell.cs). -->
+    <Compile Include="../../hpengine/packaging/LauncherPlay.cs" Link="LauncherPlay.cs" />
+    <!-- Mods.ini, the mod warnings, "Start map", and the release choice: shared with the phones' start screen. -->
+    <Compile Include="../../hpengine/packaging/Mods.cs" Link="Mods.cs" />
+    <Compile Include="../../hpengine/packaging/Updates.cs" Link="Updates.cs" />
+    <Compile Include="../../hpengine/packaging/SettingsReset.cs" Link="SettingsReset.cs" />
     <PackageReference Include="Avalonia" Version="11.3.23" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />

@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Runtime;
+using HP1.UEScript;
 
 namespace HPEngine
 {
@@ -10,25 +12,33 @@ namespace HPEngine
     /// generation 0 to 1, where the next one copies all of it again; the second puts it in generation 2.
     /// The first is a full one: the level left is garbage in generation 2 (200-300 MB), and with the large budgets no
     /// collection reached it for whole sessions (1.8 GB after five HP3 levels, Steam Deck 2026-12-22).
+    /// A PHONE (UEHandheld.Is; workstation GC, the older segments collector; DECISIONS 2026-12-29 "Phones: the heap is tidied
+    /// after a level load") owes one thing instead: memory. One full blocking collection that compacts the large object heap,
+    /// which left to itself keeps what a load dropped for the whole level (~270 / 350 / 790 MB, HP1 / HP2 / HP3, estimated
+    /// from phone journals). Once per load, nothing in play.
     /// </summary>
     static class LoadSettle
     {
         // caches: the caller's own figures for the [Mem] line (device textures, levels still in memory), asked after the collections
         public static void Run(string map, Func<string> caches = null)
         {
-            if (!System.Runtime.GCSettings.IsServerGC) return;   // HP1 (workstation GC): small young budget, nothing to settle
+            bool phone = UEHandheld.Is;
+            if (!phone && !GCSettings.IsServerGC) return;   // a desktop under workstation GC: small young budget, nothing to settle
             var sw = Stopwatch.StartNew();
-            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+            if (phone) GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: phone);
             double fullMs = sw.Elapsed.TotalMilliseconds;
-            GC.Collect(1, GCCollectionMode.Forced, blocking: true);
-            var g = GC.GetGCMemoryInfo(GCKind.Ephemeral);
-            Console.WriteLine(FormattableString.Invariant($"[Load] settled the heap in {sw.Elapsed.TotalMilliseconds:F0} ms (full {fullMs:F0}), last promoted {g.PromotedBytes / 1048576.0:F0} MB, heap {g.HeapSizeBytes / 1048576.0:F0} MB (map={map})"));
+            if (!phone) GC.Collect(1, GCCollectionMode.Forced, blocking: true);
+            var g = GC.GetGCMemoryInfo(phone ? GCKind.FullBlocking : GCKind.Ephemeral);
+            Console.WriteLine(phone
+                ? FormattableString.Invariant($"[Load] tidied the heap (phone) in {sw.Elapsed.TotalMilliseconds:F0} ms, compacted {g.Compacted}, heap {g.HeapSizeBytes / 1048576.0:F0} MB (map={map})")
+                : FormattableString.Invariant($"[Load] settled the heap in {sw.Elapsed.TotalMilliseconds:F0} ms (full {fullMs:F0}), last promoted {g.PromotedBytes / 1048576.0:F0} MB, heap {g.HeapSizeBytes / 1048576.0:F0} MB (map={map})"));
             // MEMORY OVER A SESSION, one line per level load (a measurement; DECISIONS 2026-12-24 "Memory over a session"): what is
             // alive after the full collection above (the heap less its free blocks), the heap as the collector holds it, the
             // process. A session's lines in a player's journal are the growth per level visited.
             var f = GC.GetGCMemoryInfo(GCKind.FullBlocking);
             Console.WriteLine(FormattableString.Invariant($"[Mem] map={map} load {++s_loads}: alive {(f.HeapSizeBytes - f.FragmentedBytes) / 1048576.0:F0} MB, heap {g.HeapSizeBytes / 1048576.0:F0} MB, committed {g.TotalCommittedBytes / 1048576.0:F0} MB, process {Environment.WorkingSet / 1048576.0:F0} MB{(caches is null ? "" : "; " + caches())}"));
-            s_again = Again;
+            if (!phone) s_again = Again;   // a phone: no second settle, the level's first frames may be on the screen by then
         }
         static int s_loads;
 

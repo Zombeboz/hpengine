@@ -571,7 +571,12 @@ namespace HP1.UEScript
         // UEPortScriptOverrides) saves a step: Smaller -1 = a canvas of at least 640 rows (H/640, below Standard, never
         // below 1), Larger +1 = a canvas of at least 360 rows (H/360, above Standard) — DECISIONS 2026-12-13 "Interface Size steps":
         // at 2880 px 4 / 6 / 8 instead of Standard -1 / +1 (5 / 6 / 7, barely different); up to 1600 px the same as -1 / +1.
-        // Missing or any other value = 0. Core owns the choice and the formula; the frontend only reads the scale.
+        // Missing or any other value = the default. Core owns the choice and the formula; the frontend only reads the scale.
+        // A phone (UEHandheld.Is; NOT ORIGINAL, author 2026-12-29) has no Smaller and starts at Larger: the steps the player
+        // can pick (in the combo's order) and the default, for the three games. A stored step the device does not have (a
+        // phone's "-1") reads as Standard; the file keeps it until the player picks.
+        public static readonly int[] UIScaleChoices = UEHandheld.Is ? new[] { 0, 1 } : new[] { -1, 0, 1 };
+        public static readonly int UIScaleDefault = UEHandheld.Is ? 1 : 0;
         public const string UIScaleStepKey = "UIScaleStep";
         // Kept while the overlay is the same (Generation): HP3's GUI asks it for every ActualLeft / Top / Width / Height, 16 000
         // times when its menu opens.
@@ -581,7 +586,8 @@ namespace HP1.UEScript
             {
                 (int Generation, int Step) known = _uiScaleStep;
                 if (known.Generation == Generation + 1) return known.Step;
-                int step = Get(ScopeSystem, HPEngineSection, UIScaleStepKey) switch { "-1" => -1, "1" => 1, _ => 0 };
+                int step = Get(ScopeSystem, HPEngineSection, UIScaleStepKey) switch { "-1" => -1, "0" => 0, "1" => 1, _ => UIScaleDefault };
+                if (Array.IndexOf(UIScaleChoices, step) < 0) step = 0;
                 _uiScaleStep = (Generation + 1, step);
                 return step;
             }

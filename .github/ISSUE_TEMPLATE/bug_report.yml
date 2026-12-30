@@ -13,7 +13,7 @@ body:
     id: platform
     attributes:
       label: System and display
-      description: e.g. macOS 15 on an M2, 2560x1440 at 120 Hz; Windows 11, RTX 3060; Steam Deck.
+      description: e.g. macOS 15 on an M2, 2560x1440 at 120 Hz; Windows 11, RTX 3060; Steam Deck; iPhone 16, iOS 26; Pixel 8, Android 15.
     validations:
       required: true
   - type: input
@@ -34,4 +34,4 @@ body:
     id: log
     attributes:
       label: Log
-      description: Attach the newest run_<date>_<time>.log from <game folder>/HPEngineData/logs/ (it may contain your user name in file paths). A save close to the problem helps too.
+      description: Attach the newest run_<date>_<time>.log from <game folder>/HPEngineData/logs/ (it may contain your user name in file paths). A save close to the problem helps too. On a phone: Options > Share log on the start screen.

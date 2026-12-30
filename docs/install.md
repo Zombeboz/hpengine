@@ -19,6 +19,9 @@ The launcher installs all three games, each from its own tab, and each tab refus
 
 Pick your system. The launcher is the easy way; the last ways are for people who prefer the terminal.
 
+Phones and tablets have no launcher and are a beta: [iPhone and iPad](install-ios.md),
+[Android](install-android.md).
+
 ## macOS (Apple Silicon and Intel)
 
 1. Download `HPEngine-Launcher-macOS.zip` from [Releases](https://github.com/artemnikonov/hpengine/releases) and unpack it.

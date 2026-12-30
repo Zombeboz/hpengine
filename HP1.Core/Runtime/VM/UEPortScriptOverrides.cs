@@ -21,7 +21,8 @@
 // FEOptionsPage, "Video" column (author decision): Display Mode instead of Color Depth, resolution = monitor modes
 // (details at OptionsLoadSettings). Texture Detail and Object Detail are the shipped items, driven by the original
 // bytecode (author decision 2026-10-15: the port's Frame Rate / Smooth Motion items are removed); the Object Detail frame
-// is "Interface Size" (author decision 2026-11-08, not original, D-44): Smaller / Standard / Larger, saved as [HPEngine]
+// is "Interface Size" (author decision 2026-11-08, not original, D-44): Smaller / Standard / Larger (a phone: Standard /
+// Larger, default Larger, author 2026-12-29; UEConfig.UIScaleChoices), saved as [HPEngine]
 // UIScaleStep; the Texture Detail frame is "Graphics" (author decision 2026-12-20, NOT ORIGINAL): Improved / Original,
 // saved as [HPEngine] VisualMode.
 //
@@ -149,6 +150,9 @@ namespace HP1.UEScript
             ("QuidScoreManager", "DrawQuidScore", Hp2QuidScore),
             ("StatusGroupStars", "GetGroupFinalXY_2", Hp2StatusGroupRight),
             ("StatusGroupWizardCards", "GetGroupFinalXY_2", Hp2StatusGroupRight),
+            // DECISIONS 2026-12-29 "Phones: HP2's health bolts" (NOT ORIGINAL)
+            ("StatusItemHealth", "DrawItem", Hp2HealthBolts),
+            ("StatusGroupHealth", "GetGroupFinalXY_2", Hp2HealthPlace),
             // DECISIONS 2026-12-22 "HP2 original bug: Harry's first fall has no fall pose" (NOT ORIGINAL)
             ("harry", "PlayInAir", Hp2FirstFallPose),
         };
@@ -345,6 +349,26 @@ namespace HP1.UEScript
         static string Hp3InterfaceSizeText => Tr(InterfaceSizeText);
         static string[] Hp3InterfaceSizes => new[] { Tr(InterfaceSizes[0]), Tr(InterfaceSizes[1]), Tr(InterfaceSizes[2]) };
 
+        // HP3's "Image Quality" (author decision 2026-12-28, NOT ORIGINAL; handheld targets only, as HP1/HP2's FillImageQuality):
+        // the Sound & Video tab's Resolution combo (cbResolution, OptionLabel[4], hint OptionsMenu_27) shows High / Medium /
+        // Low = [HPEngine] ImageQuality, the saved level as its text. The label and items in the edition's language (Tr).
+        static string[] Hp3ImageQualityNames => Array.ConvertAll(UEImageQuality.Names, n => Tr(n));
+
+        static void Hp3ShowImageQuality(UEInterpreter interp, UEObject page, UEObject combo)
+        {
+            if (page.GetProp("OptionLabel") is List<object> labels && labels.Count > 4 && labels[4] is UEObject label) label.SetProp("Caption", Tr(ImageQualityText));
+            // the shipped hint is the resolution's: the combo's and its parts' (as Interface Size's below)
+            string hint = Text("The sharpness of the 3D picture. A lower level runs faster; the menus and text stay sharp.",
+                "\u0427\u0451\u0442\u043A\u043E\u0441\u0442\u044C \u0442\u0440\u0451\u0445\u043C\u0435\u0440\u043D\u043E\u0439 \u043A\u0430\u0440\u0442\u0438\u043D\u043A\u0438. \u0427\u0435\u043C \u043D\u0438\u0436\u0435 \u0443\u0440\u043E\u0432\u0435\u043D\u044C, \u0442\u0435\u043C \u0431\u044B\u0441\u0442\u0440\u0435\u0435 \u0438\u0433\u0440\u0430; \u043C\u0435\u043D\u044E \u0438 \u0442\u0435\u043A\u0441\u0442 \u043E\u0441\u0442\u0430\u044E\u0442\u0441\u044F \u0447\u0451\u0442\u043A\u0438\u043C\u0438.");
+            combo.SetProp("Hint", hint);
+            foreach (object part in System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(combo.Props, kv => kv.Value)))
+                if (part is UEObject c && ReferenceEquals(c.GetProp("MenuOwner"), combo)) c.SetProp("Hint", hint);
+            string[] names = Hp3ImageQualityNames;
+            if (UEInterpreter.ToInt(Call(interp, combo, "ItemCount")) > 0) Call(interp, combo, "RemoveItem", 0, UEInterpreter.ToInt(Call(interp, combo, "ItemCount")));
+            foreach (string n in names) Call(interp, combo, "AddItem", n);
+            Call(interp, combo, "SetText", names[UEImageQuality.Level(UEConfig.Global)]);
+        }
+
         static int Hp3ScreenHeight(UEObject page) => UEInterpreter.ToInt(UE2Gui.Viewport0(page)?.GetProp(UE2GuiViewport.SizeY)
             ?? throw new InvalidOperationException("Tab_OptionsSoundVid: no Viewports(0)"));
 
@@ -353,6 +377,12 @@ namespace HP1.UEScript
         // (CheckSupportedResolutions) and GetSettings. Any other sender: the shipped body.
         static object Hp3VideoLoadIni(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
+            if (UEHandheld.Is && args.Length > 0 && args[0] is UEObject res && ReferenceEquals(res, self.GetProp("cbResolution")))
+            {
+                Hp3ShowImageQuality(interp, self, res);
+                Call(interp, self, "GetSettings");   // the shipped body's tail
+                return null;
+            }
             if (args.Length == 0 || args[0] is not UEObject sender || !ReferenceEquals(sender, self.GetProp("cbColorDepth"))) return original();
             if (self.GetProp("OptionLabel") is List<object> labels && labels.Count > 5 && labels[5] is UEObject label) label.SetProp("Caption", Hp3InterfaceSizeText);
             // the shipped hint (optionsmenu_29, "Select the maximum number of colours...") is the colour depth's: the combo's and
@@ -365,8 +395,9 @@ namespace HP1.UEScript
             int[] steps = InterfaceSizeSteps(Hp3ScreenHeight(self));
             if (UEInterpreter.ToInt(Call(interp, sender, "ItemCount")) > 0) Call(interp, sender, "RemoveItem", 0, UEInterpreter.ToInt(Call(interp, sender, "ItemCount")));
             foreach (int st in steps) Call(interp, sender, "AddItem", names[st + 1]);
-            int at = Array.IndexOf(steps, UEConfig.Global?.UIScaleStep ?? 0);
+            int at = Array.IndexOf(steps, UEConfig.Global?.UIScaleStep ?? UEConfig.UIScaleDefault);
             Call(interp, sender, "SetText", names[steps[at >= 0 ? at : Array.IndexOf(steps, 0)] + 1]);
+            TraceInterfaceSize(Array.ConvertAll(steps, st => InterfaceSizes[st + 1]), InterfaceSizes[steps[at >= 0 ? at : Array.IndexOf(steps, 0)] + 1], Hp3ScreenHeight(self));
             Call(interp, self, "CheckSupportedResolutions");
             Call(interp, self, "GetSettings");
             return null;
@@ -376,6 +407,30 @@ namespace HP1.UEScript
         // remembered value (HPHeroController.strColorDepth) follows it so Apply stays for a resolution change; then the shipped body.
         static object Hp3VideoOnChange(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
+            // Frame Rate (AddFrameRateCombo): a player's pick is saved at once; no Apply, and the shipped body is not run.
+            if (args.Length > 0 && ExtraId(args[0]) == "framerate")
+            {
+                if (Menuing(self))
+                {
+                    int[] offered = UEFrameRate.OfferedNow(UEConfig.Global);
+                    int at = Array.IndexOf(FrameRateNames(offered), Call(interp, (UEObject)args[0], "GetText") as string);
+                    if (at >= 0) UEFrameRate.Save(UEConfig.Global, offered[at]);
+                }
+                return null;
+            }
+            // A handheld's Image Quality (cbResolution, Hp3ShowImageQuality): a player's pick is saved at once, and the page's
+            // remembered value (strResolution) follows it, so the shipped body's CheckDirtySettings shows no Apply button and
+            // nothing reaches ApplyChanges' SETRES.
+            if (UEHandheld.Is && args.Length > 0 && args[0] is UEObject res && ReferenceEquals(res, self.GetProp("cbResolution"))
+                && self.GetProp("Controller") is UEObject rgc && rgc.GetZ("bCurMenuInitialized"))
+            {
+                string picked = Call(interp, res, "GetText") as string;
+                int level = Array.IndexOf(Hp3ImageQualityNames, picked);
+                if (level >= 0)
+                    UEImageQuality.Save(UEConfig.Global ?? throw new InvalidOperationException("Tab_OptionsSoundVid: config not initialized"), level);
+                if (Call(interp, self, "PlayerOwner") is UEObject rpc) rpc.SetProp("strResolution", picked);
+                return original();
+            }
             if (args.Length > 0 && args[0] is UEObject sender && ReferenceEquals(sender, self.GetProp("cbColorDepth"))
                 && self.GetProp("Controller") is UEObject gc && gc.GetZ("bCurMenuInitialized"))
             {
@@ -511,12 +566,13 @@ namespace HP1.UEScript
 
         // The Interface Size steps offered at this screen height (author decision 2026-11-12): only items that change the
         // scale. The scale is an integer >= 1 (UEConfig.UIScaleFor), so below 960 px (Steam Deck 800, 720p, 768) Smaller
-        // equals Standard and is not offered; Standard is always there. Index in the combo = index in this array.
+        // equals Standard and is not offered; Standard is always there. A phone's choices have no Smaller
+        // (UEConfig.UIScaleChoices). Index in the combo = index in this array.
         public static int[] InterfaceSizeSteps(int screenHeight)
         {
             int standard = UEConfig.UIScaleFor(screenHeight, 0);
             var steps = new List<int>();
-            foreach (int step in new[] { -1, 0, 1 })
+            foreach (int step in UEConfig.UIScaleChoices)
                 if (step == 0 || UEConfig.UIScaleFor(screenHeight, step) != standard) steps.Add(step);
             return steps.ToArray();
         }
@@ -604,6 +660,7 @@ namespace HP1.UEScript
             object r = original();
             if (!Declares(self.Class, "IsSupportedResolution")) Quiet(self, () => UkResolutions(interp, self));
             Quiet(self, () => SelectVideo(interp, self));
+            if (UEHandheld.Is) Quiet(self, () => FillImageQuality(interp, Combo(self, "ResolutionCombo"), Tr(ImageQualityText)));
             return r;
         }
 
@@ -1089,6 +1146,33 @@ namespace HP1.UEScript
             ("HP2_MODIFIED", "QuidScoreManager.DrawQuidScore", "9935763596115cf4"),
             ("HP2_MODIFIED", "StatusGroupStars.GetGroupFinalXY_2", "e45932e039455a96"),
             ("HP2_MODIFIED", "StatusGroupWizardCards.GetGroupFinalXY_2", "ff6b62d5e39b5aec"),
+            // The health bolts (DECISIONS 2026-12-29 "Phones: HP2's health bolts"), --hp2-improvements over each release's own hgame.u
+            // (HP2IMPR_OTHER_SYSTEM). No HP2_EN_JA row: its hgame.u is not at hand and was not opened (a Japanese install logs the
+            // two functions as changed; the overrides apply there all the same).
+            ("HP2_EN", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_RU_EA", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_RU_EA", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_RE", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_RE", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_FR_DE_NL", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_FR_DE_NL", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_KO", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_KO", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_FI_DA", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_FI_DA", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_SV_NO", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_SV_NO", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_ES_IT_PT", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_ES_IT_PT", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_PL", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_PL", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_ZH_CN", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_ZH_CN", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_EN_ZH_TW", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_EN_ZH_TW", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
+            ("HP2_MODIFIED", "StatusItemHealth.DrawItem", "3dfffc2b2766abf2"),
+            ("HP2_MODIFIED", "StatusGroupHealth.GetGroupFinalXY_2", "a50a8a0044227dfd"),
         };
 
         // systemDir: the scripts to read; null = the directory of the loaded scripts (the game). A package that cannot be
@@ -1306,9 +1390,13 @@ namespace HP1.UEScript
         }
 
         // Display Mode is filled here: the original LoadAvailableSettings puts "16/32 bit" into this frame every time.
+        // A handheld has one display mode, so there the item is "Frame Rate" instead (author 2026-12-29, NOT ORIGINAL;
+        // UEFrameRate) whenever a rate is offered; with none it stays Display Mode, "Fullscreen".
         static void SelectVideo(UEInterpreter interp, UEObject self)
         {
-            SelectDisplayMode(interp, self, Tr(DisplayModeText));
+            int[] rates = UEFrameRate.OfferedNow(UEConfig.Global);
+            if (rates.Length > 0) FillFrameRate(interp, Combo(self, "ColorDepthCombo"), Tr(FrameRateText), rates);
+            else SelectDisplayMode(interp, self, Tr(DisplayModeText));
             FillInterfaceSize(interp, Combo(self, "ObjectDetailCombo"), Tr(InterfaceSizeText));
             FillEnhanced(interp, Combo(self, "TextureDetailCombo"), EnhancedText);
         }
@@ -1341,9 +1429,14 @@ namespace HP1.UEScript
         {
             int[] steps = InterfaceSizeSteps(ViewportOf(interp).SizeY);
             Fill(interp, size, text, Array.ConvertAll(steps, st => (Tr(InterfaceSizes[st + 1]), InterfaceSizes[st + 1])));
-            int at = Array.IndexOf(steps, UEConfig.Global?.UIScaleStep ?? 0);   // a saved step not offered here = Standard
+            int at = Array.IndexOf(steps, UEConfig.Global?.UIScaleStep ?? UEConfig.UIScaleDefault);   // a saved step not offered here = Standard
             Call(interp, size, "SetSelectedIndex", at >= 0 ? at : Array.IndexOf(steps, 0));
+            TraceInterfaceSize(Array.ConvertAll(steps, st => InterfaceSizes[st + 1]), InterfaceSizes[steps[at >= 0 ? at : Array.IndexOf(steps, 0)] + 1], ViewportOf(interp).SizeY);
         }
+
+        // What the Interface Size row of an Options page was filled with (English names), for tools/mobile/quality_check.py.
+        static void TraceInterfaceSize(string[] items, string selected, int screenHeight)
+            => HP1.Core.UETrace.Info($"[Options] Interface Size: items {string.Join("/", items)}, selected {selected}, scale {UEConfig.UIScaleFor(screenHeight, UEConfig.Global?.UIScaleStep ?? UEConfig.UIScaleDefault)} at {screenHeight} px");
 
         // A player's pick in that combo saves the step; the frontend's next frame reads the new scale.
         static void SaveInterfaceSize(UEInterpreter interp, UEObject size)
@@ -1358,8 +1451,33 @@ namespace HP1.UEScript
         static void SelectDisplayMode(UEInterpreter interp, UEObject self, string comboText)
         {
             UEObject depth = Combo(self, "ColorDepthCombo");
+            // A handheld has one mode: the item stays in its painted frame with the one value, nothing to pick.
+            if (UEHandheld.Is) { Fill(interp, depth, comboText, (Tr(Fullscreen), Fullscreen)); Call(interp, depth, "SetSelectedIndex", 0); return; }
             Fill(interp, depth, comboText, (Tr(Fullscreen), Fullscreen), (Tr(Windowed), Windowed));
             Call(interp, depth, "SetSelectedIndex", ViewportOf(interp).Fullscreen ? 0 : 1);
+        }
+
+        // "Image Quality" (author decision 2026-12-28, NOT ORIGINAL; handheld targets only, UEHandheld.Is): a phone has one
+        // screen size, so the Resolution item of HP1 and HP2 shows High / Medium / Low = [HPEngine] ImageQuality
+        // (UEImageQuality: the pixel size of the frontend's 3D world pass; the interface, the canvas and everything script
+        // reads stay at the screen's size). The label and items in the edition's language (Tr, Labels.cs). The saved level
+        // is selected; text null: the page labels the item with its own control (HP2). HP3: Hp3Options.cs.
+        const string ImageQualityText = "Image Quality";
+        static (string Show, string Value)[] ImageQualityItems
+            => Array.ConvertAll(UEImageQuality.Names, n => (Tr(n), n));
+
+        static void FillImageQuality(UEInterpreter interp, UEObject combo, string text)
+        {
+            Fill(interp, combo, text, ImageQualityItems);
+            Call(interp, combo, "SetSelectedIndex", UEImageQuality.Level(UEConfig.Global));
+        }
+
+        // A player's pick saves the level at once; Core publishes it with its next frame (UEImageQuality.Publish).
+        static void SaveImageQuality(UEInterpreter interp, UEObject combo)
+        {
+            UEConfig cfg = UEConfig.Global ?? throw new InvalidOperationException("Options page: config not initialized");
+            int level = UEInterpreter.ToInt(Call(interp, combo, "GetSelectedIndex"));
+            if (level >= 0 && level < UEImageQuality.Names.Length) UEImageQuality.Save(cfg, level);
         }
 
         // HP2 FESoundVideoPage.LoadAvailableSettings (author decision 2026-11-16): the shipped body (filtered GetRes list, the
@@ -1379,8 +1497,15 @@ namespace HP1.UEScript
                 foreach (string mode in (Call(interp, owner, "ConsoleCommand", "GetRes") as string ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
                     Call(interp, res, "AddItem", mode, "", 0);
                 Call(interp, res, "SetValue", Call(interp, owner, "ConsoleCommand", "GetCurrentRes") as string, "");
+                if (UEHandheld.Is)   // Image Quality in the Resolution item (FillImageQuality), its label control renamed
+                {
+                    FillImageQuality(interp, res, null);
+                    Call(interp, self.GetProp("ResolutionLabel") as UEObject ?? throw new InvalidOperationException("FESoundVideoPage: no ResolutionLabel"),
+                        "SetText", Tr(ImageQualityText));
+                }
                 SelectDisplayMode(interp, self, null);
                 FillInterfaceSize(interp, Hp2InterfaceSize(interp, self), null);
+                FillHp2FrameRate(interp, self);
                 FillEnhanced(interp, Hp2Enhanced(interp, self), null);
             });
             Call(interp, self.GetProp("ColorDepthLabel") as UEObject ?? throw new InvalidOperationException("FESoundVideoPage: no ColorDepthLabel"),
@@ -1430,34 +1555,123 @@ namespace HP1.UEScript
         static UEObject Hp2InterfaceSize(UEInterpreter interp, UEObject page)
         {
             if (_hp2InterfaceSize.TryGetValue(page, out UEObject combo)) return combo;
+            // with a Frame Rate row under it (a handheld) the item sits higher, so that row's open list ends on the page
+            combo = Hp2PortCombo(interp, page, Tr(InterfaceSizeText), UEFrameRate.OfferedNow(UEConfig.Global).Length > 0 ? 290f : 312f);
+            _hp2InterfaceSize.Add(page, combo);
+            return combo;
+        }
+
+        // A port-added item of HP2's page in its right column: a label at y and a combo under it, as the page's own.
+        static UEObject Hp2PortCombo(UEInterpreter interp, UEObject page, string text, float y)
+        {
             UEObject resLabel = page.GetProp("ResolutionLabel") as UEObject ?? throw new InvalidOperationException("FESoundVideoPage: no ResolutionLabel");
             UEObject res = Combo(page, "ResolutionCombo");
             float x = page.GetF("fRightMargin");
-            UEObject label = Call(interp, page, "CreateControl", resLabel.Class, x, 312f, 150f, 24f) as UEObject
+            UEObject label = Call(interp, page, "CreateControl", resLabel.Class, x, y, 150f, 24f) as UEObject
                 ?? throw new InvalidOperationException("FESoundVideoPage: CreateControl gave no label");
-            Call(interp, label, "SetText", Tr(InterfaceSizeText));
+            Call(interp, label, "SetText", text);
             Call(interp, label, "SetFont", 1);   // F_Bold, as the page's labels
             label.Props.Put("TextColor", UEValue.CopyValue(page.GetProp("LabelTextColor")));
-            combo = Call(interp, page, "CreateControl", res.Class, x, 342f, 180f, 24f) as UEObject
+            var combo = Call(interp, page, "CreateControl", res.Class, x, y + 30f, 180f, 24f) as UEObject
                 ?? throw new InvalidOperationException("FESoundVideoPage: CreateControl gave no combo");
             Call(interp, combo, "SetFont", 1);
             Call(interp, combo, "SetEditable", false);
             combo.Props.Put("EditBoxWidth", 180f);
             combo.Props.Put("TextColor", UEValue.CopyValue(page.GetProp("LabelTextColor")));
             Call(interp, combo, "SetEditTextColor", UEValue.CopyValue(page.GetProp("ButtonTextColor")));
-            _hp2InterfaceSize.Add(page, combo);
             return combo;
         }
 
+        // "Frame Rate" (author decision 2026-12-29, NOT ORIGINAL; handheld targets only, UEFrameRate): HP2's page gets a
+        // port-added label and combo below Interface Size (which moves up a little to make room), filled with the rates the display offers; none offered: no row.
+        const string FrameRateText = "Frame Rate";
+        static string[] FrameRateNames(int[] rates) => Array.ConvertAll(rates, r => r + (Rus ? " \u0413\u0446" : " Hz"));
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UEObject, UEObject> _hp2FrameRate = new();
+        public static UEObject Hp2FrameRateComboOf(UEObject page) => _hp2FrameRate.TryGetValue(page, out UEObject c) ? c : null;
+
+        static void FillHp2FrameRate(UEInterpreter interp, UEObject page)
+        {
+            int[] offered = UEFrameRate.OfferedNow(UEConfig.Global);
+            if (offered.Length == 0) return;
+            if (!_hp2FrameRate.TryGetValue(page, out UEObject combo))
+            {
+                combo = Hp2PortCombo(interp, page, Tr(FrameRateText), 350f);
+                _hp2FrameRate.Add(page, combo);
+            }
+            FillFrameRate(interp, combo, null, offered);
+        }
+
+        // The Frame Rate items of HP1 and HP2, the saved rate selected. text null: the page labels it with its own control.
+        static void FillFrameRate(UEInterpreter interp, UEObject combo, string text, int[] offered)
+        {
+            string[] names = FrameRateNames(offered);
+            Fill(interp, combo, text, Array.ConvertAll(names, n => (n, n)));
+            Call(interp, combo, "SetSelectedIndex", Array.IndexOf(offered, UEFrameRate.Selected(UEConfig.Global, offered, UEFrameRate.Default)));
+        }
+
+        static void SaveFrameRate(UEInterpreter interp, UEObject combo)
+        {
+            int[] offered = UEFrameRate.OfferedNow(UEConfig.Global);
+            int i = UEInterpreter.ToInt(Call(interp, combo, "GetSelectedIndex"));
+            if (i >= 0 && i < offered.Length && offered[i] != UEFrameRate.Selected(UEConfig.Global, offered, UEFrameRate.Default))
+                UEFrameRate.Save(UEConfig.Global, offered[i]);
+        }
+
         // FESoundVideoPage.Notify: the shipped body (its switch has no case for the added combos), then a player's pick of
-        // Interface Size or Graphics (bInitialized; the page's refills run Quiet) is saved as HP1's.
+        // Interface Size, Frame Rate or Graphics (bInitialized; the page's refills run Quiet) is saved as HP1's.
         static object Hp2VideoNotify(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
             object r = original();
             if (args is not { Length: > 1 } || UEInterpreter.ToInt(args[1]) != 1 /* DE_Change */ || !self.GetZ("bInitialized")) return r;
             if (_hp2InterfaceSize.TryGetValue(self, out UEObject size) && ReferenceEquals(args[0], size)) SaveInterfaceSize(interp, size);
+            if (_hp2FrameRate.TryGetValue(self, out UEObject rate) && ReferenceEquals(args[0], rate)) SaveFrameRate(interp, rate);
             if (_hp2Enhanced.TryGetValue(self, out UEObject enhanced) && ReferenceEquals(args[0], enhanced)) SaveEnhanced(interp, enhanced);
             return r;
+        }
+
+        // HP2's Video column on a handheld (NOT ORIGINAL, fix 2026-12-29): the shipped page leaves 80 of its units between a
+        // label and its control and scales positions, not text, with the window (Root.GUIScale), so at Interface Size Larger
+        // on a low canvas "Image Quality", "Display Mode" and "Texture Detail" ran under their combos. When the longest label
+        // does not end a space of its font before the controls, the labels move left (to the page's edge at most). A column
+        // that fits stays where the shipped page put it. Measured again only when the window's scale changes.
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<UEObject, System.Runtime.CompilerServices.StrongBox<float>> _hp2Fitted = new();
+        static readonly string[] Hp2VideoLabels = { "ResolutionLabel", "ColorDepthLabel", "TextureDetailLabel", "ObjectDetailLabel", "BrightnessLabel" };
+
+        static void Hp2FitLabels(UEInterpreter interp, UEObject page, UEObject canvas)
+        {
+            UEObject root = (UEObject)page.GetProp("Root");
+            float guiScale = root.GetF("GUIScale");
+            var done = _hp2Fitted.GetValue(page, _ => new());
+            if (done.Value == guiScale) return;
+            done.Value = guiScale;
+            UEObject Part(string name) => page.GetProp(name) as UEObject ?? throw new InvalidOperationException("FESoundVideoPage: no " + name);
+            var fonts = (List<object>)root.GetProp("Fonts");
+            object font = canvas.GetProp("Font");
+            float Width(object text)
+            {
+                object[] a = { canvas, text, 0f, 0f };
+                Call(interp, page, "TextSize", a);
+                return UEInterpreter.AsFloat(a[2]);
+            }
+            float need = 0, space = 0;
+            foreach (string name in Hp2VideoLabels)
+            {
+                UEObject label = Part(name);
+                canvas.Props.Put("Font", fonts[label.GetI("Font")]);
+                need = MathF.Max(need, Width(label.GetProp("Text")));
+                space = Width(" ");
+            }
+            canvas.Props.Put("Font", font);
+            float indent = page.GetF("fLeftMarginIndent"), x = MathF.Max(0f, MathF.Min(page.GetF("fLeftMargin"), indent - space - need));
+            foreach (string name in Hp2VideoLabels)
+            {
+                UEObject label = Part(name);
+                label.Props.Put("WinLeft", x);
+                label.Props.Put("WinWidth", MathF.Max(label.GetF("WinWidth"), indent - x));
+            }
+            Part("VideoLabel").Props.Put("WinLeft", x);   // the column's heading stays over its labels
+            HP1.Core.UETrace.Info(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[Options] HP2 Video column: longest label {need:0.#}, labels at {x:0.#}, controls at {indent:0.#}, scale {guiScale:0.###}"));
         }
 
         // HP2 (author decision 2026-11-16): the page has no BeforePaint of its own (UWindowWindow's is empty, never dispatched
@@ -1467,7 +1681,9 @@ namespace HP1.UEScript
         // children paint, when either differs from the device (HP1's OptionsBeforePaint rule; a refill also re-sends MLOD).
         static object Hp2VideoPaintClients(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
-            if (UEInterpreter.ClassIsA(self.Class, "FESoundVideoPage") && self.GetProp("ColorDepthCombo") is UEObject depth
+            // (a handheld has neither a mode nor a size to go stale: its items are Fullscreen and Image Quality)
+            if (UEHandheld.Is && UEInterpreter.ClassIsA(self.Class, "FESoundVideoPage")) Hp2FitLabels(interp, self, (UEObject)args[0]);
+            if (!UEHandheld.Is && UEInterpreter.ClassIsA(self.Class, "FESoundVideoPage") && self.GetProp("ColorDepthCombo") is UEObject depth
                 && self.GetProp("ResolutionCombo") is UEObject res)
             {
                 IViewportDevice vp = ViewportOf(interp);
@@ -1494,6 +1710,7 @@ namespace HP1.UEScript
                 }
             }
             object r = original();
+            if (UEHandheld.Is) return r;   // neither a mode nor a size to go stale there: the items are Fullscreen and Image Quality
             if (self.GetProp("ColorDepthCombo") is not UEObject depth || self.GetProp("ResolutionCombo") is not UEObject res) return r;
             IViewportDevice vp = ViewportOf(interp);
             // Mode or size changed elsewhere (Alt+Enter: the resolution list and the current resolution differ between a
@@ -1528,6 +1745,15 @@ namespace HP1.UEScript
         static object OptionsSettingsChanged(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
             if (!self.GetZ("bInitialized")) return original();
+            // A handheld (NOT ORIGINAL, author 2026-12-28): the Resolution item is Image Quality, saved here; no display mode
+            // to toggle and never the shipped body (SetRes, the confirm dialog). HP1's Display Mode item is Frame Rate there
+            // (SelectVideo); HP2 has a combo of its own for it (Hp2VideoNotify).
+            if (UEHandheld.Is)
+            {
+                SaveImageQuality(interp, Combo(self, "ResolutionCombo"));
+                if (UEGameProfile.Current.Game == UEEdition.Game.HP1) SaveFrameRate(interp, Combo(self, "ColorDepthCombo"));
+                return null;
+            }
             IViewportDevice vp = ViewportOf(interp);
             UEConfig cfg = UEConfig.Global ?? throw new InvalidOperationException("FEOptionsPage: config not initialized");
             bool wantFull = Call(interp, Combo(self, "ColorDepthCombo"), "GetValue2") as string == Fullscreen;

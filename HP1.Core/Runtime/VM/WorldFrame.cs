@@ -950,20 +950,61 @@ namespace HP1.UEScript
         // HP1ConsoleRenderer.Active is UI/cursor state ONLY.
         public readonly bool Paused;
 
-        // NOT ORIGINAL (iOS touch controls, 2026-11-27): the player is in the spell lesson's SpellLearning state (set by
+        // NOT ORIGINAL (iOS touch controls, 2026-11-27): HP1, the player is in the spell lesson's SpellLearning state (set by
         // SpellLearnTrigger before Template/Draw/Judge and left when the lesson ends), where the PC mouse (left button =
         // Cast) moves the wand, and the console's UWindow is not up (a menu opened during the lesson has the pointer).
-        // The frontend's touch controls then draw with a finger instead of showing sticks. Read only.
+        // The frontend's touch controls then draw with a finger instead of showing sticks. HP2's harry has a state of the
+        // same name (hgame.harry.SpellLearning), but its lesson reads the arrow keys' Buttons (SpellLessonTrigger.PlayGame.
+        // PlayerInput: bSpellLessonUp/Down/Left/Right), never the mouse: false there (author 2026-12-29). Read only.
         public readonly bool PointerTracing;
         // NOT ORIGINAL (iOS touch controls, 2026-11-27): the player directly controls Harry: not paused (Pauser), the world
         // drawn (no menu book), the HUD not in cut-scene mode (baseHud.bCutSceneMode), the console's UWindow not up
-        // (bUWindowActive) and no spell lesson (PointerTracing). The touch sticks and buttons work only then. Read only.
+        // (bUWindowActive) and no HP1 spell lesson (PointerTracing). The touch sticks and buttons work only then. HP2's
+        // lesson is played with the movement keys (the stick's keys carry Button bSpellLesson*), so it counts as control. Read only.
         public readonly bool PlayerControl;
+        // NOT ORIGINAL (touch controls, author 2026-12-30): HP2, the player is in the spell lesson's SpellLearning state
+        // (SpellLessonTrigger -> harry.StartSpellLearning, left by EndSpellLearning) and has control, i.e. outside the
+        // lesson's cut-scene parts. In that state harry.PlayerInput hands the input only to the lesson, which reads
+        // bSpellLessonUp/Down/Left/Right (and the aSpellLesson axes): the touch controls show four arrow buttons. Read only.
+        public readonly bool LessonArrows;
         // NOT ORIGINAL (touch controls, 2026-12-25): where the spell lesson's wand is in the view while the lesson waits for
         // the drawing (SpellLearnTrigger in state Draw, its Wand alive): the wand's Location in the frame camera's axes as
         // tangents, X = right / forward, Y = up / forward. The touch controls bring the wand under a finger that lands
         // elsewhere, through the mouse's own events. Valid false: no drawing lesson (or the wand is not in front). Read only.
         public readonly TracePoint PointerTracePoint;
+        // NOT ORIGINAL (phone touch controls, author 2026-12-29): the viewport actor is a BroomHarry, the one class whose
+        // script reads the broom input bytes: bBroomBoost / bBroomBrake in BroomHarry.PlayerInput, DeterminePrimaryAnim
+        // and PlayerWalking.PlayerMove, bBroomAction in PlayerInput (HP1 BroomHarry.uc; HP2 hgame.BroomHarry reads the
+        // same three). The touch controls' two right-hand buttons are then Boost and Brake. Read only.
+        public readonly bool PlayerOnBroom;
+        // NOT ORIGINAL (touch controls, author 2026-12-29): the gamepad button that skips or confirms right now, as Core's
+        // pad layer maps it (UEInput.VirtualOf), or -1 when there is nothing to skip. The touch controls show their Skip
+        // button only then and press that button.
+        //   HP1: UEInput.PadSouth while a story-book page is shown longer than its _MinTimeOnPage (A is Space there:
+        //        FEStoryBookPage.KeyEvent, UEPortScriptOverrides.SpaceSkipsStoryPage).
+        //   HP1: UEInput.PadEast (Space in the game) while a picked-up letter waits: a baseScroll in state popstate (it polls
+        //        baseHarry.bSkipKeyPressed; else its LifeSpan, 12 s or 3 s, closes it), myHUD.bCutSceneMode, not paused.
+        //   HP2: UEInput.PadEast (Enter = Button bSkipCutScene) while harry.PlayerInput would start a fast-forward that
+        //        does something: myHUD.bCutSceneMode, no menu, not paused, HPConsole.bFastForwarding false and a CutScene
+        //        with bPlaying that takes it (state Running needs bSkipAllowed; the global FastForward force-finishes).
+        public readonly int SkipButton;
+        // NOT ORIGINAL (touch controls, author 2026-12-29): HP2's duel as the on-screen spell buttons need it. Read only.
+        //   DuelSpells: bit k set = duel spell k can be picked (hgame.harry.DuelSpells[k] is a class: 0 Rictusempra,
+        //     1 Mimblewimble, 2 Expelliarmus; HandleDuelPlayerInput has no other test), while the player is in a duel
+        //     (bInDuelingMode and not bDuelIsOver); 0 outside a duel and in HP1.
+        //   DuelSpell: harry.CurrentDuelSpell in a duel, -1 outside. The touch layer sends AltFire only after its pick
+        //     shows here (the script reads the pick keys only while the wand's ChargingLevel() is 0).
+        //   DuelAiming: in a duel, harry.bIsAiming and HarryAnimChannel in state 'stateCasting' — the test under which
+        //     hgame.harry.PlayerWalking.PlayerTick turns a released AltFire into the cast (bIsAiming stays set through the
+        //     cast animation, where a release casts nothing). A tap holds AltFire until this shows.
+        public readonly int DuelSpells, DuelSpell;
+        public readonly bool DuelAiming;
+        // NOT ORIGINAL (touch controls, author 2026-12-29): the frame was drawn from inside LoadMap — a Draw of its fade
+        // (UELevelRuntime.RunLoadMapFade), HP2's LEVACT_Loading frame, HP1's DrawLevelInfo screen. The level does not tick
+        // and no input is read until the load ends (the loop runs UGameEngine::Draw only), so no on-screen control does
+        // anything: the touch layer draws none and lets every finger go. PointerTracing and PlayerControl are false,
+        // SkipButton -1 and DuelSpells 0 in such a frame.
+        public readonly bool Loading;
 
         // Full-screen flash/fade of the viewport actor - see ViewFlashState.
         public readonly ViewFlashState ViewFlash;
@@ -1048,6 +1089,13 @@ namespace HP1.UEScript
         public IReadOnlyDictionary<string, int> PrecacheBits { get; internal set; }
         public int PrecacheBitsOf(string path) => path is not null && PrecacheBits.TryGetValue(path, out int b) ? b : 0;
         public (int X, int Y) CanvasFrameSize { get; internal set; }
+        // NOT ORIGINAL (touch controls, author 2026-12-29: "repeat the icons from the game"): while DuelSpells is not 0,
+        // the texture hgame.SpellSelector.RenderHudItemManager draws for each duel spell in this frame — entry k is
+        // textureSpell<Rictusempra|Mimblewimble|Expelliarmus>Sel when the selector's CurrSelection is k, else the plain
+        // one (the selector's own properties, loaded by its PostBeginPlay from HP2_Menu.Icons.HP2Spell<name>[Select]),
+        // as the path a HudCommand of that draw carries. Empty outside a duel or without a registered selector
+        // (HPHud.managerSpellSelector). The touch layer shows these on its three spell buttons.
+        public readonly IReadOnlyList<string> DuelIcons;
         // K2: pool voices the frame's device calls freed before its Update, and the dt that Update advanced the audio clock by
         // (UEGalaxyAudio.LastCallStops / LastMixDt): the frontend stops them, mixes the frame's audio, then applies the table.
         public readonly IReadOnlyList<int> AudioCallStops;
@@ -1068,10 +1116,16 @@ namespace HP1.UEScript
             int canvasScale = 1, IReadOnlyDictionary<string, string> textureFrames = null,
             IReadOnlyList<ScriptedTexels> scriptedTexels = null, bool pointerTracing = false, bool playerControl = false,
             IReadOnlyDictionary<string, int> precacheBits = null,
-            float canvasFovAngle = 0f, (int X, int Y) canvasFrameSize = default, TracePoint pointerTracePoint = default)
+            float canvasFovAngle = 0f, (int X, int Y) canvasFrameSize = default, TracePoint pointerTracePoint = default,
+            bool playerOnBroom = false, int skipButton = -1, int duelSpells = 0, int duelSpell = -1, bool duelAiming = false,
+            bool loading = false, IReadOnlyList<string> duelIcons = null, bool lessonArrows = false)
         {
             CanvasFovAngle = canvasFovAngle; CanvasFrameSize = canvasFrameSize;
-            PointerTracing = pointerTracing; PlayerControl = playerControl; PointerTracePoint = pointerTracePoint;
+            PointerTracing = pointerTracing; PlayerControl = playerControl; LessonArrows = lessonArrows; PointerTracePoint = pointerTracePoint;
+            PlayerOnBroom = playerOnBroom; SkipButton = skipButton;
+            DuelSpells = duelSpells; DuelSpell = duelSpell; DuelAiming = duelAiming;
+            Loading = loading;
+            DuelIcons = duelIcons ?? System.Array.Empty<string>();
             PrecacheBits = precacheBits ?? _noPrecacheBits;
             ScriptedTexels = scriptedTexels ?? System.Array.Empty<ScriptedTexels>();
             DrawOrder = drawOrder; CanvasScale = canvasScale; TextureFrames = textureFrames ?? _noTextureFrames;
@@ -2185,7 +2239,7 @@ namespace HP1.UEScript
             IReadOnlyList<DrawnWorld> drawn = null, IReadOnlyList<string> drawnTextures = null,
             IReadOnlyList<int> audioCallStops = null, float audioMixDt = 0f, IReadOnlyList<int[]> drawOrder = null,
             int canvasScale = 1, IReadOnlyDictionary<string, string> textureFrames = null,
-            IReadOnlyList<UEObject> canvasCorpses = null)
+            IReadOnlyList<UEObject> canvasCorpses = null, bool loadMap = false, IReadOnlyList<string> duelIcons = null)
         {
             // Capacity for the whole list up front: otherwise List doubled from 4 to 2048+ every frame,
             // discarding the previous snapshot array on EACH doubling. Pure growth arithmetic, no behaviour
@@ -2251,9 +2305,11 @@ namespace HP1.UEScript
             bool lesson = string.Equals(player?.CurrentStateName, "SpellLearning", System.StringComparison.OrdinalIgnoreCase);
             bool menu = UEInput.MenuActive((player?.GetProp(PK.Player) as UEObject)?.GetProp(PK.Console) as UEObject);
             // A menu opened during the lesson has the pointer: a finger there taps the menu, it does not draw.
-            bool tracing = lesson && !menu;
-            bool control = player is { Destroyed: false } && !paused && drawWorld && !lesson
+            bool hp1 = UEGameProfile.Current.Game == UEEdition.Game.HP1;
+            bool tracing = lesson && !menu && hp1 && !loadMap;   // HP2's lesson is the arrow keys' (the field's comment)
+            bool control = !loadMap && player is { Destroyed: false } && !paused && drawWorld && !(lesson && hp1)
                 && !UEInterpreter.ToBool((player.GetProp(PK.myHUD) as UEObject)?.GetProp(PK.bCutSceneMode)) && !menu;
+            int duelSpells = loadMap ? 0 : ProjectDuelSpells(player);
             return new WorldFrame(tick, label, list, camera,
                 audio ?? _noAudio, music, hud ?? _noHud,
                 particles ?? _noParticles,
@@ -2269,7 +2325,59 @@ namespace HP1.UEScript
                 audioCallStops: audioCallStops, audioMixDt: audioMixDt, drawOrder: drawOrder, canvasScale: canvasScale,
                 textureFrames: textureFrames,
                 pointerTracing: tracing, playerControl: control,
-                pointerTracePoint: tracing ? ProjectTracePoint(actors, player, camera) : default);
+                pointerTracePoint: tracing ? ProjectTracePoint(actors, player, camera) : default,
+                playerOnBroom: player is { Destroyed: false } && UEInterpreter.ClassIsA(player.Class, "BroomHarry"),
+                skipButton: loadMap ? -1 : ProjectSkipButton(actors, player, paused, menu),
+                duelSpells: duelSpells, duelSpell: duelSpells != 0 ? player.GetI("CurrentDuelSpell") : -1,
+                duelAiming: duelSpells != 0 && player.GetZ("bIsAiming") && player.GetProp("HarryAnimChannel") is UEObject channel
+                    && string.Equals(channel.CurrentStateName, "stateCasting", System.StringComparison.OrdinalIgnoreCase),
+                loading: loadMap, duelIcons: duelSpells != 0 ? duelIcons : null,
+                lessonArrows: control && lesson && UEGameProfile.Current.Game == UEEdition.Game.HP2);
+        }
+
+        // WorldFrame.DuelSpells (its comment has the rule).
+        internal static int ProjectDuelSpells(UEObject player)
+        {
+            if (player is not { Destroyed: false } || UEGameProfile.Current.Game != UEEdition.Game.HP2
+                || !player.GetZ("bInDuelingMode") || player.GetZ("bDuelIsOver")
+                || player.GetProp("DuelSpells") is not System.Collections.IList spells) return 0;
+            int mask = 0;
+            for (int k = 0; k < spells.Count && k < 3; k++) if (spells[k] is not null) mask |= 1 << k;
+            return mask;
+        }
+
+        // WorldFrame.SkipButton (its comment has the rules).
+        static int ProjectSkipButton(IEnumerable<UEObject> actors, UEObject player, bool paused, bool menu)
+        {
+            if (player is not { Destroyed: false }) return -1;
+            UEObject console = (player.GetProp(PK.Player) as UEObject)?.GetProp(PK.Console) as UEObject;
+            switch (UEGameProfile.Current.Game)
+            {
+                case UEEdition.Game.HP1:
+                    if (menu)
+                    {
+                        if (UEInput.StoryBookPage(console) is not UEObject page) return -1;
+                        float now = UEInterpreter.AsFloat((player.GetProp("Level") as UEObject)?.GetProp("TimeSeconds"));
+                        return now - page.GetF("_TimeSecondsSave") > page.GetF("_MinTimeOnPage") ? UEInput.PadSouth : -1;
+                    }
+                    // A letter Harry picked up (baseScroll, state popstate; it sets bCutSceneMode): closed by Space
+                    // (baseHarry.bSkipKeyPressed) or by its LifeSpan. B is Space in the game.
+                    if (paused || !UEInterpreter.ToBool((player.GetProp(PK.myHUD) as UEObject)?.GetProp(PK.bCutSceneMode))) return -1;
+                    foreach (UEObject a in actors)
+                        if (a is { Destroyed: false } && string.Equals(a.CurrentStateName, "popstate", System.StringComparison.OrdinalIgnoreCase)
+                            && UEInterpreter.ClassIsA(a.Class, "baseScroll"))
+                            return UEInput.PadEast;
+                    return -1;
+                case UEEdition.Game.HP2:
+                    if (menu || paused || !UEInterpreter.ToBool((player.GetProp(PK.myHUD) as UEObject)?.GetProp(PK.bCutSceneMode))
+                        || console is null || console.GetZ("bFastForwarding")) return -1;
+                    foreach (UEObject a in actors)
+                        if (a is { Destroyed: false } && a.GetZ("bPlaying") && UEInterpreter.ClassIsA(a.Class, "CutScene")
+                            && (a.GetZ("bSkipAllowed") || !string.Equals(a.CurrentStateName, "Running", System.StringComparison.OrdinalIgnoreCase)))
+                            return UEInput.PadEast;
+                    return -1;
+                default: return -1;
+            }
         }
 
         // WorldFrame.PointerTracePoint: the wand of the SpellLearnTrigger that is in state Draw for this player.

@@ -230,7 +230,8 @@ namespace HP1.UEScript
         // such cap and turns linearly (2.97 deg/s per unit at Sensitivity 3; HP2_BOOT_PADTURN): 72 -> 214 deg/s.
         // HP3 (D-75 for HP3, chosen 2026-12-13, the author's tuning): 32 -> 214 deg/s standing (HP3_DungeonHUB, 30 Hz, the
         // shipped MouseX binding; --hp3-pad RStickRight), HP2's rate; 24 gave 161.
-        static float DefaultLookSpeed => UEGameProfile.Current.Game switch { UEEdition.Game.HP2 => 72f, UEEdition.Game.HP3 => 32f, _ => 24f };
+        // Public: a phone's touch look scales by it too (hpengine Input/TouchControls.LookPerPixel), one owner of the numbers.
+        public static float DefaultLookSpeed => UEGameProfile.Current.Game switch { UEEdition.Game.HP2 => 72f, UEEdition.Game.HP3 => 32f, _ => 24f };
         // The menu cursor: 8 px per 1/60 s at the default (the 2026-11-13 speed) in both games.
         static float MenuLookFraction => 8f / DefaultLookSpeed;
 
@@ -248,9 +249,10 @@ namespace HP1.UEScript
 
         // HP1 story book (intro tale pages, NOT ORIGINAL, author 2026-12-16, D-75): the page has no clickable control, so A is Space
         // there (FEStoryBookPage.KeyEvent skips to the next page, D-89 (7)); A elsewhere is LeftMouse.
-        static bool StoryBookShown(UEObject console)
+        static bool StoryBookShown(UEObject console) => StoryBookPage(console) is not null;
+        internal static UEObject StoryBookPage(UEObject console)
             => console?.GetProp("menuBook") is UEObject book && book.GetProp("curPage") is UEObject page
-               && UEInterpreter.ClassIsA(page.Class, "FEStoryBookPage");
+               && UEInterpreter.ClassIsA(page.Class, "FEStoryBookPage") ? page : null;
 
         static string VirtualOf(int button, bool menu, bool storyBook = false) => button switch
         {

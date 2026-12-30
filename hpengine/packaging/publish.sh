@@ -11,6 +11,9 @@
 #   sh hpengine/packaging/publish.sh --check <dir> <RID>
 #       only checks the content of a finished directory (also used by PackagingTests).
 #
+#   sh hpengine/packaging/publish.sh --names <dir>
+#       only the game-files and sources part of the check (the phone packages: hpengine/ios/build-ipa.sh, make_phones.sh).
+#
 #   sh hpengine/packaging/publish.sh --scan <dir>
 #       only the personal-data part of the check, for any directory (make_launcher.sh: the macOS Launcher .app).
 #
@@ -49,6 +52,14 @@ check_output()
     [ -f "$dir/HPEngine.runtimeconfig.json" ] || fail "$rid: missing HPEngine.runtimeconfig.json"
     grep -q '"includedFrameworks"' "$dir/HPEngine.runtimeconfig.json" \
         || fail "$rid: the build is not self-contained (runtimeconfig has no includedFrameworks)"
+    check_names "$dir" "$rid"
+    scan_private "$dir" "$rid"
+}
+
+# check_names <dir> <label> — no game install or source directories, no original files, no sources under <dir>.
+check_names()
+{
+    dir=$1 rid=$2
     # Game install and source-tree directories, case-insensitive (Windows/macOS ignore case).
     bad=$(find "$dir" -mindepth 1 -type d | while IFS= read -r d; do
         n=$(basename "$d" | tr 'A-Z' 'a-z')
@@ -66,13 +77,14 @@ check_output()
         esac
     done)
     [ -z "$bad" ] || fail "$rid: the output has game files/sources: $bad"
-    scan_private "$dir" "$rid"
+    return 0
 }
 
 # scan_private <dir> <label> — debug symbols and personal data of the build machine in any file under <dir>. Home paths
 # of the users "runner" (the .NET runtime pack is built by Microsoft CI agents) and "phablet" (SDL3's Ubuntu Touch
 # path) are allowed. So are the upstream authors'
-# addresses compiled into innoextract and its libraries (innoextract, bzip2, zlib; tools/, launcher/third_party.sh).
+# addresses compiled into innoextract and its libraries (innoextract, bzip2, zlib; tools/, launcher/third_party.sh), and
+# those a phone app carries: SDL's licence text and Microsoft.iOS.dll.
 # The [s]/[o]/[-] classes keep these patterns from being personal paths / the private repository name in this
 # (exported) file.
 scan_private()
@@ -80,7 +92,7 @@ scan_private()
     bad=$(find "$1" -type f -iname '*.pdb')
     [ -z "$bad" ] || fail "$2: the output has debug symbols: $bad"
     home='(/U[s]ers/|/h[o]me/|[A-Za-z]:[\\/]U[s]ers[\\/])'
-    upstream='daniel@constexpr\.org|bzip2-devel@sourceware\.org|jseward@bzip\.org|jloup@gzip\.org|madler@alumni\.caltech\.edu'
+    upstream='daniel@constexpr\.org|bzip2-devel@sourceware\.org|jseward@bzip\.org|jloup@gzip\.org|madler@alumni\.caltech\.edu|slouken@libsdl\.org|support@xamarin\.com'
     # .NET string literals are UTF-16 in the assembly: their ASCII runs (both byte alignments) go to a side folder that
     # the same search reads.
     u16=$(mktemp -d) || fail "$2: mktemp"
@@ -136,6 +148,11 @@ if [ "${1:-}" = "--check" ]; then
     [ $# -eq 3 ] || fail "usage: publish.sh --check <directory> <RID>"
     check_output "$2" "$3"
     echo "check $3: $2 — ok"
+    exit 0
+fi
+if [ "${1:-}" = "--names" ]; then
+    [ $# -eq 2 ] || fail "usage: publish.sh --names <directory>"
+    check_names "$2" "$2"
     exit 0
 fi
 if [ "${1:-}" = "--scan" ]; then

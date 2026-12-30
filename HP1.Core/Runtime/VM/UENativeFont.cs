@@ -918,6 +918,8 @@ namespace HP1.UEScript
         // for the Latin Extended-A letters Philosopher lacks (Polish ą ć ę ł ń ś ź ż, Czech č ď ě ň ř ť ů, ...): every code point
         // of the shipped HP3 localizations outside CJK (tools/hp3/font_coverage.py).
         static UETrueType[] Latin() => _latin ??= new[] { Substitute(), Embedded("Belleza-Regular.ttf") };
+        // The bundled chain for a caller that fills glyph cells itself (CellCoverage): the phone's start screen (hpengine/MobileShell.cs).
+        public static UETrueType[] BundledLatin => Latin();
 
         // The script of the language as the original's CreateNativeFont tests it (WinDrv UWindowsViewport::CreateNativeFont
         // [HP3 body 0x11104030]: Caps(GetLanguage()) containing JAP, KOR, THA, CHI, TRA, SIM in that order picks the GDI

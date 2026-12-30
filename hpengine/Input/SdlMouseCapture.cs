@@ -17,6 +17,13 @@ namespace HPEngine.Input
         // it unless the view accepts the first mouse. Set before the window gets mouse events.
         public static void Init() => SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
+        // macOS: if Apply(w, true) ran before the window actually had input focus (common on startup while the
+        // launcher hands off activation or during fullscreen transition), remember to re-apply once focus arrives.
+        internal static bool PendingFocus { get; private set; }
+        // A capture has once completed (focus, relative mode, app active, window key): the launcher's hand-off is over.
+        // After it a pending capture no longer asks for activation while the launcher is frontmost (HPEngineProgram).
+        internal static bool EverCompleted { get; private set; }
+
         public static void Apply(SDL_Window* w, bool captured)
         {
             if (captured)
@@ -27,9 +34,37 @@ namespace HPEngine.Input
                 SDL_SetWindowRelativeMouseMode(w, false);
                 if (OperatingSystem.IsMacOS()) MacReleaseStuckMove(w);
                 if (!SDL_SetWindowRelativeMouseMode(w, true)) Log($"[Mouse] relative mode refused: {SDL_GetError()}");
+                bool ready = (SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0
+                    && SDL_GetWindowRelativeMouseMode(w)
+                    && (!OperatingSystem.IsMacOS() || MacIsActiveAndKey(w));
+                PendingFocus = OperatingSystem.IsMacOS() && !ready;
+                EverCompleted |= ready;
             }
-            else SDL_SetWindowRelativeMouseMode(w, false);
-            Log($"[Mouse] capture {(captured ? "on" : "off")}: relative {SDL_GetWindowRelativeMouseMode(w)}, focus {(SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0}");
+            else
+            {
+                PendingFocus = false;
+                SDL_SetWindowRelativeMouseMode(w, false);
+            }
+            Log($"[Mouse] capture {(captured ? "on" : "off")}: relative {SDL_GetWindowRelativeMouseMode(w)}, focus {(SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0}{(OperatingSystem.IsMacOS() ? $", activeKey {MacIsActiveAndKey(w)}" : "")}");
+        }
+
+        // Re-apply a deferred macOS capture as soon as the app is active and the window is key.
+        public static void RetryIfPending(SDL_Window* w)
+        {
+            if (!PendingFocus || !OperatingSystem.IsMacOS()) return;
+            if ((SDL_GetWindowFlags(w) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) == 0 || !MacIsActiveAndKey(w)) return;
+            Apply(w, true);
+            // The window had focus and was key: a capture still incomplete is a refused relative mode, not focus.
+            // One retry, not one (with its raise and log line) per loop pass.
+            PendingFocus = false;
+        }
+
+        public static bool MacIsActiveAndKey(SDL_Window* w)
+        {
+            IntPtr app = Msg(ObjcClass("NSApplication"), Sel("sharedApplication"));
+            if (app == IntPtr.Zero || MsgBool(app, Sel("isActive")) == 0) return false;
+            IntPtr nswindow = SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, IntPtr.Zero);
+            return nswindow != IntPtr.Zero && MsgBool(nswindow, Sel("isKeyWindow")) != 0;
         }
 
         // SDL 3 cocoa (SDL_cocoawindow.m windowWillMove / sendEvent): any NSWindowWillMoveNotification sets the listener's

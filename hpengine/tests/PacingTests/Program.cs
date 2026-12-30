@@ -21,11 +21,12 @@ static class Program
     {
         public int Frames, Ticks, Waited, Under, Stale; public double UnderMax, Delay;
         public List<double> Anim = new(), First = new(), Full = new();
+        public int[] Cadence;   // presented frames after the settle by the refreshes the one before stayed on the screen
         public double AnimP(double q) { var a = Anim.OrderBy(x => x).ToArray(); return a.Length == 0 ? 0 : a[Math.Min(a.Length - 1, (int)(q * a.Length))]; }
         public double Mean(List<double> l) => l.Count == 0 ? 0 : l.Average();
     }
     static Run Sim(double displayHz, double askedHz, Func<int, double> tickCost, Func<int, double> wakeLate, double seconds = 30, double logicHz = 60,
-        bool legacy = false, double take = 0.0008, double draw = 0.003, double settle = 6)
+        bool legacy = false, double take = 0.0008, double draw = 0.003, double settle = 6, bool phaseLock = false)
     {
         var res = new Run();
         var pacer = new FramePacer(logicHz, askedHz, everyRate: !legacy); var shown = new Shown(pacer.LogicStep); var vs = new VsyncModel(displayHz);
@@ -50,12 +51,14 @@ static class Program
                 if (post && !pacer.Interpolates && k > 0 && coreEnd > pacer.LastTick + pacer.LogicStep && now >= settle) res.Waited++;
                 if (post) { pacer.LogicDone(now); jobGrid = pacer.LastTick; if (!legacy) shown.Posted(now, jobGrid); coreEnd = t + tickCost(k); posted.Add(now); k++; jobPending = true; ticked = true; res.Ticks++; }
             }
+            if (phaseLock && !double.IsNaN(vs.SinceRefresh(t))) pacer.Vsync = new VsyncPhase(t - vs.SinceRefresh(t), 1 / displayHz);
             if (pacer.DrawNow(now, ticked))
             {
                 double frameAt = pacer.FrameTime(now), game, late = 0; float alpha;
                 if (legacy) { alpha = pacer.Alpha(now); game = pacer.Interpolates ? pacer.LastTick - (1 - alpha) * pacer.LogicStep : now; if (alpha >= 1 && pacer.Interpolates) game = pacer.LastTick; }
                 else { shown.Delay.Step(); alpha = shown.Alpha(frameAt, out game, out late); if (late > Shown.Late) shown.Underrun(late); }
                 t += draw;
+                if (now >= settle && res.Cadence is null) res.Cadence = (int[])vs.Stayed.Clone();
                 double w = vs.Present(t); clock.Acquired(t, t + w); t += w;
                 double shownAt = vs.LastShown;
                 if (now >= settle && newest >= 1)
@@ -83,6 +86,7 @@ static class Program
             t += Math.Max(0, wait) + wakeLate(iter++);
         }
         res.Delay = shown.Delay.Value;
+        res.Cadence = vs.Stayed.Zip(res.Cadence ?? new int[5], (all, early) => all - early).ToArray();
         return res;
     }
 
@@ -111,6 +115,75 @@ static class Program
         HP1.UEScript.UELevelRuntime.EndNoCollections();
         var mode = System.Runtime.GCSettings.LatencyMode;
         Check("collect: the region is closed for a save", mode != System.Runtime.GCLatencyMode.NoGCRegion);
+    }
+
+    // ── PHONES: "FRAME RATE" (UEFrameRate; FramePacing VsyncPhase) ──
+    static void PhoneRate()
+    {
+        // what a display offers, and what a saved value and the defaults select
+        static string O(params double[] modes) => string.Join(",", UEFrameRate.Offered(modes));
+        Check("rate: 120 Hz offers 30, 60, 120", O(120) == "30,60,120" && O(119.88) == "30,60,120", O(120));
+        Check("rate: 60 Hz offers 30, 60", O(60) == "30,60" && O(59.94) == "30,60", O(59.94));
+        Check("rate: 90 and 60 Hz modes offer 30, 60", O(60, 90) == "30,60", O(60, 90));
+        Check("rate: 90 Hz alone or 144 Hz alone offer nothing", O(90) == "" && O(144) == "" && O() == "", O(90) + "|" + O(144));
+        var offered = new[] { 30, 60, 120 };
+        // no install files: the value is only what was saved
+        UEConfig With(string v)
+        {
+            string ini = Path.Combine(Path.GetTempPath(), $"hpengine_rate_{Environment.ProcessId}.ini");
+            File.WriteAllText(ini, "");
+            var c = new UEConfig(new UEIniFile(ini), new UEIniFile(ini));
+            File.Delete(ini);
+            if (v is not null) c.Set(UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEFrameRate.Key, v);
+            return c;
+        }
+        Check("rate: HP3's default is 60, HP1's and HP2's 120", UEFrameRate.Selected(With(null), offered, UEFrameRate.Hp3Default) == 60
+            && UEFrameRate.Selected(With(null), offered, UEFrameRate.Hp1Default) == 120
+            && UEFrameRate.Selected(With(null), offered, UEFrameRate.Hp2Default) == 120);
+        Check("rate: a default the display lacks is lowered", UEFrameRate.Selected(With(null), new[] { 30, 60 }, UEFrameRate.Hp2Default) == 60);
+        Check("rate: a saved value is taken when offered", UEFrameRate.Selected(With("30"), offered, 60) == 30 && UEFrameRate.Selected(With("120"), offered, 60) == 120);
+        Check("rate: a saved value not offered, or nonsense, gives the default", UEFrameRate.Selected(With("120"), new[] { 30, 60 }, 60) == 60
+            && UEFrameRate.Selected(With("45"), offered, 60) == 60 && UEFrameRate.Selected(With("x"), offered, 60) == 60);
+        var saved = With(null); UEFrameRate.Save(saved, 30);
+        Check("rate: a pick is kept", UEFrameRate.Selected(saved, offered, 60) == 30);
+
+        // HP1 / HP2's loop: 60 ticks/s, the chosen rate on a faster display, late wakes, and a display a little off the
+        // nominal rate: with the phase every frame stays the same number of refreshes
+        foreach (var (display, rate, stay) in new[] { (120.0, 30.0, 4), (119.88, 30.0, 4), (120.0, 60.0, 2), (119.88, 60.0, 2), (60.0, 30.0, 2) })
+        {
+            var r = Sim(display, rate, _ => 0.006, i => 0.0001 + 0.0009 * (i * 7 % 10) / 10, phaseLock: true);
+            int all = r.Cadence.Sum(), good = r.Cadence[stay - 1];
+            Check($"rate {rate} on {display} Hz: every frame stays {stay} refreshes", all > 600 && good == all, $"{string.Join('/', r.Cadence)}");
+            Check($"rate {rate} on {display} Hz: one frame per {stay} refreshes", Math.Abs(r.Frames / 24.0 - display / stay) < 0.2, $"{r.Frames / 24.0:F2}/s");
+            Check($"rate {rate} on {display} Hz: ticks keep 60/s, no underrun", Math.Abs(r.Ticks / 30.0 - 60) < 0.2 && r.Under == 0 && r.Waited == 0, $"ticks {r.Ticks / 30.0:F2}/s, under {r.Under}");
+            // input: a tick's first picture is on screen at the latest one frame and two ticks after the loop posted it
+            Check($"rate {rate} on {display} Hz: input is shown within two ticks and a frame", r.First.Max() <= 2 / 60.0 + stay / display + 0.002, $"{r.First.Max() * 1000:F1} ms");
+            Console.WriteLine($"  rate {rate} on {display} Hz: refreshes per frame {string.Join('/', r.Cadence)}, delay {r.Delay * 1000:F1} ms, input first shown {r.Mean(r.First) * 1000:F1} ms");
+        }
+        // without the phase the same grid drifts across the refreshes: what the lock is for
+        var free = Sim(119.88, 60, _ => 0.006, i => 0.0001 + 0.0009 * (i * 7 % 10) / 10);
+        Check("rate: a grid without the phase is uneven (the case the lock removes)", free.Cadence[0] + free.Cadence[2] > 20, string.Join('/', free.Cadence));
+
+        // HP3's display clock: the same, and the tick queue it allows at a capped rate
+        foreach (var (display, rate, stay) in new[] { (120.0, 30.0, 4), (119.88, 60.0, 2), (120.0, 60.0, 2) })
+        {
+            var d = new DisplayClock(); var vs = new VsyncModel(display); vs.Present(1.0);
+            double t = 1.0031, end = t + 30; int frames = 0, i = 0; int[] early = null;
+            while (t < end)
+            {
+                if (!double.IsNaN(vs.SinceRefresh(t))) d.Vsync = new VsyncPhase(t - vs.SinceRefresh(t), 1 / display);
+                if (!d.Due(t)) { t = d.Next + 0.0001 + 0.0009 * (i++ * 7 % 10) / 10; continue; }
+                d.Take(t, 1 / rate); t += 0.004;
+                t += vs.Present(t); frames++;
+                if (frames == 30) early = (int[])vs.Stayed.Clone();
+            }
+            var cad = vs.Stayed.Zip(early, (a, b) => a - b).ToArray();
+            Check($"HP3 rate {rate} on {display} Hz: every frame stays {stay} refreshes", cad[stay - 1] == cad.Sum() && Math.Abs(frames / 30.0 - display / stay) < 0.2,
+                $"{string.Join('/', cad)}, {frames / 30.0:F2}/s");
+        }
+        Check("rate: HP3's tick queue without a cap is 3", DisplayClock.QueueMax(1 / 30.0, 1 / 90.0, false) == 3);
+        Check("rate: HP3's tick queue at 120 / 60 / 30", DisplayClock.QueueMax(1 / 120.0, 1 / 90.0, true) == 3
+            && DisplayClock.QueueMax(1 / 60.0, 1 / 90.0, true) == 4 && DisplayClock.QueueMax(1 / 30.0, 1 / 90.0, true) == 5);
     }
 
     static void Rule2()
@@ -470,7 +543,7 @@ static class Program
         vsm.Present(1.0 + 10 / 60.0);   // refreshes at 2.5 .. 9.5 steps: two take the queued frames, six find none
         Check("vsync model: refreshes with nothing queued are counted", vsm.Empty == 6, $"{vsm.Empty}");
         Check("vsync model: a frame is shown at the next refresh", Math.Abs(vsm.LastShown - (1.0 + 10.5 / 60.0)) < 1e-9, $"{vsm.LastShown}");
-        Collections(); Rule2();
+        Collections(); Rule2(); PhoneRate();
 
         // ── present rate (PresentClock): Steam Deck Game Mode, mode 90 Hz, gamescope presents 60 (author 2026-12-12) ──
         // Held acquires return on each 60 Hz refresh (±0.2 ms jitter): the rate is measured and replaces the mode's.
@@ -765,7 +838,7 @@ static class Program
             f1.Paused, new ViewFlashState(1, 2, 3, 4), f1.DrawWorld, f1.Reverb, f1.Views, f1.MeshPoses,
             new[] { 9 }, new UEGalaxyAudio.Playback[0], 5, new ActorViewSets(new Dictionary<int, int>(), new List<int[]>()),
             new CoronaInstance[0], f1.EnhancedVisuals, f1.Drawn, f1.DrawnTextures, new[] { 4 }, 0.25f, new[] { new[] { 1 } }, 3,
-            new Dictionary<string, string> { ["P.A00"] = "P.A01" }, pointerTracing: true, playerControl: true, pointerTracePoint: new TracePoint(true, 0.25f, -0.5f));
+            new Dictionary<string, string> { ["P.A00"] = "P.A01" }, pointerTracing: true, playerControl: true, pointerTracePoint: new TracePoint(true, 0.25f, -0.5f), playerOnBroom: true, skipButton: 1, duelSpells: 7, duelSpell: 2, duelAiming: true, loading: true, duelIcons: new[] { "P.Icon" }, lessonArrows: true);
         var fxm = Interp.Frame(f0, fx, 0.5f, 1 / 60f);
         var bare = new WorldFrame(0, null, null, default, null, default, null, null, 0);
         var lerped = new HashSet<string> { "Camera", "Particles", "Views", "Drawn", "DrawnTextures" };

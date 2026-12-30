@@ -216,6 +216,13 @@ next to the font and is embedded in the Launcher with it. The macOS Launcher bun
 Resources with it).
 https://github.com/CatharsisFonts/Cormorant
 
+## Touch button icons (game-icons.net) — CC BY 3.0
+
+Button icons by Delapouite and Lorc from game-icons.net (https://game-icons.net), licensed under CC BY 3.0
+(https://creativecommons.org/licenses/by/3.0/). Modified: recoloured, background removed, rasterised, outlined.
+The icons (jump-across, next-button, liberty-wing and plain-arrow by Delapouite, fairy-wand by Lorc) are on the touch controls'
+Jump, Skip and Cast buttons, in flight on Jump and on the arrows of the spell lesson; their outlines and the data made from them are in `hpengine/TouchIcons/` with a licence note, embedded in HPEngine.
+
 # Launcher for Windows and Linux
 
 `HPEngine Launcher.exe` (Windows) and `HPEngine-Launcher` (Linux) are single files that bundle the components below.

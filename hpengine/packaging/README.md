@@ -12,6 +12,7 @@ Steam Deck).
 | `../../.github/workflows/hpengine.yml` | CI: packaging tests, four RIDs, `--selftest-gpu` of the unpacked linux package on lavapipe |
 | `../tests/PackagingTests/` | tests (`dotnet run`) and red mutations (`redtest.sh`) |
 | `make_app.sh` | wraps a published `osx-arm64` directory into a plain `HP1.app` (game folder `HARRY_POTTER_US_` next to it, or `$HP1_GAME_ROOT`) — the local working build (`HP1_build/HP1.app`) (`publish.sh osx-arm64` + `make_app.sh`), not a release asset |
+| `make_phones.sh`, `../ios/build-ipa.sh` | the phones' release assets `HPEngine-ios.ipa` and `HPEngine-android.apk` (section "Phones: release assets") |
 | `make_launcher.sh` | release build: the packages above + `HP1Setup` in each, the Windows/Linux archives with the Launcher (`HPEngine-win-x64.zip`, `HPEngine-linux-x64.tar.gz`), and the macOS `HPEngine Launcher.app` / `HPEngine-Launcher-macOS.zip` (section "Launcher and HP1Setup") |
 | `../../launcher/` | `HP1Setup` (C#, checks and copies the player's game data, unpacks installers), `third_party.sh` (innoextract for the package), `Launcher.swift` (macOS app), `Desktop/` (Windows/Linux Launcher, Avalonia; `Desktop.Tests/`, `test_desktop.sh`), `icon.swift` (the Launcher's shield icon), `update_sign.swift` (update signing key and signatures), `us153.sha1`, `uk11.sha1`, `ru_ea.sha1`, `test_setup.sh`, `test_update.sh` (+ `*_redtest.sh`), `VERSION` |
 
@@ -178,8 +179,10 @@ removal reads as not installed), links are never followed. macOS: Trash; Windows
 
 **Updates.** Feed: the GitHub releases of `artemnikonov/hpengine` (`HPENGINE_RELEASES_URL` overrides it; `file://`
 works), newest first; drafts never; pre-releases only when this build is one (`launcher/VERSION` with a `-` suffix,
-Info.plist `HPEngineVersion`). The newest such release, if newer (`0.2.0-beta` < `0.2.0`), is offered; its asset whose
-name contains `Launcher` and ends in `.zip` is used with `<that name>.sig`. Integrity — chosen: an **Ed25519
+Info.plist `HPEngineVersion`). Only a release that carries this system's archive counts — macOS: the asset whose name
+contains `Launcher` and ends in `.zip`; Windows: `HPEngine-win-x64.zip`; Linux: `HPEngine-linux-x64.tar.gz` — any
+other (a phone-only one) is passed over for the next older one. The newest release that counts, if newer (`0.2.0-beta`
+< `0.2.0`), is offered; its archive is used with `<that name>.sig`. Integrity — chosen: an **Ed25519
 signature with the public key pinned into the app at build time** (`HPENGINE_UPDATE_KEY`, `launcher/update_sign.swift`;
 CryptoKit). A `.sha256` file in the same release only catches a broken download: whoever can change the release (a
 leaked GitHub token) changes both files, while the signing key never leaves the author's machine. The app is ad-hoc
@@ -193,6 +196,15 @@ the game or a setup runs (both run from inside the app). HPEngine is inside the 
 game update; game data, saves and settings stay in Application Support. The quarantine flag of a downloaded app is
 cleared on the bundle before HP1Setup/HPEngine run; from a translocated copy the Launcher asks to be moved to
 Applications first. Ad-hoc signed: the first start needs right-click → Open.
+
+**Phone-only fix releases.** Publish them as GitHub **pre-releases** with only `HPEngine-android.apk` /
+`HPEngine-ios.ipa`. Never as a normal release: Launchers up to 1.5.7 do not look at the assets and would announce it
+(a banner with "What's new", no Update button). The phone line ("Version X is out", `packaging/PhoneUpdates.cs`) takes
+the newest release that carries its own file, pre-releases included, drafts never.
+Tag (WIP, pending the author): the **next** version with `-mobile.N` — after 1.6.0: `v1.6.1-mobile.1`,
+`v1.6.1-mobile.2`, …, all below the later `v1.6.1`. `v1.6.0-mobile.1` does not work: semver puts it below `1.6.0`, so
+no 1.6.0 phone would be told. `launcher/VERSION` of the phone build is the tag without `v`. The feed is one page of 30
+releases: keep the newest desktop release within it.
 
 **Windows, Linux / Steam Deck — `HPEngine Launcher.exe` / `HPEngine-Launcher`** (`launcher/Desktop/`, C# + Avalonia 11.3.23,
 one self-contained single file, not trimmed: ~44 MB; WinExe, no console window). It finds `HPEngine` and `HP1Setup` in the
@@ -217,7 +229,7 @@ never overwrites; a failure or Cancel undoes only what the journal lists (DECISI
 in `<game>/Mods` with a checkbox and up/down per enabled mod, "Open Mods Folder"; it writes `<game>/HPEngineData/Mods.ini`
 (`[Mods]` + one `Enabled=<name>` per enabled mod, in order, a later mod wins; comments and other sections are kept).
 **Updates (Windows/Linux):** "Check for Updates" (and a check at start) reads the same GitHub feed with the same version rule as the macOS
-Launcher (pre-releases only for a pre-release build). The banner's **Update** downloads this platform's release archive
+Launcher (pre-releases only for a pre-release build; only a release with this platform's archive). The banner's **Update** downloads this platform's release archive
 (`HPEngine-win-x64.zip`, `HPEngine-linux-x64.tar.gz`) and its `<archive>.sig` — the same Ed25519 key and signature format as the macOS zip (the
 public key is pinned into the build, `-p:HPEngineUpdateKey` from `HPENGINE_UPDATE_KEY`) — and checks the signature **before a byte of the archive is
 opened**; then unpacks into `.hpengine-update/` next to the Launcher, checks the layout (Launcher + `HPEngine/`) and that the new Launcher's `--version`
@@ -280,6 +292,35 @@ same in an installed layout of another release, so an installed US 1.53 is expec
 — no EU hashes exist locally: it is installed as unverified, with its hashes to report; the Launcher UI,
 a real self-update from GitHub and the quarantine path of a browser-downloaded Launcher (need the author); HP1Setup
 on a Windows PC (the Windows package has been run under CrossOver only).
+
+## Phones: release assets
+
+```
+HPENGINE_UPDATE_KEY=<private key file> HPENGINE_ANDROID_KEYSTORE=<keystore> sh hpengine/packaging/make_phones.sh [--out DIR] [ios|android ...]
+```
+
+Default: both, into `.artifacts/phone-release/` (needs a Mac). The assets:
+
+| file | built by | signature |
+|---|---|---|
+| `HPEngine-ios.ipa` | `hpengine/ios/build-ipa.sh`: Release, device, **unsigned** (the user's sideloading tool signs it) | none inside |
+| `HPEngine-android.apk` | `hpengine/android/build-apk.sh` | the release keystore of `HPENGINE_ANDROID_KEYSTORE` (password: `HPENGINE_ANDROID_KEYSTORE_PASS`, else the Keychain item that script names) |
+| `<name>.sig` | `launcher/update_sign.swift`, the desktop archives' key and format | `HPENGINE_UPDATE_KEY`; without it no `.sig` and a warning |
+
+The phones do not update themselves (they only open the release page), so nothing on a phone checks the `.sig`; it is
+there for whoever wants to check a download, with the public key the desktop launchers carry. Version:
+`launcher/VERSION`; versionName / CFBundleShortVersionString without its `-` suffix, versionCode / CFBundleVersion =
+major·10000 + minor·100 + patch (`HPEngine.csproj`). Without `HPENGINE_ANDROID_KEYSTORE` the APK carries the debug
+key: never publish that one (an update signed with another key does not install over it); with it the script also
+refuses any certificate but the release one.
+
+Content checks: no game files or sources (`publish.sh --names`), no debug symbols or personal data of the build machine
+(`publish.sh --scan`), the version and identifier; iOS also: arm64 for iOS, no provisioning profile, no signature with a
+development team. Both are built with `-p:DebugType=none -p:DebugSymbols=false -p:PathMap=<repo>=/_/`. Limit: the
+assemblies inside the APK are compressed, so the scan reads this project's two as built (`HPEngine.dll`,
+`HP1.Core.dll`), not the packed copies.
+
+The phone apps' toolchains live in `.artifacts/` (`build-simulator.sh`, `build-apk.sh` headers).
 
 ## What was verified (Linux x64, .NET SDK 10.0.112)
 

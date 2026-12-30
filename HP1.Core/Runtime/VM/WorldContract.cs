@@ -153,7 +153,18 @@ namespace HP1.UEScript
         //        whether the player is in the spell lesson and whether he directly controls Harry; the touch overlay reads them.
         //   36 — WorldFrame.PointerTracePoint (NOT ORIGINAL, touch controls on Linux, 2026-12-25): where the drawing lesson's
         //        wand is in the view; the touch controls bring the wand under the finger.
-        public const int Version = 36;
+        //   37 — WorldFrame.PlayerOnBroom (NOT ORIGINAL, phone touch controls, author 2026-12-29): the player's pawn is a
+        //        BroomHarry; the touch controls' right-hand buttons are then Boost and Brake.
+        //   38 — WorldFrame.SkipButton (NOT ORIGINAL, touch controls, author 2026-12-29): the pad button that skips or
+        //        confirms right now (HP1 story-book page or picked-up letter, HP2 cut-scene), -1 when none; the touch Skip button reads it.
+        //        PointerTracing / PlayerControl: HP2's arrow-key spell lesson is control, not pointer tracing.
+        //   39 — WorldFrame.DuelSpells / DuelSpell / DuelAiming (NOT ORIGINAL, touch controls, author 2026-12-29): HP2's duel
+        //        for the three on-screen spell buttons: which spells can be picked, the picked one, AltFire taken.
+        //   40 — WorldFrame.Loading (NOT ORIGINAL, touch controls, author 2026-12-29): the frame is a Draw of LoadMap.
+        //   41 — WorldFrame.DuelIcons (NOT ORIGINAL, touch controls, author 2026-12-29): the spell selector's pictures.
+        //   42 — WorldFrame.LessonArrows (NOT ORIGINAL, touch controls, author 2026-12-30): HP2's spell lesson reads the
+        //        direction keys now; the touch controls show four arrow buttons.
+        public const int Version = 42;
 
         // Contract types. The order is fixed — it is also the print order.
         public static readonly Type[] Types =
@@ -884,14 +895,38 @@ namespace HP1.UEScript
                 "UEWorldFrameProducer.SetScreen (canvas = screen / scale before the step)", "NOT ORIGINAL (D-44 Interface Size, author 2026-11-08): UEConfig.UIScaleFor(H, [HPEngine] UIScaleStep)", "hpengine HudBatcher.Build",
                 ContractFieldStatus.Consumed, "hpengine HudBatcher.Build (the frame's HUD commands scaled by it)") },
             { "WorldFrame.PointerTracing", new ContractField(ContractFieldKind.Presentation,
-                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (D-91, iOS touch controls): the viewport actor's state is SpellLearning (Harry.uc state SpellLearning, entered by SpellLearnTrigger.uc GotoState('SpellLearning')); HP2 has no such state, never true there; false while the console's UWindow is up (UEInput.MenuActive)", "hpengine TouchControls.AppendOverlay",
-                ContractFieldStatus.Consumed, "hpengine TouchControls.AppendOverlay (a touch draws with the mouse instead of the sticks; iOS only)") },
+                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (D-91, iOS touch controls): HP1 and the viewport actor's state is SpellLearning (Harry.uc state SpellLearning, entered by SpellLearnTrigger.uc GotoState('SpellLearning')); false while the console's UWindow is up (UEInput.MenuActive). HP2's harry has the state too (hgame.harry.SpellLearning) but its lesson reads Button bSpellLesson*, not the mouse: false there", "hpengine TouchControls.AppendOverlay",
+                ContractFieldStatus.Consumed, "hpengine TouchControls.AppendOverlay (a touch draws with the mouse instead of the sticks)") },
+            { "WorldFrame.LessonArrows", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (touch controls, 2026-12-30): HP2, PlayerControl and the viewport actor's state is SpellLearning (hgame.harry, entered by StartSpellLearning from SpellLessonTrigger; PlayerInput there goes to CurrSpellLesson.PlayerInput, which reads bSpellLesson*)", "hpengine TouchControls.UpdateContext",
+                ContractFieldStatus.Consumed, "hpengine TouchControls (the four arrow buttons in the stick's place)") },
             { "WorldFrame.PlayerControl", new ContractField(ContractFieldKind.Presentation,
-                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (D-91, iOS touch controls): viewport actor alive, LevelInfo.Pauser empty, DrawWorld, not PointerTracing, myHUD.bCutSceneMode false, Player.Console UWindow not up (UEInput.MenuActive)", "hpengine TouchControls.AppendOverlay",
-                ContractFieldStatus.Consumed, "hpengine TouchControls.AppendOverlay (the touch sticks and buttons work only then; iOS only)") },
+                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (D-91, iOS touch controls): viewport actor alive, LevelInfo.Pauser empty, DrawWorld, not HP1's SpellLearning state, myHUD.bCutSceneMode false, Player.Console UWindow not up (UEInput.MenuActive)", "hpengine TouchControls.AppendOverlay",
+                ContractFieldStatus.Consumed, "hpengine TouchControls.AppendOverlay (the touch sticks and buttons work only then)") },
             { "WorldFrame.PointerTracePoint", new ContractField(ContractFieldKind.Presentation,
                 "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (touch controls, 2026-12-25): while PointerTracing, the Wand of the SpellLearnTrigger in state Draw whose Player is the viewport actor (SpellLearnTrigger.uc Draw: Wand.SetLocation(Cam.Location + (D >> Rotation))), in the frame camera's axes: X = right / forward, Y = up / forward", "hpengine TouchControls.UpdateContext",
                 ContractFieldStatus.Consumed, "hpengine TouchControls (a finger that lands away from the wand first moves the wand under it, as mouse motion)") },
+            { "WorldFrame.PlayerOnBroom", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (phone touch controls, author 2026-12-29): the viewport actor IsA BroomHarry, the class whose script reads bBroomBoost / bBroomBrake / bBroomAction (HP1 BroomHarry.uc and HP2 hgame.BroomHarry: PlayerInput, DeterminePrimaryAnim, PlayerWalking.PlayerMove)", "hpengine TouchControls.AppendOverlay",
+                ContractFieldStatus.Consumed, "hpengine TouchControls (a phone's Jump and Cast buttons are Boost and Brake then)") },
+            { "WorldFrame.SkipButton", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectSkipButton", "NOT ORIGINAL (touch controls, author 2026-12-29): the pad button that skips now, -1 none. HP1: PadSouth on a story-book page past its _MinTimeOnPage (FEStoryBookPage.KeyEvent Space); PadEast = Space while a picked-up letter waits (a baseScroll in state popstate, bCutSceneMode, not paused: it reads baseHarry.bSkipKeyPressed). HP2: PadEast = Enter = Button bSkipCutScene when harry.PlayerInput -> HPConsole.StartFastForward would act (bCutSceneMode, not bFastForwarding, a CutScene bPlaying that takes FastForward)", "hpengine TouchControls.AppendOverlay",
+                ContractFieldStatus.Consumed, "hpengine TouchControls (the Skip button is shown then and presses that button)") },
+            { "WorldFrame.DuelSpells", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectDuelSpells", "NOT ORIGINAL (touch controls, author 2026-12-29): HP2, the viewport actor has bInDuelingMode and not bDuelIsOver: bit k = harry.DuelSpells[k] is set (0 Rictusempra, 1 Mimblewimble, 2 Expelliarmus; hgame.harry.HandleDuelPlayerInput picks without any other test); 0 otherwise", "hpengine TouchControls.AppendOverlay",
+                ContractFieldStatus.Consumed, "hpengine TouchControls (the three duel spell buttons replace Jump and Cast while it is not 0)") },
+            { "WorldFrame.Loading", new ContractField(ContractFieldKind.Presentation,
+                "UELevelRuntime.RunLoadMapFade / UEWorldFrameProducer.BuildLevelInfoFrame", "NOT ORIGINAL (touch controls, author 2026-12-29): the frame is a Draw from inside LoadMap (its fade, HP2's LEVACT_Loading frame, HP1's DrawLevelInfo screen): the level does not tick and no input is read until the load ends", "hpengine TouchControls.UpdateContext",
+                ContractFieldStatus.Consumed, "hpengine TouchControls (no on-screen control is drawn, every finger is let go)") },
+            { "WorldFrame.DuelIcons", new ContractField(ContractFieldKind.Presentation,
+                "UEWorldFrameProducer.DuelIconsOf", "NOT ORIGINAL (touch controls, author 2026-12-29): while DuelSpells is not 0, per duel spell the texture path hgame.SpellSelector.RenderHudItemManager draws for it in this frame (the selected one's ...Sel texture, the others' plain ones; HPHud.managerSpellSelector's properties); empty otherwise", "hpengine TouchControls.UpdateContext",
+                ContractFieldStatus.Consumed, "hpengine TouchControls.AppendOverlay (the game's own spell picture on each duel button, drawn as the frame's HUD tile of that texture is)") },
+            { "WorldFrame.DuelSpell", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (touch controls, author 2026-12-29): harry.CurrentDuelSpell while DuelSpells is not 0, else -1", "hpengine TouchControls.UpdateContext",
+                ContractFieldStatus.Consumed, "hpengine TouchDuel (AltFire is sent only after the pick shows here)") },
+            { "WorldFrame.DuelAiming", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectWorld", "NOT ORIGINAL (touch controls, author 2026-12-29): while DuelSpells is not 0: harry.bIsAiming and HarryAnimChannel in state stateCasting (the test of hgame.harry.PlayerWalking.PlayerTick for a released AltFire to cast)", "hpengine TouchControls.UpdateContext",
+                ContractFieldStatus.Consumed, "hpengine TouchDuel (a tap holds AltFire until the cast began)") },
             { "WorldFrame.ActorViews", new ContractField(ContractFieldKind.Presentation,
                 "UEWorldFrameProducer.DirectRenderStep (DrawFrame)", "each frame of the tree draws its own Frame->Sprite list (Render.dll.c:1011-1014): frames that drew each actor", "hpengine SdlRenderer/SdlActors",
                 ContractFieldStatus.Consumed, "hpengine SdlRenderer.DrawActors (actor batch only in passes of its view set)") },

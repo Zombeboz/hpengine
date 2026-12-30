@@ -2,23 +2,29 @@
   <PropertyGroup>
     <!-- Windows: a GUI program, no console window next to the game (the run journal is a file, HPEngineData/logs). -->
     <OutputType>WinExe</OutputType>
-    <TargetFramework Condition="'$(BuildForIos)' != 'true'">net11.0</TargetFramework>
+    <TargetFramework Condition="'$(BuildForIos)' != 'true' and '$(BuildForAndroid)' != 'true'">net11.0</TargetFramework>
     <TargetFramework Condition="'$(BuildForIos)' == 'true'">net11.0-ios</TargetFramework>
+    <TargetFramework Condition="'$(BuildForAndroid)' == 'true'">net11.0-android</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>HPEngine</RootNamespace>
     <AssemblyName>HPEngine</AssemblyName>
+    <!-- Never resolve references from Xcode's trimmed iOS app on subsequent builds. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);ios/Build/**</DefaultItemExcludes>
     <!-- Server GC (dynamic heap count, the .NET default for it): the ephemeral GC's near-fixed cost (marking through the
          ~1 GB old generation's cards) is paid 8-30 times a minute instead of 200-420. Deck: GC pause 0.9-3.3 s/min ->
          0.06-0.14 (HP1/HP2), 1.9 -> 0.4 (HP3) (DECISIONS 2026-12-21 "Server GC"). -->
-    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ServerGarbageCollection Condition="'$(BuildForIos)' != 'true' and '$(BuildForAndroid)' != 'true'">true</ServerGarbageCollection>
+    <!-- The version: launcher/VERSION (the release tag without "v"), the desktop launcher's; the only number. The
+         engine reads it back at run time (packaging/AppVersion.cs). -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../launcher/VERSION').Trim())</Version>
     <TieredPGO>true</TieredPGO>
     <!-- JIT ramp of a fresh process (audit/perf_core_ceiling_2026-11-03.md, "perf/jit"): precompiled code from the
          first tick (composite R2R with the framework, publish only) and call counting from process start instead of
          after 100 ms; dynamic PGO still tiers the hot code up. -->
-    <PublishReadyToRun Condition="'$(BuildForIos)' != 'true'">true</PublishReadyToRun>
-    <PublishReadyToRunComposite Condition="'$(BuildForIos)' != 'true'">true</PublishReadyToRunComposite>
+    <PublishReadyToRun Condition="'$(BuildForIos)' != 'true' and '$(BuildForAndroid)' != 'true'">true</PublishReadyToRun>
+    <PublishReadyToRunComposite Condition="'$(BuildForIos)' != 'true' and '$(BuildForAndroid)' != 'true'">true</PublishReadyToRunComposite>
   </PropertyGroup>
   <PropertyGroup Condition="'$(BuildForIos)' == 'true'">
     <OutputType>Exe</OutputType>
@@ -28,7 +34,32 @@
     <!-- Preserve the runtime types and members inspected by the engine and its package reader. -->
     <TrimMode>copy</TrimMode>
   </PropertyGroup>
-  <ItemGroup Condition="'$(BuildForIos)' == 'true'">
+  <!-- Android (a spike, DECISIONS 2026-12-28 "Android target"): SDL's Java activity, its binding and libSDL3.so come from the
+       ppy.SDL3-CS package itself (lib/net8.0-android34.0, runtimes/android-arm64), the same SDL build the desktop runs. -->
+  <PropertyGroup Condition="'$(BuildForAndroid)' == 'true'">
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <!-- The .NET for Android minimum; Vulkan 1.0 exists from this level. -->
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>org.hpengine.android</ApplicationId>
+    <ApplicationTitle>Harry Potter</ApplicationTitle>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+  </PropertyGroup>
+  <!-- A phone's CFBundleShortVersionString / versionName: the same version without its "-" suffix; CFBundleVersion /
+       versionCode, which must be a number that grows: major * 10000 + minor * 100 + patch of it. -->
+  <PropertyGroup Condition="'$(BuildForIos)' == 'true' or '$(BuildForAndroid)' == 'true'">
+    <ApplicationDisplayVersion>$(Version.Split('-')[0])</ApplicationDisplayVersion>
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(ApplicationDisplayVersion)').Major), 10000)), $([MSBuild]::Multiply($([System.Version]::Parse('$(ApplicationDisplayVersion)').Minor), 100)))), $([System.Version]::Parse('$(ApplicationDisplayVersion)').Build)))</ApplicationVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BuildForAndroid)' == 'true'">
+    <!-- The Android SDK's implicit usings bring Android.Widget and Android.App type names into every file of the engine. -->
+    <Using Remove="Android.App;Android.Widget;Android.OS.Bundle" />
+    <!-- The test projects' build output (tests/*/bin: the SDL package's Linux libSDL3.so) is not the app's native code. -->
+    <AndroidNativeLibrary Remove="tests/**" />
+    <!-- A measurement aid: a file of NAME=value lines the app starts with (HPE_BUDGET=1, DOTNET_gcServer=1, ...). -->
+    <AndroidEnvironment Include="$(HpeAndroidEnvironment)" Condition="'$(HpeAndroidEnvironment)' != ''" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BuildForIos)' == 'true' or '$(BuildForAndroid)' == 'true'">
     <!-- TrimMode=copy alone still trims these on iOS (UELib's UPackage lost the constructor UnrealPackage.CreateObject
          activates); rooting keeps every type and member of the engine, Core and the package reader. -->
     <TrimmerRootAssembly Include="Eliot.UELib;HP1.Core;HPEngine" />
@@ -54,6 +85,36 @@
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')) And '$(BuildForIos)' != 'true')">
     <RuntimeHostConfigurationOption Include="System.GC.MaxHeapCount" Value="4" />
   </ItemGroup>
+  <!-- iOS: the collector's heap is reserved once, at start, as one block (1.5 GB small objects + 1.5 GB large + 128 MB
+       pinned). Without these limits the runtime's collector on iOS takes its heap in separate 128-256 MB segments wherever the
+       system places them; when one lands in the far part of the address space its bookkeeping for the span between them
+       reserves 4 GB of addresses, and an app without the extended-virtual-addressing entitlement (a free signing team
+       cannot have it) has about 6 GB in all: the next segment has no room and the game dies with OutOfMemoryException at
+       ~500 MB of heap while the system still gives 2.4 GB (iPhone 16 Pro Max, 2026-12-29: 8 of 10 starts of HP1 failed
+       within 15 s; with the limits 3 of 3 passed, heap 900 MB, 4 GB of addresses still free). The mechanism is read from
+       the process's address map, not from the runtime's source. A reservation that does not fit stops the runtime at start. -->
+  <ItemGroup Condition="'$(BuildForIos)' == 'true'">
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimitSOH" Value="1610612736" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimitLOH" Value="1610612736" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimitPOH" Value="134217728" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The phone's start screen (MobileShell.cs) speaks the launcher's words: its translation tables, as they are. -->
+    <Compile Include="../launcher/Desktop/Tr.cs" Link="Launcher/Tr.cs" />
+    <!-- ...its title serif (Cormorant Garamond Bold, SIL OFL 1.1, with its licence) and its pictures at full width (launcher/shots/wide). -->
+    <EmbeddedResource Include="../launcher/fonts/CormorantGaramond-Bold.ttf" LogicalName="HPEngine.fonts.CormorantGaramond-Bold.ttf" />
+    <EmbeddedResource Include="../launcher/fonts/OFL.txt" LogicalName="HPEngine.fonts.CormorantGaramond-OFL.txt" />
+    <!-- The touch buttons' icons: game-icons.net, CC BY 3.0 (TouchIcons/LICENSE.md), rasterised by tools/touch_icons.py -->
+    <EmbeddedResource Include="TouchIcons/touch_icons.sdf.z" LogicalName="HPEngine.TouchIcons.touch_icons.sdf.z" />
+    <EmbeddedResource Include="../launcher/shots/wide/*.jpg" LogicalName="HPEngine.shots.%(Filename)%(Extension)" />
+    <!-- "All licences" (MobileShell.About.cs): the repository's own texts. The public export moves public/* to its root. -->
+    <EmbeddedResource Include="../public/LICENSE" Condition="Exists('../public/LICENSE')" LogicalName="HPEngine.licences.LICENSE" />
+    <EmbeddedResource Include="../LICENSE" Condition="!Exists('../public/LICENSE')" LogicalName="HPEngine.licences.LICENSE" />
+    <EmbeddedResource Include="../public/THIRD_PARTY_NOTICES.md" Condition="Exists('../public/THIRD_PARTY_NOTICES.md')" LogicalName="HPEngine.licences.THIRD_PARTY_NOTICES.md" />
+    <EmbeddedResource Include="../THIRD_PARTY_NOTICES.md" Condition="!Exists('../public/THIRD_PARTY_NOTICES.md')" LogicalName="HPEngine.licences.THIRD_PARTY_NOTICES.md" />
+    <EmbeddedResource Include="../HP1.Core/Fonts/Philosopher-OFL.txt" LogicalName="HPEngine.licences.Philosopher-OFL.txt" />
+    <EmbeddedResource Include="../HP1.Core/Fonts/Belleza-OFL.txt" LogicalName="HPEngine.licences.Belleza-OFL.txt" />
+  </ItemGroup>
   <ItemGroup>
     <!-- Subsystem test projects are not part of the engine build. -->
     <Compile Remove="tests/**;packaging/r2r_generics/**" />
@@ -64,8 +125,9 @@
        (packaging/r2r_generics/Program.cs). Without them their first call is compiled by the JIT on the game's thread.
        HPE_R2R_GENERICS=0: built without (a measurement; delete obj/.../R2R first, a removed profile alone does not rebuild
        the image). -->
+  <!-- The desktop profile generator cannot load UIKit types from Microsoft.iOS (nor the Android binding). -->
   <Target Name="R2RGenerics" BeforeTargets="_PrepareForReadyToRunCompilation" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish"
-          Condition="'$(PublishReadyToRun)' == 'true' and '$(HPE_R2R_GENERICS)' != '0'">
+          Condition="'$(BuildForIos)' != 'true' and '$(BuildForAndroid)' != 'true' and '$(PublishReadyToRun)' == 'true' and '$(HPE_R2R_GENERICS)' != '0'">
     <PropertyGroup>
       <_R2RGenericsOut>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'generics.mibc'))</_R2RGenericsOut>
       <_R2RGenericsPrepare>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HPEngine.prepare.txt'))</_R2RGenericsPrepare>

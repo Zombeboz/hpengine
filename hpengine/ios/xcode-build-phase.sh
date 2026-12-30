@@ -12,7 +12,8 @@ esac
 
 # Xcode exports every build setting (PRODUCT_NAME, TARGET_NAME, ...); MSBuild would read them as properties.
 env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="${TMPDIR:-/tmp}" DEVELOPER_DIR="$DEVELOPER_DIR" \
-    HPENGINE_BUILD_ONLY=1 HPENGINE_IOS_BOOTSTRAP="${HPENGINE_IOS_BOOTSTRAP:-}" /bin/sh "$SRCROOT/hpengine/ios/build-simulator.sh" "$rid"
+    HPENGINE_BUILD_ONLY=1 HPENGINE_IOS_BOOTSTRAP="${HPENGINE_IOS_BOOTSTRAP:-}" HPENGINE_IOS_ANY_XCODE="${HPENGINE_IOS_ANY_XCODE:-}" \
+    HPENGINE_RELEASE="${HPENGINE_RELEASE:-}" /bin/sh "$SRCROOT/hpengine/ios/build-simulator.sh" "$rid"
 
 built_dir="$SRCROOT/.artifacts/ios-simulator/app"
 [ "$rid" = iossimulator-arm64 ] || built_dir="$SRCROOT/.artifacts/ios-simulator/app-$rid"

@@ -850,47 +850,29 @@ public sealed partial class MainWindow : Window
     void RefreshLanguageRow()
     {
         _loadingLanguage = true;
-        bool unavailable = false;   // a chosen language the data no longer has: the row stays, to choose another
+        bool visible = false;   // nothing to choose: no row (author 2026-12-28); the rule is GameLanguage.Menu's
         try
         {
-            List<string> labels; int index;
+            var root = !_hp2Tab && !_hp3Tab ? (Installed ? _game : null) : TabLanguageRoot;
+            var menu = root == null ? null : HPEngine.Packaging.GameLanguage.Menu(root, _hp2Tab || _hp3Tab ? TabLanguageData : null);
+            _languages = menu?.Languages.ToList() ?? new();
+            visible = menu?.Visible ?? false;
+            var labels = menu?.Labels.Select(l => l == HPEngine.Packaging.GameLanguage.UnavailableLabel ? Tr.F(l, menu.Unavailable) : Tr.T(l)).ToList()
+                ?? new List<string> { Tr.T(HPEngine.Packaging.GameLanguage.DefaultLabel) };
             if (!_hp2Tab && !_hp3Tab)
             {
-                _languages = Installed ? HPEngine.Packaging.GameLanguage.Available(_game) : new();
                 var editionDisplay = EditionLabel.Describe(_edition, _languages);
                 if (_languages.Count > 1) { _editionText.Text = editionDisplay.Name; _editionDetail.Text = editionDisplay.Detail; }
                 _editionDetail.IsVisible = _languages.Count > 1 && !Setup && editionDisplay.Detail != null;   // the Game card's note in Settings
-                string selected = HPEngine.Packaging.GameLanguage.Selected(_game);
-                labels = _languages.Select(l => Tr.T(l.Label)).Prepend(Tr.T(HPEngine.Packaging.GameLanguage.DefaultLabel)).ToList();
-                index = _languages.FindIndex(l => l.Code == selected) + 1;
-                if (!string.IsNullOrEmpty(selected) && index == 0) { labels.Add(Tr.F("Unavailable (%@)", selected)); index = labels.Count - 1; unavailable = true; }
             }
-            else
-            {
-                _editionDetail.IsVisible = false;
-                var root = TabLanguageRoot;
-                _languages = root == null ? new() : HPEngine.Packaging.GameLanguage.Available(root);
-                if (_languages.Count < 2)
-                {
-                    labels = _languages.Select(l => Tr.T(l.Label)).ToList();
-                    if (labels.Count == 0) labels.Add(Tr.T(HPEngine.Packaging.GameLanguage.DefaultLabel));
-                    index = 0;
-                }
-                else
-                {
-                    string selected = HPEngine.Packaging.GameLanguage.Selected(root, TabLanguageData);
-                    labels = _languages.Select(l => Tr.T(l.Label)).Prepend(Tr.T(HPEngine.Packaging.GameLanguage.DefaultLabel)).ToList();
-                    index = _languages.FindIndex(l => l.Code == selected) + 1;
-                    if (!string.IsNullOrEmpty(selected) && index == 0) { labels.Add(Tr.F("Unavailable (%@)", selected)); index = labels.Count - 1; unavailable = true; }
-                }
-            }
-            _language.ItemsSource = labels; _language.SelectedIndex = index;
+            else _editionDetail.IsVisible = false;
+            _language.ItemsSource = labels; _language.SelectedIndex = menu?.Index ?? 0;
             _language.IsEnabled = !_playing && !_running && labels.Count >= 2;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { _error = "Could not read game languages: " + e.Message; UpdateBanners(); }
         finally { _loadingLanguage = false; }
-        _languageRow.IsVisible = _languages.Count >= 2 || unavailable;   // nothing to choose: no row (author 2026-12-28)
+        _languageRow.IsVisible = visible;
         _modsRow.IsVisible = !_hp3Tab;   // HP3 has no Mods page (DECISIONS 2026-12-16)
         if (_hp2Tab || _hp3Tab) _startMapBox.IsVisible = false;   // Start map: HP1's
     }
@@ -1054,13 +1036,13 @@ public sealed partial class MainWindow : Window
             sw.IsCheckedChanged += (_, _) =>
             {
                 var on = sw.IsChecked == true; if (on == m.Enabled) return;
-                _mods.RemoveAt(idx); _mods.Insert(_mods.Count(x => x.Enabled), m with { Enabled = on });   // on: last of the enabled (wins); off: first of the disabled
+                ModsIni.Toggle(_mods, idx, on);
                 SaveMods();
             };
             var up = Chevron("Up_" + m.Name, "M3,8 L7,4 L11,8", m.Enabled && i > 0 && !_playing);
             var down = Chevron("Down_" + m.Name, "M3,4 L7,8 L11,4", m.Enabled && i < enabledCount - 1 && !_playing);
-            up.Click += (_, _) => { (_mods[idx - 1], _mods[idx]) = (_mods[idx], _mods[idx - 1]); SaveMods(); };
-            down.Click += (_, _) => { (_mods[idx + 1], _mods[idx]) = (_mods[idx], _mods[idx + 1]); SaveMods(); };
+            up.Click += (_, _) => { ModsIni.Swap(_mods, idx - 1, idx); SaveMods(); };
+            down.Click += (_, _) => { ModsIni.Swap(_mods, idx + 1, idx); SaveMods(); };
             var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
             // The apply order of an enabled mod (1 first; a higher number wins a file both have), as Launcher.swift orderLabel.
             if (m.Enabled) name.Children.Add(new TextBlock { Name = "ModOrder_" + m.Name, Text = (i + 1).ToString(), FontSize = 11, Foreground = Th.Dim, MinWidth = 12, VerticalAlignment = VerticalAlignment.Center });
@@ -1320,14 +1302,7 @@ public sealed partial class MainWindow : Window
     async Task ResetSettings()
     {
         if (!await Confirm("Reset settings?", "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.", "Reset")) return;
-        var data = Path.Combine(TabDataRoot, "HPEngineData");   // the selected tab's game (HP2, HP3: <HP2Data> / <HP3Data>)
-        foreach (var n in new[] { "Default.ini", "DefUser.ini" })   // the overlay HPEngine writes; the game's own ini files are never changed
-        {
-            var f = Path.Combine(data, n);
-            if (!File.Exists(f)) continue;
-            var bak = Path.Combine(data, "settings-backup"); Directory.CreateDirectory(bak);
-            File.Move(f, Path.Combine(bak, $"{n}.{DateTime.Now:yyyyMMdd-HHmmss}"), true);
-        }
+        HPEngine.Packaging.SettingsReset.Reset(TabDataRoot);   // the selected tab's game (HP2, HP3: <HP2Data> / <HP3Data>)
     }
 
     async Task ResetPad()

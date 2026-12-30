@@ -35,13 +35,15 @@ namespace HP1.UEScript
         readonly Hp1FontCatalog _fonts;
 
         // A plain viewport (headless, SetRes) has no interface scale: its canvas, world frame and screen are one size.
-        public void SetViewport(int x, int y) { _viewportX = x; _viewportY = y; _screenX = x; _screenY = y; _canvasScale = 1; _standardCanvasY = y; }
+        public void SetViewport(int x, int y) { _viewportX = x; _viewportY = y; _screenX = x; _screenY = y; _canvasScale = 1; _standardCanvasY = y; SafeLeft = 0; }
         // The window's pixel size before a step: Core picks the interface scale (NOT ORIGINAL, D-44 Interface Size:
         // UEConfig.UIScaleFor by the height and [HPEngine] UIScaleStep) and makes the canvas screen / scale. The scale
         // is read here once and travels with the frames built on that canvas (WorldFrame.CanvasScale).
         // Round UP: with an odd remainder (Retina 1257 / 2) rounding the canvas down gave 628·2 = 1256, and cutscene
         // bars drawn by script to the canvas edge left the bottom screen row open.
-        public void SetScreen(int screenW, int screenH)
+        // safeLeft: the screen pixels at the left edge outside the device's safe area (a phone's rounded corner or camera
+        // cut-out); 0 where the window has none.
+        public void SetScreen(int screenW, int screenH, int safeLeft = 0)
         {
             int scale = CanvasScaleFor(screenH);
             SetViewport((screenW + scale - 1) / scale, (screenH + scale - 1) / scale);
@@ -49,14 +51,18 @@ namespace HP1.UEScript
             _screenX = screenW; _screenY = screenH;
             int standard = UEConfig.UIScaleFor(screenH, 0);
             _standardCanvasY = (screenH + standard - 1) / standard;
+            SafeLeft = (safeLeft + scale - 1) / scale;
         }
         // The interface scale SetScreen picks for a window screenH pixels high (a frontend prepares the native fonts' glyph
         // pages at it before the first SetScreen: the first level's prepare comes before the first step).
-        public static int CanvasScaleFor(int screenH) => UEConfig.UIScaleFor(screenH, UEConfig.Global?.UIScaleStep ?? 0);
+        public static int CanvasScaleFor(int screenH) => UEConfig.UIScaleFor(screenH, UEConfig.Global?.UIScaleStep ?? UEConfig.UIScaleDefault);
         int _canvasScale = 1, _screenX, _screenY, _standardCanvasY;
         // The canvas height the Standard Interface Size step makes on this screen (the canvas height itself without an interface
         // scale): HP2's HUD scale is capped at it (NOT ORIGINAL, DECISIONS 2026-12-18 "HP2 HUD scale", UEPortScriptOverrides.Hp2Hud).
         public int StandardCanvasY => _standardCanvasY;
+        // SetScreen's safeLeft in canvas pixels, rounded up: the place of HP2's health bolts (NOT ORIGINAL, DECISIONS 2026-12-29
+        // "Phones: HP2's health bolts", UEPortScriptOverrides.Hp2Hud).
+        public int SafeLeft { get; private set; }
 
         // THE WORLD FRAME IS THE WINDOW, NOT THE CANVAS. Shipped DrawWorld gets the viewport's FSceneNode (Engine.dll.c
         // 117935-117939), the same size as the canvas, i.e. the window pixels. D-44 scales only the interface: the canvas
@@ -169,6 +175,8 @@ namespace HP1.UEScript
         // Whether Render->DrawWorld ran in the last frame (frame gate and
         // Console.bNoDrawWorld) — observable for fixtures.
         public bool LastDrawWorld;
+        // The Draw is LoadMap's own (UELevelRuntime.RunLoadMapFade sets it around its frames): WorldFrame.Loading.
+        public bool LoadMapDraw;
         // Inputs of the last frame's DrawWorld gate: frame size and bNoDrawWorld.
         public (int X, int Y, bool NoDrawWorld) LastDrawWorldGate;
         // Render FGlobalRandoms (Render.dll 0x10b6716c): lives for the whole process.
@@ -730,6 +738,8 @@ namespace HP1.UEScript
             long secT = System.Diagnostics.Stopwatch.GetTimestamp();
             DirectChildFrames = ChildShadowUpdates = 0;
             EnhancedVisuals = UEConfig.Global?.VisualModeIsOriginal != true;   // before the particle step of this frame (AdvanceNewborn)
+            UEImageQuality.Publish(UEConfig.Global);   // NOT ORIGINAL, handheld only: the frontend's world pass size (no Core reader)
+            UEFrameRate.Publish(UEConfig.Global);      // NOT ORIGINAL, handheld only: the frontend's present rate (no Core reader)
             _cameraCache = WorldFrameProjector.ProjectCamera(interp, player, out UEObject viewActor);
             int viewCut = ViewCut.Resolve(viewActor, player, tick);   // NOT ORIGINAL, render only: this frame's view against the last frame's
             DrawPrecache?.Invoke(interp);   // UGameEngine::Draw: the precache branch right after PlayerCalcView
@@ -1090,7 +1100,8 @@ namespace HP1.UEScript
                 UseTranslatedRenderPass ? null : _actorViewSets ?? ActorViewSets.From(_actorViews), _coronas, EnhancedVisuals,
                 UseTranslatedRenderPass ? null : _drawn, UseTranslatedRenderPass ? null : _drawnTextures,
                 Audio?.LastCallStops, mixDt, UseTranslatedRenderPass ? null : _drawOrder, _canvasScale, _textureFrames,
-                _canvasCorpses.Count > 0 ? _canvasCorpses.ToArray() : null);
+                _canvasCorpses.Count > 0 ? _canvasCorpses.ToArray() : null, LoadMapDraw,
+                DuelIconsOf(player, LoadMapDraw ? 0 : WorldFrameProjector.ProjectDuelSpells(player)));
             _frameCache.ALCommands = alCalls;
             _frameCache.Arrays = set;
             _frameCache.ScriptedTexels = TakeScriptedFrame();

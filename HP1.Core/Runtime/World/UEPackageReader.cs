@@ -47,7 +47,7 @@ namespace HP1.UEScript
         public UEPackageReader(string path)
         {
             PackageName = Path.GetFileNameWithoutExtension(path);
-            _data = File.ReadAllBytes(path);
+            _data = UEPackageBytes.Read(path);   // shared: never written
             var r = new RawReader(_data);
             if (r.UInt32() != 0x9e2a83c1) throw new InvalidDataException("not an Unreal package: " + path);
             _version = r.UInt16();

@@ -4,12 +4,55 @@
 // writes Core state; the overlay is frontend drawing only.
 //
 //   left part of the screen   floating movement stick (left stick) where the finger lands
-//   right part of the screen  floating camera stick (right stick); in menus it moves the cursor, as a pad's does.
+//   right part of the screen  Linux: floating camera stick (right stick); in menus it moves the cursor, as a pad's does.
 //                             Touch and hold still for a moment, then drag (in a spell lesson, any touch at once): the finger is the PC mouse with its left
 //                             button held (DefUser.ini LeftMouse=AltFire, Cast): the spell lesson's wand follows the finger,
 //                             so the pattern can be traced by dragging along it.
+//                             A phone (PhoneLook, from PR #49): the finger turns the camera directly, its travel sent as
+//                             mouse counts; there is no hold-then-drag there (it cast by accident under a resting
+//                             finger): the mouse with Cast held is a drag that starts on the Cast button, and a drag
+//                             from Jump turns the camera too. In a spell lesson any touch draws, as on Linux.
 //   bottom right              Jump (South / A) and Cast (West / X); in menus A clicks
-//   top left                  Menu (Start / Escape)
+//   top right                 Menu (Start / Escape), inside the device's safe area; in both hands (TouchLayout.cs)
+//
+//   below Menu                Skip, only while there is something to skip (WorldFrame.SkipButton; HP3: UEHp3TouchState):
+//                             a cut-scene of HP2 / HP3, HP1's story-book page and picked-up letter, HP3's creature (leave
+//                             it). It presses the pad button Core names (B = Enter in HP2 / HP3; Space: A on the story
+//                             book, B on the letter). It has
+//                             Menu's size and follows its place (TouchLayout.Circle; author 2026-12-29).
+//
+// HP2's duel (WorldFrame.DuelSpells is not 0; author 2026-12-29, design C): Jump and Cast give way to one button per duel
+// spell Core names: attack (Rictusempra) in Jump's place, the shield (Expelliarmus) in Cast's, the second spell
+// (Mimblewimble) above and between them (default places, derived from Jump's and Cast's, so a moved or mirrored layout
+// carries them along until the player places them in the editor: TouchLayout's Attack, Second, Shield). A touch picks that spell and casts it: hold = charge,
+// lift = fire, the shield in one tap. What is sent and in which order: TouchDuel.cs. They return to Jump and Cast when
+// the duel ends. Each shows the game's own picture of its spell, the one the duel's spell selector draws (WorldFrame.DuelIcons,
+// drawn as the frame's HUD tile of that texture is; nothing of the game is bundled) over a tinted disc.
+//
+// HP2's spell lesson (WorldFrame.LessonArrows; author 2026-12-30), a phone's: its lesson reads only the four direction
+// keys, so four arrow buttons stand in a cross (TouchLayout's Lesson part: where the stick stands until moved, moved and
+// sized as one control in the editor, kept inside the safe area) and nothing else is shown but Menu. A held arrow is the
+// pad's d-pad direction held, which HP2's pad defaults bind to Button bSpellLesson* (UEInput.Gamepad.cs); two fingers are
+// two keys.
+//
+// The buttons carry white symbols (GlyphPixels: Jump, Cast, Skip and the lesson's arrows are icons of game-icons.net, CC BY 3.0 — a jumping
+// figure, a wand, a next-track sign; Menu three bars; no text, the same in every language), on Linux too (author 2026-12-29).
+// On a phone's broom (HP1 and HP2; WorldFrame.PlayerOnBroom, author 2026-12-29) the two right-hand buttons
+// keep place, size and colour and are HP1's mouse buttons there (its DefUser.ini RightMouse=jump | Button
+// bBroomBoost, LeftMouse=AltFire | Button bBroomBrake): the green one is Boost — the pad's Boost key (RB) with Jump still
+// held under it, because the Jump alias carries Button bBroomAction (the Snitch grab, the bump of Malfoy); the blue one
+// is Brake — the pad's Brake key (LB), without AltFire, as on a pad. Their symbols are two chevrons up and two down.
+// HP2's BroomHarry reads the same three bytes; its shipped mouse has no boost or brake, the pad defaults have.
+//
+// A phone's buttons and stick are where the player's TouchLayout puts them (the start screen's editor, TouchEditor.cs); its
+// defaults are the positions above, and Linux has only those. A phone's floating stick is tethered: its origin follows a
+// finger that went further than the stick's radius, so pulling back reverses at once; Linux's stays where the finger landed.
+//
+// A phone with a keyboard (an iPad's keyboard case; author 2026-12-29): the last input wins. A keyboard key pressed in
+// play (KeyboardKey: not the system's Back, volume, media or other system keys; not a held key's repeats) puts the
+// on-screen controls away: no stick or button is drawn or sent, a finger taps menus and draws the spell lesson (the state
+// Linux has with a physical gamepad, VirtualControls). A finger that lands in play brings them back and already acts as
+// what it landed on, as a finger does with a gamepad connected to a phone. A gamepad changes none of this.
 //
 // Linux (--touch-controls, or by itself when SDL reports a touch screen and a gamepad is connected at start — a Steam Deck):
 // with a physical gamepad no stick or button is drawn or sent; a finger taps menus and draws the spell lesson. In the lesson
@@ -26,22 +69,31 @@
 // All on the window thread: Feed from the event loop, Read through the pad read, AppendOverlay while building the frame.
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using HP1.UEScript;
 using HPEngine.Hud;
 using SDL;
 
 namespace HPEngine.Input
 {
-    public static class TouchControls
+    public static partial class TouchControls
     {
-        static readonly bool Ios = OperatingSystem.IsIOS();
+        // A phone build (iOS, Android); a test turns it on in a desktop build.
+        internal static bool Phone { get; set; } = UEHandheld.Device;
         internal static bool LinuxEnabled { get; set; }
-        public static bool Enabled => Ios || LinuxEnabled;
+        public static bool Enabled => Phone || LinuxEnabled;
+        // PR #49's touch scheme, a phone's only (author 2026-12-29): the Steam Deck / Linux --touch-controls behaviour the
+        // author accepted stays as it was, every difference below is behind this.
+        static bool PhoneLook => !LinuxEnabled;
         // Texture key the HUD pass resolves to its generated anti-aliased disc (SdlHudPass.HudTexture).
         public const string CircleTexture = "$touch-circle";
+        // Texture key of the buttons' symbols (GlyphPixels), one cell per Glyph in a row.
+        public const string GlyphTexture = "$touch-glyphs";
+        internal enum Glyph { None = -1, Jump, Cast, Menu, Boost, Brake, Skip, Wing, ArrowUp, ArrowDown, ArrowLeft, ArrowRight }
+        internal const int GlyphCount = 11;
 
-        enum Role { Move, Look, Draw, Jump, Cast, Menu, Pointer, None }
-        sealed class Finger { public Role Role; public float OX, OY, X, Y; public long Down; public bool Moved; }
+        enum Role { Move, Look, Draw, Jump, Cast, Menu, Skip, Spell, Arrow, Pointer, None }
+        sealed class Finger { public Role Role; public float OX, OY, X, Y; public long Down; public bool Moved; public int Spell, Arrow; }
 
         // Draw: a right-side finger that stayed within HoldSlop of where it landed for HoldSeconds. Its motion is sent as
         // mouse counts (MouseMotion -> InputStage.OnMouseMotion -> the MouseX/MouseY axes), so the game scales it exactly as
@@ -58,10 +110,25 @@ namespace HPEngine.Input
         // ponytail: the defaults (Speed 6, MouseSensitivity 3, DesiredFOV 90, FOVRatio 0.8) are the shipped values, not read
         // from the player's ini or the lesson actor; a mod that changes them shifts the finger-to-wand ratio at the default.
         const double HoldSeconds = 0.2;
+        // A phone's camera finger (PhoneLook): its travel in pixels becomes mouse counts, the game's default look speed for a
+        // pad (Core's UEInput.DefaultLookSpeed, per game) x PhoneLookCountsPerHeight for a drag as long as the screen is
+        // high, x the layout's Sensitivity (0.25 .. 3, the editor's slider). The game scales the counts as a mouse's
+        // (MouseSensitivity, the field of view).
+        // NOT ORIGINAL, the contributor's value (PR #49: "28f", no derivation given), TO BE TUNED ON DEVICES by the author;
+        // the one place the number lives.
+        const float PhoneLookCountsPerHeight = 28f;
+        static float LookPerPixel => UEInput.DefaultLookSpeed * PhoneLookCountsPerHeight / Unit * Layout.Sensitivity;
         static float HoldSlop => 0.02f * Unit;
         const float WandPerCountAtDefault = 6.0f * 0.01f * 20f * 3f * (90f * 0.01111f) * 30f / 64000f;   // = 0.0016873
         static float MousePerPixel => 1f / (0.8f * 0.5f / 0.75f * Unit * WandPerCountAtDefault);
         public static Action<float, float> MouseMotion;
+        // HP3 in flight (NOT ORIGINAL, author 2026-12-30): the movement stick's sideways is the original's Left / Right arrow
+        // keys (defuser.ini TURNLEFT / TURNRIGHT, a held key: one turn rate, no analog), not the pad's strafe, which the
+        // flight script overwrites. (right, down); the entry point sends the key. Held past the pad's stick dead zone
+        // (Core UEInput.JoystickAxis, 0.2), as the stick's directions are keys for a pad.
+        public static Action<bool, bool> ArrowKey;
+        const float StickKeyZone = 0.2f;
+        static int _turn;   // the arrow held: -1 Left, 1 Right, 0 none
         // Without direct control (a menu, a cut-scene): a finger is the menu's mouse at that point (InputStage.OnMenuTouch ->
         // Core UEInput.MenuTap, which does nothing when no menu is open): down, moved (null), up. Window pixels.
         public static Action<float, float, bool?> MenuPointer;
@@ -80,6 +147,30 @@ namespace HPEngine.Input
         // The frame's WorldFrame.PlayerControl: the sticks and Jump/Cast work only while the player directly controls Harry
         // (not in a cut-scene, menu, pause or lesson). Menu stays usable everywhere: without a pad it is the only way to the menu.
         static bool _control;
+        // The frame's WorldFrame.PlayerOnBroom: Core says the player flies the broom. A phone's Jump and Cast are then
+        // Boost and Brake (the comment at the top); Linux keeps its buttons.
+        static bool _broom;
+        static bool Broom => PhoneLook && _broom;
+        // UEHp3TouchState.Flying / CanFire (HP3, Buckbeak or the Draconifors dragon; DECISIONS 2026-12-30): a phone's Jump
+        // is the flap key with a wing on it; Linux keeps its buttons.
+        static bool _flying, _canFire;
+        static bool Flying => PhoneLook && _flying;
+        static bool NoCast => Flying && !_canFire;   // Buckbeak: Cast does nothing there, so it is not there
+        // The frame's WorldFrame.LessonArrows (HP2's spell lesson): a phone shows the four arrows in place of the stick.
+        static bool _arrows;
+        static bool Arrows => PhoneLook && _arrows;
+        // ELessonKey's order (up, down, left, right): the d-pad bit each sends and its symbol (an arrow pointing that way).
+        static readonly int[] ArrowPad = { UEInput.PadDPadUp, UEInput.PadDPadDown, UEInput.PadDPadLeft, UEInput.PadDPadRight };
+        static readonly Glyph[] ArrowGlyph = { Glyph.ArrowUp, Glyph.ArrowDown, Glyph.ArrowLeft, Glyph.ArrowRight };
+        // The frame's WorldFrame.SkipButton (HP3: UEHp3TouchState.SkipButton): the pad button that skips now, -1 none.
+        static int _skip = -1;
+        // The frame's WorldFrame.DuelSpells / DuelSpell / DuelAiming (HP2's duel), and the three buttons' sequencer.
+        static int _duelSpells, _duelSpell = -1;
+        static bool _duelAiming;
+        static readonly TouchDuel _duel = new();
+        static bool Duel => _duelSpells != 0;
+        static IReadOnlyList<string> _duelIcons = Array.Empty<string>();   // the frame's WorldFrame.DuelIcons
+        static bool _loading;   // the frame is a load's: nothing is drawn, nothing acts
         // The frame's WorldFrame.PointerTracePoint in window pixels: where the lesson's wand is drawn.
         static bool _wandValid;
         static float _wandX, _wandY;
@@ -103,16 +194,56 @@ namespace HPEngine.Input
         static bool _touchUsed;
         // Linux, turned on by itself (not by --touch-controls): never an on-screen gamepad, also if the gamepad goes away.
         internal static bool LinuxVirtualPad { get; set; } = true;
-        static bool VirtualControls => !LinuxEnabled || (LinuxVirtualPad && !_physicalPad);
+        // A phone: the last input in play was a keyboard key (the comment at the top).
+        static bool _keyboard;
+        static bool VirtualControls => LinuxEnabled ? LinuxVirtualPad && !_physicalPad : !_keyboard;
 
         // Layout in pixels from the screen size; the unit is the screen height.
         static float Unit => _h;
-        static float StickRadius => 0.12f * Unit;
-        static (float X, float Y, float R) JumpButton => (_w - 0.14f * Unit, _h - 0.15f * Unit, 0.085f * Unit);
-        static (float X, float Y, float R) CastButton => (_w - 0.34f * Unit, _h - 0.13f * Unit, 0.075f * Unit);
-        static (float X, float Y, float R) MenuButton => (0.07f * Unit, 0.07f * Unit, 0.045f * Unit);
-        static (float X, float Y) MoveRest => (0.22f * Unit, _h - 0.24f * Unit);
+        // The player's layout (a phone: the entry point loads the saved one, MobileShell.LoadTouchLayout / IosEntry); Linux never sets it: the defaults, the positions so far.
+        internal static TouchLayout Layout { get; set; } = new();
         static float MoveZoneRight => _w * 0.4f;
+        static float StickRadius => MoveRest.R;
+        static (float X, float Y, float R) JumpButton => Layout.Circle(TouchPart.Jump, _w, _h);
+        static (float X, float Y, float R) CastButton => Layout.Circle(TouchPart.Cast, _w, _h);
+        static (float X, float Y, float R) MenuButton => Layout.Circle(TouchPart.Pause, _w, _h);
+        static (float X, float Y, float R) MoveRest => Layout.Circle(TouchPart.Move, _w, _h);
+        // A duel spell's button: 0 attack, 1 the second spell, 2 the shield (TouchLayout: by default in Jump's place, above and
+        // between, in Cast's).
+        static (float X, float Y, float R) SpellButton(int spell) => Layout.Circle(TouchPart.Attack + spell, _w, _h);
+        static int SpellAt(float x, float y)
+        {
+            for (int k = 0; k < 3; k++) if ((_duelSpells & 1 << k) != 0 && Inside(SpellButton(k), x, y)) return k;
+            return -1;
+        }
+        static (float X, float Y, float R) SkipButton => Layout.Circle(TouchPart.Skip, _w, _h);
+        // The lesson's arrows (0 up, 1 down, 2 left, 3 right): around the cross's centre, a stick radius (at the cross's
+        // size) out (TouchLayout.Circle keeps the whole cross inside the safe area).
+        static (float X, float Y, float R) ArrowButton(int arrow)
+        {
+            var (x, y, cross) = Layout.Circle(TouchPart.Lesson, _w, _h);
+            float arm = cross / (1 + TouchLayout.ArrowSize), r = TouchLayout.ArrowSize * arm;
+            return (x + (arrow == 2 ? -arm : arrow == 3 ? arm : 0f), y + (arrow == 0 ? -arm : arrow == 1 ? arm : 0f), r);
+        }
+        static int ArrowAt(float x, float y)
+        {
+            for (int k = 0; k < 4; k++) if (Inside(ArrowButton(k), x, y)) return k;
+            return -1;
+        }
+
+        // The window's safe area for Menu's and Skip's default places (TouchLayout.SafeInsets). SDL reports it in window
+        // coordinates; it is kept as fractions, so it holds for the pixel size the overlay is laid out in.
+        internal static bool SafeAreaGiven;   // a check's --touch-safe-area
+        internal static unsafe void ReadSafeArea(SDL_Window* window)
+        {
+            if (window == null || SafeAreaGiven) return;
+            SDL_Rect safe; int ww, wh;
+            if (!SDL3.SDL_GetWindowSafeArea(window, &safe) || !SDL3.SDL_GetWindowSize(window, &ww, &wh) || ww <= 0 || wh <= 0) return;
+            var insets = ((float)safe.x / ww, (float)safe.y / wh, (float)(ww - safe.x - safe.w) / ww, (float)(wh - safe.y - safe.h) / wh);
+            if (insets == TouchLayout.SafeInsets) return;
+            TouchLayout.SafeInsets = insets;
+            Log?.Invoke(FormattableString.Invariant($"[Touch] safe area of the window {ww}x{wh}: left {safe.x}, top {safe.y}, right {ww - safe.x - safe.w}, bottom {wh - safe.y - safe.h}"));
+        }
 
         public static void Resize(int w, int h) { if (w > 0 && h > 0) { _w = w; _h = h; } }
 
@@ -133,6 +264,16 @@ namespace HPEngine.Input
                 return LinuxEnabled && PointerMotion((uint)e.motion.which, e.motion.x, e.motion.y, e.motion.xrel, e.motion.yrel);
             if (type is SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN or SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP)
                 return LinuxEnabled && PointerButton((uint)e.button.which, e.button.button, type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN, e.button.x, e.button.y);
+            if (type == SDL_EventType.SDL_EVENT_KEY_DOWN)
+            {
+                if (PhoneLook && _control && !_keyboard && !e.key.repeat && KeyboardKey(e.key.scancode))
+                {
+                    _keyboard = true;
+                    ReleaseVirtual();
+                    Log($"[Touch] on-screen controls put away: keyboard key {e.key.scancode}");
+                }
+                return false;
+            }
             if (type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST)
             {
                 foreach (var g in _fingers.Values) if (g.Role == Role.Pointer) MenuPointer?.Invoke(g.X, g.Y, false);   // no stuck click
@@ -154,17 +295,30 @@ namespace HPEngine.Input
                         _touchUsed = true;
                         SetPhysicalPad(physicalPadConnected());
                     }
-                    Role role = VirtualControls && Inside(MenuButton, x, y) ? Role.Menu
+                    else if (_keyboard && _control && !_tracing)
+                    {
+                        _keyboard = false;
+                        Log("[Touch] on-screen controls back: a finger in play");
+                    }
+                    Role role = _loading ? Role.None
+                        : VirtualControls && Inside(MenuButton, x, y) ? Role.Menu
+                        : VirtualControls && _skip >= 0 && Inside(SkipButton, x, y) ? Role.Skip
                         : _tracing ? Role.Draw
                         : !_control ? Role.Pointer
                         : !VirtualControls ? Role.None
-                        : Inside(JumpButton, x, y) ? Role.Jump
-                        : Inside(CastButton, x, y) ? Role.Cast
-                        : x < MoveZoneRight ? Role.Move : Role.Look;
+                        : Arrows ? ArrowAt(x, y) >= 0 ? Role.Arrow : Role.None
+                        : Duel && SpellAt(x, y) >= 0 ? Role.Spell
+                        : !Duel && Inside(JumpButton, x, y) ? Role.Jump
+                        : !Duel && !NoCast && Inside(CastButton, x, y) ? Role.Cast
+                        : (PhoneLook ? Layout.IsMovement(x, y, _w, _h) : x < MoveZoneRight) ? Role.Move : Role.Look;
                     if (LinuxEnabled && (role == Role.None || _fingers.ContainsKey(id)
                         || ((role is Role.Pointer or Role.Draw) && (Held(Role.Pointer) || Held(Role.Draw))))) break;
-                    _fingers[id] = new Finger { Role = role, OX = x, OY = y, X = x, Y = y, Down = System.Diagnostics.Stopwatch.GetTimestamp() };
+                    bool anchored = PhoneLook && role == Role.Move && !Layout.Floating;
+                    _fingers[id] = new Finger { Role = role, OX = anchored ? MoveRest.X : x, OY = anchored ? MoveRest.Y : y, X = x, Y = y, Down = System.Diagnostics.Stopwatch.GetTimestamp(), Spell = role == Role.Spell ? SpellAt(x, y) : -1, Arrow = role == Role.Arrow ? ArrowAt(x, y) : -1 };
+                    if (role == Role.Spell) _duel.Touch(_fingers[id].Spell);
                     if (role == Role.Pointer) MenuPointer?.Invoke(x, y, true);
+                    Note(role, "down", x, y);
+                    if (Phone && role == Role.Draw) StrokeFinger(e, _fingers[id], x, y, down: true, cancel: false);
                     if (LinuxEnabled && role == Role.Draw && _tracing)
                     {
                         if (!_loggedFinger) { _loggedFinger = true; Log($"[Touch] lesson: the first touch arrived as finger events (touch device {device}) at {x:F0},{y:F0}; wand {(_wandValid ? $"at {_wandX:F0},{_wandY:F0}" : "not placed yet")}"); }
@@ -175,16 +329,54 @@ namespace HPEngine.Input
                 case SDL_EventType.SDL_EVENT_FINGER_MOTION:
                     if (_fingers.TryGetValue(id, out var f))
                     {
-                        if (f.Role == Role.Look && !f.Moved && HeldStill(f) && (!LinuxEnabled || !Held(Role.Draw))) f.Role = Role.Draw;
-                        if (f.Role == Role.Draw) MouseMotion?.Invoke((x - f.X) * MousePerPixel, (y - f.Y) * MousePerPixel);
+                        if (Phone && f.Role == Role.Draw) StrokeFinger(e, f, x, y, down: false, cancel: false);
+                        if (!PhoneLook)
+                        {
+                            if (f.Role == Role.Look && !f.Moved && HeldStill(f) && !Held(Role.Draw)) f.Role = Role.Draw;
+                            if (f.Role == Role.Draw) MouseMotion?.Invoke((x - f.X) * MousePerPixel, (y - f.Y) * MousePerPixel);
+                            else if (f.Role == Role.Pointer) MenuPointer?.Invoke(x, y, null);
+                            else if (MathF.Abs(x - f.OX) > HoldSlop || MathF.Abs(y - f.OY) > HoldSlop) f.Moved = true;
+                        }
+                        else if (f.Role == Role.Draw)
+                        {
+                            // The stroke is one finger's: the first that travels past HoldSlop. Until then every drawing
+                            // finger sends its travel; after, the others send nothing (a resting thumb does not count,
+                            // whether it landed before the drawing finger or after).
+                            f.Moved |= !DrawOwned && (MathF.Abs(x - f.OX) > HoldSlop || MathF.Abs(y - f.OY) > HoldSlop);
+                            if (f.Moved || !DrawOwned) MouseMotion?.Invoke((x - f.X) * MousePerPixel, (y - f.Y) * MousePerPixel);
+                        }
+                        else if (f.Role == Role.Look) MouseMotion?.Invoke((x - f.X) * LookPerPixel, (y - f.Y) * LookPerPixel);
+                        else if (f.Role is Role.Cast or Role.Jump)
+                        {
+                            if (!f.Moved && (MathF.Abs(x - f.OX) > HoldSlop || MathF.Abs(y - f.OY) > HoldSlop)) f.Moved = true;
+                            if (f.Moved) MouseMotion?.Invoke((x - f.X) * LookPerPixel, (y - f.Y) * LookPerPixel);
+                        }
+                        else if (f.Role == Role.Move && Layout.Floating)
+                        {
+                            // Tether the floating origin to StickRadius behind the finger so pulling back stops or reverses immediately.
+                            float dx = x - f.OX, dy = y - f.OY;
+                            float dist = MathF.Sqrt(dx * dx + dy * dy);
+                            if (dist > StickRadius)
+                            {
+                                float pull = (dist - StickRadius) / dist;
+                                f.OX += dx * pull;
+                                f.OY += dy * pull;
+                            }
+                        }
                         else if (f.Role == Role.Pointer) MenuPointer?.Invoke(x, y, null);
-                        else if (MathF.Abs(x - f.OX) > HoldSlop || MathF.Abs(y - f.OY) > HoldSlop) f.Moved = true;
                         f.X = x; f.Y = y;
                     }
                     break;
                 default:
                     if (_fingers.TryGetValue(id, out var up) && up.Role == Role.Pointer) MenuPointer?.Invoke(x, y, false);
+                    if (up is { Role: Role.Spell }) _duel.Lift(up.Spell);
+                    bool cancel = type == SDL_EventType.SDL_EVENT_FINGER_CANCELED;
+                    if (up is not null) Note(up.Role, cancel ? "cancel" : "up", x, y);
+                    if (Phone && up is { Role: Role.Draw }) StrokeFinger(e, up, x, y, down: false, cancel);
                     _fingers.Remove(id);
+                    // the stroke's finger is gone: the others stop holding Cast, so the stroke ends with it
+                    if (up is { Role: Role.Draw, Moved: true })
+                        foreach (var g in _fingers.Values) if (g.Role == Role.Draw) g.Role = Role.None;
                     break;
             }
             return false;
@@ -324,11 +516,11 @@ namespace HPEngine.Input
         static bool HeldStill(Finger f) =>
             (System.Diagnostics.Stopwatch.GetTimestamp() - f.Down) >= HoldSeconds * System.Diagnostics.Stopwatch.Frequency;
 
-        // A right-side finger that has not moved becomes a drawing finger once held long enough, also without a motion event.
+        // Linux: a right-side finger that has not moved becomes a drawing finger once held long enough, also without a motion event.
         static void PromoteHeld()
         {
             foreach (var f in _fingers.Values)
-                if (f.Role == Role.Look && !f.Moved && HeldStill(f) && (!LinuxEnabled || !Held(Role.Draw))) f.Role = Role.Draw;
+                if (f.Role == Role.Look && !f.Moved && HeldStill(f) && !Held(Role.Draw)) f.Role = Role.Draw;
         }
 
         static (float X, float Y) Stick(Role role)
@@ -344,6 +536,16 @@ namespace HPEngine.Input
             return (0f, 0f);
         }
 
+        // A phone's drawing finger that has travelled: the stroke is its own.
+        static bool DrawOwned
+        {
+            get
+            {
+                foreach (var f in _fingers.Values) if (f.Role == Role.Draw && f.Moved) return true;
+                return false;
+            }
+        }
+
         static bool Held(Role role)
         {
             foreach (var f in _fingers.Values) if (f.Role == role) return true;
@@ -352,12 +554,25 @@ namespace HPEngine.Input
 
         static short Axis(float v) => (short)Math.Clamp((int)MathF.Round(v * 32767f), -32767, 32767);
 
+        // The keys of a keyboard, by SDL's scancode as the OS sent it: letters, digits, punctuation, Escape, Enter, F1..F12,
+        // the navigation block, the arrows and the keypad (A .. NONUSBACKSLASH), Ctrl, Shift and Alt. Not Android's Back
+        // (AC_BACK; SdlKeyMap makes it Escape for the game), volume, media, power and the other system keys, which a
+        // phone sends with no keyboard attached, nor the GUI (Command / Windows) key of the system's own shortcuts.
+        static bool KeyboardKey(SDL_Scancode sc) =>
+            sc is (>= SDL_Scancode.SDL_SCANCODE_A and <= SDL_Scancode.SDL_SCANCODE_NONUSBACKSLASH)
+                or (>= SDL_Scancode.SDL_SCANCODE_LCTRL and <= SDL_Scancode.SDL_SCANCODE_RALT and not SDL_Scancode.SDL_SCANCODE_LGUI);
+
+        // The on-screen controls went away under held fingers: the sticks and buttons let go.
+        static void ReleaseVirtual()
+        {
+            foreach (var f in _fingers.Values)
+                if (f.Role is Role.Move or Role.Look or Role.Jump or Role.Cast or Role.Menu or Role.Skip or Role.Arrow || (f.Role == Role.Draw && !_tracing))
+                    f.Role = Role.None;
+        }
+
         static void SetPhysicalPad(bool connected)
         {
-            if (LinuxEnabled && connected && !_physicalPad)
-                foreach (var f in _fingers.Values)
-                    if (f.Role is Role.Move or Role.Look or Role.Jump or Role.Cast or Role.Menu || (f.Role == Role.Draw && !_tracing))
-                        f.Role = Role.None;
+            if (LinuxEnabled && connected && !_physicalPad) ReleaseVirtual();
             _physicalPad = connected;
         }
 
@@ -375,24 +590,85 @@ namespace HPEngine.Input
             if (!Enabled || (LinuxEnabled && (!_touchUsed || (!LinuxVirtualPad && !_physicalPad && !Held(Role.Draw))))) return _physicalPad;
             if (!_physicalPad) { s = default; s.Type = "SDL_GAMEPAD_TYPE_STANDARD"; s.Faces = "A B X Y"; }
             var (mx, my) = Stick(Role.Move);
-            if (mx != 0f || my != 0f) { s.LeftX = Axis(mx); s.LeftY = Axis(my); }   // SDL axes: +Y is down, as the screen
-            PromoteHeld();
-            var (lx, ly) = Stick(Role.Look);
-            if (lx != 0f || ly != 0f) { s.RightX = Axis(lx); s.RightY = Axis(ly); }
-            if (Held(Role.Jump)) s.Buttons |= 1u << UEInput.PadSouth;
-            if (Held(Role.Cast) || Held(Role.Draw)) s.Buttons |= 1u << UEInput.PadWest;   // drawing holds Cast
+            if (mx != 0f || my != 0f) { s.LeftX = Flying ? (short)0 : Axis(mx); s.LeftY = Axis(my); }   // SDL axes: +Y is down, as the screen
+            int turn = !Flying ? 0 : mx < -StickKeyZone ? -1 : mx > StickKeyZone ? 1 : 0;
+            if (turn != _turn)   // a lifted finger, control taken and landing leave the stick at 0, so the key comes up
+            {
+                if (_turn != 0) ArrowKey?.Invoke(_turn > 0, false);
+                if (turn != 0) ArrowKey?.Invoke(turn > 0, true);
+                _turn = turn;
+            }
+            if (!PhoneLook)   // a phone's camera finger is mouse travel (Feed), not the right stick
+            {
+                PromoteHeld();
+                var (lx, ly) = Stick(Role.Look);
+                if (lx != 0f || ly != 0f) { s.RightX = Axis(lx); s.RightY = Axis(ly); }
+            }
+            if (Held(Role.Jump)) s.Buttons |= 1u << UEInput.PadSouth | (Broom ? 1u << UEInput.PadRightShoulder : 0u);   // the broom: Boost too
+            if (Held(Role.Cast)) s.Buttons |= 1u << (Broom ? UEInput.PadLeftShoulder : UEInput.PadWest);   // the broom: Brake
+            if (Held(Role.Draw)) s.Buttons |= 1u << UEInput.PadWest;   // drawing holds Cast
             if (Held(Role.Menu)) s.Buttons |= 1u << UEInput.PadStart;
+            if (_skip >= 0 && Held(Role.Skip)) s.Buttons |= 1u << _skip;
+            foreach (var f in _fingers.Values) if (f.Role == Role.Arrow) s.Buttons |= 1u << ArrowPad[f.Arrow];
+            if (Duel && _control) s.Buttons |= _duel.Step(_duelSpell, _duelAiming);   // one step a pad read
             return true;
         }
 
-        static void Disc(List<HudQuad> quads, float x, float y, float r, float red, float green, float blue, float a) =>
-            quads.Add(new HudQuad(x - r, y - r, x + r, y + r, 0, 0, 1, 1, red, green, blue, a,
-                HudBlend.AlphaBlend, false, CircleTexture, HudQuadSource.Fill, -1, smooth: true));
+        // Glyph: the symbol drawn white over the disc at GlyphAlpha (HP1/HP2's AppendOverlay; HP3's devices draw the discs only).
+        internal readonly record struct OverlayDisc(float X, float Y, float R, float Red, float Green, float Blue, float Alpha,
+            Glyph Glyph = Glyph.None, float GlyphAlpha = 0f, string Icon = null);   // Icon: a game texture's path drawn on the disc (a duel spell's), null none
+
+        // part: whose opacity the player set (TouchLayout.OpacityOf), the defaults' .7 being the colours' own alpha.
+        static float Fade(TouchPart part) => Layout.OpacityOf(part) / .7f;
+        static void AddDisc(List<OverlayDisc> discs, TouchPart part, float x, float y, float r, float red, float green, float blue, float a) =>
+            discs.Add(new OverlayDisc(x, y, r, red, green, blue, a * Fade(part)));
+
+        // A button: its disc and its symbol. The symbol's opacity (0.9, pressed 1, chosen by eye on the rendered
+        // picture, NOT ORIGINAL) follows the part's Opacity as the disc's does.
+        static void AddButton(List<OverlayDisc> discs, TouchPart part, float red, float green, float blue, float a, Glyph glyph, bool held)
+        {
+            var b = Layout.Circle(part, _w, _h);
+            discs.Add(new OverlayDisc(b.X, b.Y, b.R, red, green, blue, a * Fade(part), glyph, MathF.Min(1f, (held ? 1f : 0.9f) * Fade(part))));
+        }
+
+        static void AddSkip(List<OverlayDisc> discs)
+        {
+            if (_skip >= 0) AddButton(discs, TouchPart.Skip, 1f, 0.85f, 0.4f, Held(Role.Skip) ? 0.6f : 0.3f, Glyph.Skip, Held(Role.Skip));   // amber, chosen by eye (NOT ORIGINAL)
+        }
 
         // Linux updates this before polling events, while the Core thread is idle, so a release can be queued safely.
-        internal static void UpdateContext(int w, int h, bool tracing, bool control, HP1.UEScript.TracePoint wand = default, float fovAngle = 0f)
+        internal static void UpdateContext(int w, int h, bool tracing, bool control, HP1.UEScript.TracePoint wand = default, float fovAngle = 0f, bool broom = false, int skip = -1,
+            int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false, IReadOnlyList<string> duelIcons = null,
+            bool flying = false, bool canFire = false, bool arrows = false)
         {
             Resize(w, h);
+            _duelIcons = duelIcons ?? Array.Empty<string>();
+            // A frame of a load (WorldFrame.Loading; HP3: UEHp3TouchState.Loading): no input is read until it ends. Every
+            // finger lets go, and one that lands meanwhile is nothing (it must touch again when the level runs).
+            _loading = loading;
+            if (loading)
+                foreach (var f in _fingers.Values)
+                {
+                    if (f.Role == Role.Pointer) MenuPointer?.Invoke(f.X, f.Y, false);
+                    f.Role = Role.None;
+                }
+            _broom = broom;
+            _flying = flying; _canFire = canFire;
+            if (NoCast)   // the button went away under its finger: it lets go
+                foreach (var f in _fingers.Values) if (f.Role == Role.Cast) f.Role = Role.None;
+            if (duelSpells != _duelSpells || !control)   // the duel began or ended, a spell came or went, control lost: nothing stays held
+            {
+                foreach (var f in _fingers.Values) if (f.Role is Role.Spell || (duelSpells != _duelSpells && f.Role is Role.Jump or Role.Cast)) f.Role = Role.None;
+                _duel.Reset();
+            }
+            _duelSpells = duelSpells; _duelSpell = duelSpell; _duelAiming = duelAiming;
+            if (arrows != _arrows)   // the lesson's arrows came or went: what a finger held under the other set lets go
+                foreach (var f in _fingers.Values)
+                    if (f.Role == Role.Arrow || (PhoneLook && f.Role is Role.Move or Role.Jump or Role.Cast)) f.Role = Role.None;
+            _arrows = arrows;
+            _skip = skip;
+            if (skip < 0)   // nothing to skip any more: a held Skip lets go
+                foreach (var f in _fingers.Values) if (f.Role == Role.Skip) f.Role = Role.None;
             // The wand on the screen: the frame camera's horizontal field over the window's width (square pixels).
             _wandValid = wand.Valid && fovAngle > 0f && fovAngle < 180f;
             if (_wandValid)
@@ -415,41 +691,327 @@ namespace HPEngine.Input
             // Control lost (a cut-scene started, the menu opened): a held stick or button lets go.
             if (!control)
                 foreach (var g in _fingers.Values)
-                    if (g.Role is Role.Move or Role.Look or Role.Jump or Role.Cast) g.Role = Role.None;
+                    if (g.Role is Role.Move or Role.Look or Role.Jump or Role.Cast or Role.Arrow) g.Role = Role.None;
         }
 
-        // Drawn over the frame's 2D layer.
-        public static void AppendOverlay(List<HudQuad> quads, int w, int h, bool tracing, bool control)
+        // Shared overlay disc geometry for HP1/HP2 (HudQuad) and HP3 (iOS: UIKit views; Android: UE2GpuDevice.Touch.cs).
+        internal static void CollectOverlay(List<OverlayDisc> discs, int w, int h, bool tracing, bool control, bool broom = false, int skip = -1,
+            int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false, IReadOnlyList<string> duelIcons = null,
+            bool editing = false, bool flying = false, bool canFire = false, bool arrows = false)
         {
-            if (!LinuxEnabled) UpdateContext(w, h, tracing, control);
-            if (!Enabled || (LinuxEnabled ? !_touchUsed || !VirtualControls : _physicalPad && _fingers.Count == 0)) return;
+            discs.Clear();
+            if (!LinuxEnabled) UpdateContext(w, h, tracing, control, broom: broom, skip: skip, duelSpells: duelSpells, duelSpell: duelSpell, duelAiming: duelAiming, loading: loading, duelIcons: duelIcons, flying: flying, canFire: canFire, arrows: arrows);
+            if (loading) return;
+            if (!editing && (!Enabled || !VirtualControls || (LinuxEnabled ? !_touchUsed : _physicalPad && _fingers.Count == 0))) return;
             if (tracing || !control)
             {
                 foreach (var g in _fingers.Values)
-                    if (g.Role == Role.Draw) Disc(quads, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
-                var m = MenuButton;
-                Disc(quads, m.X, m.Y, m.R, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f);
+                    if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
+                AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+                AddSkip(discs);
                 return;
             }
-            foreach (var role in new[] { Role.Move, Role.Look })
+            if (Arrows)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    var b = ArrowButton(k);
+                    bool held = false;
+                    foreach (var g in _fingers.Values) if (g.Role == Role.Arrow && g.Arrow == k) held = true;
+                    discs.Add(new OverlayDisc(b.X, b.Y, b.R, 1, 1, 1, (held ? 0.5f : 0.2f) * Fade(TouchPart.Lesson), ArrowGlyph[k],
+                        MathF.Min(1f, (held ? 1f : 0.9f) * Fade(TouchPart.Lesson))));
+                }
+                AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+                AddSkip(discs);
+                return;
+            }
+            for (Role role = Role.Move; role <= (PhoneLook ? Role.Move : Role.Look); role++)   // a phone has no camera stick to draw
             {
                 Finger f = null;
                 foreach (var g in _fingers.Values) if (g.Role == role) { f = g; break; }
                 if (f is null)
                 {
-                    if (role == Role.Move) Disc(quads, MoveRest.X, MoveRest.Y, StickRadius, 1, 1, 1, 0.12f);   // where to touch
+                    // where to touch; the editor shows it as under a finger resting in its middle, disc and knob
+                    if (role == Role.Move) AddDisc(discs, TouchPart.Move, MoveRest.X, MoveRest.Y, StickRadius, 1, 1, 1, editing ? 0.15f : 0.12f);
+                    if (role == Role.Move && editing) AddDisc(discs, TouchPart.Move, MoveRest.X, MoveRest.Y, StickRadius * 0.45f, 1, 1, 1, 0.35f);
                     continue;
                 }
                 var (sx, sy) = Stick(role);
-                Disc(quads, f.OX, f.OY, StickRadius, 1, 1, 1, 0.15f);
-                Disc(quads, f.OX + sx * StickRadius, f.OY + sy * StickRadius, StickRadius * 0.45f, 1, 1, 1, 0.35f);
+                AddDisc(discs, TouchPart.Move, f.OX, f.OY, StickRadius, 1, 1, 1, 0.15f);
+                AddDisc(discs, TouchPart.Move, f.OX + sx * StickRadius, f.OY + sy * StickRadius, StickRadius * 0.45f, 1, 1, 1, 0.35f);
             }
             foreach (var g in _fingers.Values)   // a drawing finger: a blue ring under it (Cast is held)
-                if (g.Role == Role.Draw) Disc(quads, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
-            var jump = JumpButton; var cast = CastButton; var menu = MenuButton;
-            Disc(quads, jump.X, jump.Y, jump.R, 0.35f, 0.85f, 0.45f, Held(Role.Jump) ? 0.6f : 0.3f);   // Jump: green
-            Disc(quads, cast.X, cast.Y, cast.R, 0.45f, 0.6f, 1f, Held(Role.Cast) ? 0.6f : 0.3f);      // Cast: blue
-            Disc(quads, menu.X, menu.Y, menu.R, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f);              // Menu
+                if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
+            if (Duel)
+            {
+                // attack orange, the second spell violet, the shield light blue (by eye, NOT ORIGINAL)
+                for (int k = 0; k < 3; k++)
+                    if ((_duelSpells & 1 << k) != 0)
+                    {
+                        var (r, g, b) = k == 0 ? (1f, 0.55f, 0.25f) : k == 1 ? (0.7f, 0.45f, 0.95f) : (0.4f, 0.75f, 1f);
+                        var at = SpellButton(k);
+                        // the game's own picture of the spell (WorldFrame.DuelIcons); the disc behind it is the pressable place and shows the press
+                        float fade = Fade(TouchPart.Attack + k);
+                        discs.Add(new OverlayDisc(at.X, at.Y, at.R, r, g, b, (_duel.Held(k) ? 0.6f : 0.3f) * fade,
+                            Glyph.None, MathF.Min(1f, (_duel.Held(k) ? 1f : 0.9f) * fade), k < _duelIcons.Count ? _duelIcons[k] : null));
+                    }
+            }
+            else
+            {
+                AddButton(discs, TouchPart.Jump, 0.35f, 0.85f, 0.45f, Held(Role.Jump) ? 0.6f : 0.3f, Broom ? Glyph.Boost : Flying ? Glyph.Wing : Glyph.Jump, Held(Role.Jump));   // green
+                if (!NoCast)
+                    AddButton(discs, TouchPart.Cast, 0.45f, 0.6f, 1f, Held(Role.Cast) ? 0.6f : 0.3f, Broom ? Glyph.Brake : Glyph.Cast, Held(Role.Cast));    // blue
+            }
+            AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+            AddSkip(discs);
         }
+
+        // A phone's touch journal: each control finger's role as it goes down and lifts, taken by the game's tick, which
+        // prints it with what the pawn did ("[Touch] tick N Move down at ...: pawn at ..."). A journal line only.
+        static string _notes;
+        static void Note(Role role, string what, float x, float y)
+        {
+            if (!Phone || role == Role.None) return;
+            string line = FormattableString.Invariant($"{role} {what} at {x:F0},{y:F0}");
+            string was;
+            do was = Volatile.Read(ref _notes); while (Interlocked.CompareExchange(ref _notes, was is null ? line : was + "; " + line, was) != was);
+        }
+        internal static string TakeNotes() => Volatile.Read(ref _notes) is null ? null : Interlocked.Exchange(ref _notes, null);
+
+        // A phone's journal of a drawing stroke (the spell lesson; the author's "the touch hung" of 2026-12-29, whose journal
+        // had only the stroke's first and last point). One line a second while a drawing finger is down and one at the
+        // stroke's end. Counters only, nothing allocated between the lines. Feed (window thread, between ticks) fills the
+        // fingers' half, DrawTick (the thread that ran the tick) the game's; Feed never runs during a tick.
+        //   events, longest gap   the drawing fingers' events, the longest time between two: by SDL's time stamps (when the
+        //                         system reported them) and as they were taken from the queue;
+        //   wand ticks            ticks of the stroke whose frame has the lesson's wand (the lesson in Draw: a sample each);
+        //   wand still            the longest run of such ticks in which the finger moved and the wand did not;
+        //   drift                 the finger's travel less the wand's on the screen, both since the stroke's first tick with
+        //                         the wand (not since the down: the script spawns the wand off its place for one frame).
+        struct Stroke
+        {
+            public bool Open;
+            public Finger Who;   // whose travel the drift is: the stroke's first finger (or the next one, once that is gone)
+            public int Events, Ticks, WandTicks, Still, MaxStill, Cancels, Fingers;
+            public ulong Stamp;
+            public long Taken;
+            public double GapMs, TakenGapMs, MaxTickMs, Seconds, Printed, Drift, MaxDrift;
+            public float X, Y, TickX, TickY, FromX, FromY, WandFromX, WandFromY, WandX, WandY;
+            public bool HasFrom;
+            public int CancelTick, FingerTick, EdgeTick, LimitTick, LeftTick;   // the first of each, 0: none
+            public bool NewCancel, NewFinger, NewEdge;
+        }
+        static Stroke _stroke;
+
+        static void StrokeFinger(in SDL_Event e, Finger finger, float x, float y, bool down, bool cancel)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!_stroke.Open)
+            {
+                if (!down) return;
+                _stroke = new Stroke { Open = true, Who = finger, Stamp = e.common.timestamp, Taken = now, TickX = x, TickY = y };
+            }
+            else
+            {
+                if (e.common.timestamp > _stroke.Stamp) _stroke.GapMs = Math.Max(_stroke.GapMs, (e.common.timestamp - _stroke.Stamp) / 1e6);
+                _stroke.TakenGapMs = Math.Max(_stroke.TakenGapMs, (now - _stroke.Taken) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+                _stroke.Stamp = e.common.timestamp; _stroke.Taken = now;
+            }
+            _stroke.Events++;
+            int drawing = 0;
+            foreach (var f in _fingers.Values) if (f.Role == Role.Draw) drawing++;
+            if (down && drawing > 1) { _stroke.Fingers++; _stroke.NewFinger = true; }
+            if (cancel) { _stroke.Cancels++; _stroke.NewCancel = true; }
+            if (x <= 2 || y <= 2 || x >= _w - 2 || y >= _h - 2) _stroke.NewEdge = true;
+            if (finger != _stroke.Who && !finger.Moved && _fingers.ContainsValue(_stroke.Who)) return;
+            _stroke.Who = finger; _stroke.X = x; _stroke.Y = y;
+        }
+
+        // After a tick, with its frame's wand (WorldFrame.PointerTracePoint and the camera's field).
+        internal static void DrawTick(int tick, float dt, int width, HP1.UEScript.TracePoint wand, float fovAngle)
+        {
+            if (!Phone) return;
+            bool valid = wand.Valid && fovAngle > 0f && fovAngle < 180f;
+            float wx = 0f, wy = 0f;
+            if (valid)
+            {
+                float perTangent = UESceneNode.ProjZOf(width, fovAngle, false);
+                wx = wand.X * perTangent; wy = -wand.Y * perTangent;
+            }
+            if (!_stroke.Open) return;
+            _stroke.Ticks++;
+            _stroke.Seconds += dt;
+            _stroke.MaxTickMs = Math.Max(_stroke.MaxTickMs, dt * 1000.0);
+            if (_stroke.NewCancel && _stroke.CancelTick == 0) _stroke.CancelTick = tick;
+            if (_stroke.NewFinger && _stroke.FingerTick == 0) _stroke.FingerTick = tick;
+            if (_stroke.NewEdge && _stroke.EdgeTick == 0) _stroke.EdgeTick = tick;
+            bool held = Held(Role.Draw);
+            if (valid)
+            {
+                _stroke.WandTicks++;
+                // the lesson's limit: WandX/Y in -1 .. 1, drawn at x FOVRatio .8 (the shipped value, as MousePerPixel)
+                if (_stroke.LimitTick == 0 && (MathF.Abs(wand.X) > 0.7999f || MathF.Abs(wand.Y) > 0.7999f)) _stroke.LimitTick = tick;
+                bool moved = MathF.Abs(_stroke.X - _stroke.TickX) > 1f || MathF.Abs(_stroke.Y - _stroke.TickY) > 1f;
+                bool still = _stroke.HasFrom && MathF.Abs(wx - _stroke.WandX) < 0.01f && MathF.Abs(wy - _stroke.WandY) < 0.01f;
+                _stroke.Still = moved && still ? _stroke.Still + 1 : 0;
+                _stroke.MaxStill = Math.Max(_stroke.MaxStill, _stroke.Still);
+                _stroke.WandX = wx; _stroke.WandY = wy;
+                if (!_stroke.HasFrom) { _stroke.HasFrom = true; _stroke.FromX = _stroke.X; _stroke.FromY = _stroke.Y; _stroke.WandFromX = wx; _stroke.WandFromY = wy; }
+                float ex = (_stroke.X - _stroke.FromX) - (wx - _stroke.WandFromX), ey = (_stroke.Y - _stroke.FromY) - (wy - _stroke.WandFromY);
+                _stroke.Drift = Math.Sqrt(ex * ex + ey * ey);
+                _stroke.MaxDrift = Math.Max(_stroke.MaxDrift, _stroke.Drift);
+            }
+            else if (held && _stroke.WandTicks > 0 && _stroke.LeftTick == 0) _stroke.LeftTick = tick;
+            _stroke.TickX = _stroke.X; _stroke.TickY = _stroke.Y;
+            if (held && _stroke.Seconds - _stroke.Printed < 1.0) return;
+            _stroke.Printed = _stroke.Seconds;
+            _stroke.Open = held;
+            static string At(string what, int at) => at == 0 ? "" : $", {what} at tick {at}";
+            Log?.Invoke(FormattableString.Invariant($"[Touch] draw{(held ? "" : " end")}: tick {tick}, {_stroke.Seconds:F1} s, events {_stroke.Events}, longest gap {_stroke.GapMs:F0} ms (taken {_stroke.TakenGapMs:F0} ms), ticks {_stroke.Ticks} (longest {_stroke.MaxTickMs:F0} ms), wand ticks {_stroke.WandTicks}, wand still while the finger moved {_stroke.MaxStill} ticks, drift {_stroke.Drift:F0} px (max {_stroke.MaxDrift:F0}), cancels {_stroke.Cancels}, other fingers {_stroke.Fingers}")
+                + At("cancel", _stroke.CancelTick) + At("second finger", _stroke.FingerTick) + At("finger at the screen's edge", _stroke.EdgeTick)
+                + At("wand at its limit", _stroke.LimitTick) + At("lesson left Draw with the finger down", _stroke.LeftTick));
+        }
+
+        // The discs' texture: white with an anti-aliased edge in alpha, RGBA rows (HP1/HP2's 2D pass, HP3's device).
+        internal static byte[] DiscPixels(out int size)
+        {
+            const int cs = 128;
+            size = cs;
+            var disc = new byte[cs * cs * 4];
+            for (int y = 0; y < cs; y++)
+                for (int x = 0; x < cs; x++)
+                {
+                    float dx = x + 0.5f - cs / 2f, dy = y + 0.5f - cs / 2f;
+                    float a = Math.Clamp(cs / 2f - MathF.Sqrt(dx * dx + dy * dy), 0f, 1f);
+                    int o = (y * cs + x) * 4;
+                    disc[o] = disc[o + 1] = disc[o + 2] = 255; disc[o + 3] = (byte)(a * 255);
+                }
+            return disc;
+        }
+
+        // The buttons' symbols: GlyphCount cells of GlyphCell x GlyphCell in a row, RGBA rows, drawn over a button's disc
+        // (the cell is the disc's square): white, with a thin dark rim in alpha so that it also reads over a bright
+        // picture. No font, no text. Author 2026-12-29:
+        //   Jump, Cast, Skip,  icons of game-icons.net (CC BY 3.0; hpengine/TouchIcons/LICENSE.md): jump-across
+        //   Wing, ArrowUp,     (Delapouite), fairy-wand (Lorc), next-button, liberty-wing and, turned four ways for the
+        //   ArrowDown, Left,   lesson, plain-arrow (Delapouite), rasterised by tools/touch_icons.py into distance fields
+        //   Right              (the embedded touch_icons.sdf.z);
+        //   Menu, Boost, Brake own drawing: a few round-ended strokes (three bars; two chevrons up / down).
+        // Both kinds get the same white fill and rim from the distance to the shape's edge. The strokes' shapes and sizes
+        // are chosen by eye on the rendered picture (NOT ORIGINAL); their numbers are in 128ths of the cell.
+        const int GlyphCell = 256;
+        const float GlyphUnit = GlyphCell / 128f;
+        static readonly (float AX, float AY, float BX, float BY, float HalfWidth)[][] GlyphStrokes =
+        {
+            null,                                                                                                                // Jump: icon 0
+            null,                                                                                                                // Cast: icon 1
+            new[] { (41f, 44f, 87f, 44f, 5.5f), (41f, 64f, 87f, 64f, 5.5f), (41f, 84f, 87f, 84f, 5.5f) },                        // Menu: three bars
+            new[] { (40f, 60f, 64f, 36f, 6f), (64f, 36f, 88f, 60f, 6f), (40f, 90f, 64f, 66f, 6f), (64f, 66f, 88f, 90f, 6f) },    // Boost: two chevrons up
+            new[] { (40f, 38f, 64f, 62f, 6f), (64f, 62f, 88f, 38f, 6f), (40f, 68f, 64f, 92f, 6f), (64f, 92f, 88f, 68f, 6f) },    // Brake: two chevrons down
+            null,                                                                                                                // Skip: icon 2
+            null,                                                                                                                // Wing: icon 3
+            null,                                                                                                                // ArrowUp: icon 4
+            null,                                                                                                                // ArrowDown: icon 5
+            null,                                                                                                                // ArrowLeft: icon 6
+            null,                                                                                                                // ArrowRight: icon 7
+        };
+        static readonly int[] GlyphIcon = { 0, 1, -1, -1, -1, 2, 3, 4, 5, 6, 7 };   // the cell's icon in touch_icons.sdf.z, -1 own strokes
+        const int IconCount = 8;
+        const float GlyphRim = 3f * GlyphUnit, GlyphRimAlpha = 0.6f;
+
+        // tools/touch_icons.py's output: IconCount fields of GlyphCell x GlyphCell bytes, round(128 + 16 x distance to the
+        // shape's edge in pixels), negative inside.
+        static byte[] IconFields()
+        {
+            using var res = typeof(TouchControls).Assembly.GetManifestResourceStream("HPEngine.TouchIcons.touch_icons.sdf.z")
+                ?? throw new InvalidOperationException("the touch buttons' icons are not embedded (hpengine/TouchIcons/touch_icons.sdf.z)");
+            using var z = new System.IO.Compression.ZLibStream(res, System.IO.Compression.CompressionMode.Decompress);
+            var data = new byte[IconCount * GlyphCell * GlyphCell];
+            z.ReadExactly(data);
+            if (z.ReadByte() != -1) throw new InvalidOperationException("touch_icons.sdf.z is not IconCount cells of GlyphCell");
+            return data;
+        }
+
+        internal static byte[] GlyphPixels(out int width, out int height)
+        {
+            width = GlyphCell * GlyphCount; height = GlyphCell;
+            var px = new byte[width * height * 4];
+            byte[] icons = IconFields();
+            for (int g = 0; g < GlyphCount; g++)
+                for (int y = 0; y < GlyphCell; y++)
+                    for (int x = 0; x < GlyphCell; x++)
+                    {
+                        float d = float.MaxValue;   // distance to the symbol's edge, negative inside
+                        if (GlyphIcon[g] >= 0) d = (icons[(GlyphIcon[g] * GlyphCell + y) * GlyphCell + x] - 128) / 16f;
+                        else
+                            foreach (var (ax, ay, bx, by, hw) in GlyphStrokes[g])
+                            {
+                                float vx = (bx - ax) * GlyphUnit, vy = (by - ay) * GlyphUnit, wx = x + 0.5f - ax * GlyphUnit, wy = y + 0.5f - ay * GlyphUnit, len2 = vx * vx + vy * vy;
+                                float t = len2 > 0f ? Math.Clamp((wx * vx + wy * vy) / len2, 0f, 1f) : 0f;
+                                float ex = wx - vx * t, ey = wy - vy * t;
+                                d = MathF.Min(d, MathF.Sqrt(ex * ex + ey * ey) - hw * GlyphUnit);
+                            }
+                        float white = Math.Clamp(0.5f - d, 0f, 1f), rim = Math.Clamp(0.5f + GlyphRim - d, 0f, 1f) * GlyphRimAlpha;
+                        float a = white + (1f - white) * rim;   // white over the rim
+                        int o = (y * width + g * GlyphCell + x) * 4;
+                        px[o] = px[o + 1] = px[o + 2] = a > 0f ? (byte)MathF.Round(255f * white / a) : (byte)255;
+                        px[o + 3] = (byte)MathF.Round(255f * a);
+                    }
+            return px;
+        }
+
+        static readonly List<OverlayDisc> _overlayDiscs = new();
+
+        // The editor's controls (TouchEditor.cs): CollectOverlay's, as in play, with Skip there to be placed; broom or duel:
+        // that set of HP1's / HP2's; flight: HP3's, with the dragon's Cast.
+        internal static void CollectLayout(List<OverlayDisc> discs, int w, int h, bool broom, bool duel, bool flight = false, bool lesson = false) =>
+            CollectOverlay(discs, w, h, false, true, broom, lesson ? -1 : UEInput.PadEast, duel ? 7 : 0, editing: true, flying: flight, canFire: flight, arrows: lesson);
+
+        // Drawn over the frame's 2D layer.
+        public static void AppendOverlay(List<HudQuad> quads, int w, int h, bool tracing, bool control, bool broom = false, int skip = -1,
+            int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false,
+            IReadOnlyList<string> duelIcons = null, IReadOnlyList<HudQuad> hud = null, bool arrows = false)
+        {
+            CollectOverlay(_overlayDiscs, w, h, tracing, control, broom, skip, duelSpells, duelSpell, duelAiming, loading, duelIcons, arrows: arrows);
+            foreach (var d in _overlayDiscs)
+            {
+                quads.Add(new HudQuad(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R, 0, 0, 1, 1, d.Red, d.Green, d.Blue, d.Alpha,
+                    HudBlend.AlphaBlend, false, CircleTexture, HudQuadSource.Fill, -1, smooth: true));
+                if (d.Glyph != Glyph.None)
+                    quads.Add(new HudQuad(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R, (float)d.Glyph / GlyphCount, 0, ((float)d.Glyph + 1) / GlyphCount, 1,
+                        1, 1, 1, d.GlyphAlpha, HudBlend.AlphaBlend, false, GlyphTexture, HudQuadSource.Fill, -1, smooth: true));
+                if (d.Icon is not null && hud is not null)
+                    // The game's picture as this frame's HUD draws it (hud: the frame's built 2D quads): the tile of that
+                    // texture gives the texels' window, colour, blending and filter; only the place and size are the
+                    // button's. No such tile in the frame (the HUD is off): the disc alone.
+                    foreach (HudQuad q in hud)
+                        if (q.Source == HudQuadSource.Tile && q.Texture == d.Icon && q.X1 > q.X0 && q.Y1 > q.Y0)
+                        {
+                            float qw = q.X1 - q.X0, qh = q.Y1 - q.Y0, k = DuelIconSize * 2 * d.R / MathF.Max(qw, qh);
+                            quads.Add(new HudQuad(d.X - qw * k / 2, d.Y - qh * k / 2, d.X + qw * k / 2, d.Y + qh * k / 2, q.U0, q.V0, q.U1, q.V1,
+                                q.R, q.G, q.B, q.A, q.Blend, q.AlphaClip, q.Texture, HudQuadSource.Fill, -1, smooth: q.Smooth));
+                            break;
+                        }
+            }
+        }
+        // The last overlay's discs, for a snapshot's journal ([TouchHud], --shot with --touch-controls).
+        internal static void PrintOverlay()
+        {
+            foreach (var d in _overlayDiscs)
+                Console.WriteLine(FormattableString.Invariant($"[TouchHud] control {d.Glyph} {d.X:0.#},{d.Y:0.#} r {d.R:0.#} alpha {d.Alpha:0.###}"));
+        }
+        // The same journal: every part's place as this frame's size and safe area give it, the sets the frame does not show too
+        // (the editor's check holds its own places against these).
+        internal static void PrintLayout(int w, int h)
+        {
+            foreach (var (set, parts) in new[] { ("foot", TouchLayout.PlayParts), ("duel", TouchLayout.DuelParts), ("lesson", TouchLayout.LessonParts) })
+                foreach (var part in parts)
+                {
+                    var c = Layout.Circle(part, w, h);
+                    Console.WriteLine(FormattableString.Invariant($"[TouchHud] layout {set} {part} {c.X:0.#},{c.Y:0.#} r {c.R:0.#}"));
+                }
+        }
+        // A duel spell's picture: its longer side, of the disc's diameter (by eye, NOT ORIGINAL).
+        const float DuelIconSize = 0.8f;
     }
 }
