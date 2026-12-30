@@ -65,6 +65,8 @@ Neither is in an app store. If something is wrong, [open an issue](../../issues/
 | macOS 14 or newer, Intel | universal launcher; untested on a real Intel Mac |
 | Windows x64 | supported (D3D12) |
 | Linux x64 / Steam Deck | supported, natively on the Deck (no Proton; Vulkan) |
+| iOS / iPadOS 16 or newer | **beta**; tested on one iPhone, not on an iPad |
+| Android 7.0 or newer, 64-bit ARM, Vulkan | **beta**; run only in the emulator |
 
 **You need your own copy** of each game. **Editions.** The retail PC discs of all three games are supported, with the
 language choice they offer (English, French, German, Italian, Spanish, Portuguese, Dutch, Swedish, Norwegian, Danish,
@@ -74,7 +76,8 @@ Finnish, Polish, Czech, Russian, Japanese, Korean, Chinese); the Thai discs are 
 
 ## Highlights
 
-- **Native**: Apple Silicon and Intel Macs, Windows, Linux; no Wine, no emulator, no CD or SafeDisc check.
+- **Native**: Apple Silicon and Intel Macs, Windows, Linux, and iPhone, iPad and Android in beta; no Wine, no emulator,
+  no CD or SafeDisc check.
 - **The games' own code**: the shipped scripts run unchanged; the engine is rewritten from the original binaries and
   checked against them function by function and frame by frame. Logic, physics, timing and saves behave as in the original games.
 - **Modern displays**: any resolution, wide screen without stretching, sharp interface, smooth motion at high refresh
