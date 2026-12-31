@@ -53,8 +53,8 @@ namespace HPEngine
                 it.Draw = () =>
                 {
                     float r = 10 * k;
-                    if (it.Id == _focus) { Ring(it, r); Round(it.X, it.Y, it.W, it.H, r, pal.Mid, 1f); }
-                    if (chosen || it.Id == _focus) Round(it.X, it.Y, it.W, it.H, r, White, 0.10f);
+                    if (Focused(it)) { Ring(it, r); Round(it.X, it.Y, it.W, it.H, r, pal.Mid, 1f); }
+                    if (chosen || Focused(it)) Round(it.X, it.Y, it.W, it.H, r, White, 0.10f);
                     float cy = it.Y + it.H / 2;
                     Round(it.X + 12 * k, cy - 9 * k, 18 * k, 18 * k, 9 * k, chosen ? pal.Accent : White, chosen ? 1f : 0.5f, 2 * k);
                     if (chosen) Round(it.X + 16.5f * k, cy - 4.5f * k, 9 * k, 9 * k, 4.5f * k, pal.Accent, 1f);
@@ -72,6 +72,27 @@ namespace HPEngine
             float cw = Measure(cancel, px, false) + 44 * k;
             Items.Add(new Item { Id = "back", Label = cancel, X = x0 + w - 18 * k - cw, Y = fy, W = cw, H = 44 * k, Kind = Kind.Secondary });
             _focus ??= "row" + _list.Index;
+        }
+
+        // ── the start screen's own language (author 2026-12-30: "a list in Settings as on the desktop"): the launcher's
+        // "Launcher language" list — "System" and Tr.Codes, each in its own name; kept in the app's settings ─────────
+        const string UiLanguageKey = "ui-language";
+        static string _systemLanguage = "en";   // what the phone's entry point said the system prefers
+
+        // The saved choice (null: the system's).
+        static string UiChoice() => PlatformActions.Current.Settings(_documents).Get(UiLanguageKey) is string c && Array.IndexOf(Tr.Codes, c) >= 0 ? c : null;
+
+        static void OpenUiLanguages() =>
+            OpenList(Tr.T("Launcher language"), Tr.Choices.Select(Tr.ChoiceLabel).ToList(), Array.IndexOf(Tr.Choices, UiChoice()), "uilanguage", ChooseUiLanguage);
+
+        static string ChooseUiLanguage(int i)
+        {
+            string choice = Tr.Choices[i];
+            PlatformActions.Current.Settings(_documents).Set(UiLanguageKey, choice ?? "");
+            Tr.Lang = choice ?? _systemLanguage;
+            Say("ui language chosen", $"ui language: {choice ?? "the system's"} -> {Tr.Lang}");
+            Invalidate();
+            return null;
         }
 
         static void OpenLanguages()

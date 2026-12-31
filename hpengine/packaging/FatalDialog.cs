@@ -26,8 +26,9 @@ namespace HPEngine.Packaging
         public static bool WindowedGame(string[] args) => !args.Any(NotTheGame.Contains);
 
         // The dialog: only the windowed game, not under a Launcher, and not a run told to close itself (--quit-after:
-        // a bench with nobody to press OK).
+        // a bench with nobody to press OK) or to keep its window hidden (--hidden-game: a check's run; its dialog came up
+        // over the author's work, 2026-12-30).
         public static bool Wanted(string[] args) =>
-            WindowedGame(args) && !args.Contains(LauncherFlag) && !args.Contains("--quit-after");
+            WindowedGame(args) && !args.Contains(LauncherFlag) && !args.Contains("--quit-after") && !args.Contains("--hidden-game");
     }
 }

@@ -2,18 +2,12 @@
 // (launcher/Desktop is Avalonia, launcher/Launcher.swift is AppKit, and an app cannot start another process), so the
 // engine itself shows the start screen there: the three games, which of them are on the device, Play.
 //
-// Look (author 2026-12-28, variant B "one stage, two in the wings" of the mobile mockup): the selected game fills the
-// screen, its picture on the right two thirds fading into the game's dark base, its title in the launcher's serif in the
-// game's accent colour, a status line, Play; the two other games are small picture cards bottom right, three position
-// marks bottom left. The palette is the desktop launcher's (launcher/Desktop/MainWindow.cs Th.Use), the pictures are the
+// Look (author 2026-12-30, the redesign's variant B, MobileShell.Stage.cs): the desktop launcher's vocabulary — the three
+// games' tabs, "Settings", the title in the launcher's serif in the game's accent colour, a status line, Play, a panel of
+// rows, a footer — over the chosen game's picture, which covers the whole screen. Every control has its place from the
+// screen alone. The palette is the desktop launcher's (launcher/Desktop/MainWindow.cs Th.Use), the pictures are the
 // launcher's own at full width (launcher/shots/wide, read by Jpeg.cs), the words its translation tables (launcher/Desktop/Tr.cs).
-// The sizes below are the mockup's CSS pixels times `k` (the mockup's phone is 956 x 440, its tablet 900 wide).
-//
-// A tablet's arrangement (author 2026-12-29, the right-hand picture of the tablet mockup, 1180 x 885 CSS pixels): the
-// picture across the top 62 % fading down into the base, title, status and Play lower left, the two other games as two
-// larger cards with a status line stacked lower right. The mockup's settings rows under Play are not built (the settings
-// are in the games), so the text block stands on the cards' bottom line instead of the mockup's fixed top; no position
-// marks (the mockup has none). Which screen takes it: MobileShell.Arrange. Everything else is the phone's.
+// The sizes are the prototype's CSS pixels times `k` (its phone is 956 x 440, its tablet 1180 x 885).
 //
 // What it decides is the launcher's, by the launcher's own code (hpengine/packaging/LauncherPlay.cs, InstallRoot.cs):
 // which folder is which installed game, each game's Play arguments, HP2's front end (New Game / Load Game and the six
@@ -27,9 +21,10 @@
 // Input: a tap, a swipe, the mouse, the keyboard, a gamepad (PadMap's buttons; a held direction repeats at the menus'
 // pace, UEInput.NavRepeatDelay / NavRepeatInterval).
 //
-// "Options" (author 2026-12-29), top right: everything else the screen offers is in a sheet on the right (MobileShell.Sheet.cs:
-// the game's language and mods and its log; the editor of the on-screen controls, TouchEditor.cs, and About). Up from
-// Play reaches it, Down goes back; the pad's Start opens and closes the sheet. MobileShell.TouchEditor (a phone's entry
+// "Settings" (author 2026-12-29 as "Options"), top right: everything else the screen offers is in a sheet on the right
+// (MobileShell.Sheet.cs: the game's language and mods and its log; the editor of the on-screen controls, TouchEditor.cs,
+// and About). Up from Play reaches it, Down goes back and on to the rows; the pad's Start opens and closes the sheet.
+// The cursor's ring is drawn only after keyboard or gamepad input; a finger or the mouse hides it. MobileShell.TouchEditor (a phone's entry
 // point sets it): the sheet has a "Touch controls" row; a desktop has no such row.
 //
 // Entry: Program.RunMobileShell(documents, args, place, language) — the one call of a phone's entry point; on a desktop
@@ -45,6 +40,11 @@
 //   --mobile-shell-place <text>            where the player puts a game folder, as the sentence names it
 //   --mobile-shell-also <dir>              MobileShell.Also
 //   --mobile-shell-import <dir>            "Choose folder…" on a missing game's stage, the picker answering <dir> ("": closed)
+//   --mobile-shell-for <seconds>            the player's own loop, closed after that time (nothing scripted)
+//   --mobile-shell-reduce-motion           the system's "reduce motion" is on
+//   event drag=<x0>,<y0>,<x1>,<y1>,<steps> a finger's even path, one move a frame, and its lift
+//   event m-down|m-move|m-up=<x>,<y>       the mouse's button and way
+//   event snap=<png>                       the frame as it is; shot=<png> first ends a running transition or press
 //                                          event wait-import: holds the check's frames until the copy ended
 //   --mobile-shell-touch-layout <file>     the "Touch controls" item and editor, the layout kept in <file> (a phone's
 //                                          entry point keeps it itself)
@@ -152,8 +152,8 @@ namespace HPEngine
                 return game switch
                 {
                     1 => InstallRoot.IsHp1(dir) ? null : Lacks(dir, "HPBase.u"),
-                    2 => InstallRoot.IsHp2(dir) && InstallRoot.Hp2Valid(dir) ? null : Lacks(dir, "hgame.u", "Engine.dll", "Startup.int"),
-                    _ => Hp3Scope.Why(dir) is null ? null : Lacks(dir, InstallRoot.Hp3Exe),
+                    2 => InstallRoot.Hp2Valid(dir) ? null : Lacks(dir, "hgame.u", "Engine.dll"),
+                    _ => Hp3Scope.Why(dir) is null ? null : Lacks(dir, InstallRoot.Hp3Marker),
                 };
             }
             // a folder another program put on the shared storage and the system does not let the app read
@@ -206,18 +206,17 @@ namespace HPEngine
         {
             public static Rgb Hex(int v) => new(((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
         }
-        sealed record Palette(Rgb Top, Rgb Mid, Rgb Bottom, Rgb Title, Rgb Accent, Rgb OnAccent, Rgb Dim, Rgb Text);
+        // Glow, StripeA, StripeB: the desktop's glow top right and the footer's striped line.
+        sealed record Palette(Rgb Top, Rgb Mid, Rgb Bottom, Rgb Title, Rgb Accent, Rgb OnAccent, Rgb Dim, Rgb Text, Rgb Glow, Rgb StripeA, Rgb StripeB);
         static readonly Palette[] Palettes =
         {
-            new(Rgb.Hex(0x241A2C), Rgb.Hex(0x17121E), Rgb.Hex(0x0B090F), Rgb.Hex(0xE9BA67), Rgb.Hex(0xDDA953), Rgb.Hex(0x17121E), Rgb.Hex(0xC9C3D1), Rgb.Hex(0xF5F2F7)),
-            new(Rgb.Hex(0x16241F), Rgb.Hex(0x101A17), Rgb.Hex(0x080D0B), Rgb.Hex(0x9EDDBB), Rgb.Hex(0x6FC29A), Rgb.Hex(0x0C1612), Rgb.Hex(0xBFCEC7), Rgb.Hex(0xF2F6F4)),
-            new(Rgb.Hex(0x1B2230), Rgb.Hex(0x131824), Rgb.Hex(0x090B11), Rgb.Hex(0xB3CBEC), Rgb.Hex(0x8DB4E0), Rgb.Hex(0x0F1522), Rgb.Hex(0xBFC9DA), Rgb.Hex(0xF2F5FA)),
+            new(Rgb.Hex(0x241A2C), Rgb.Hex(0x17121E), Rgb.Hex(0x0B090F), Rgb.Hex(0xE9BA67), Rgb.Hex(0xDDA953), Rgb.Hex(0x17121E), Rgb.Hex(0xC9C3D1), Rgb.Hex(0xF5F2F7), Rgb.Hex(0xB03442), Rgb.Hex(0xA8323A), Rgb.Hex(0xDDA953)),
+            new(Rgb.Hex(0x16241F), Rgb.Hex(0x101A17), Rgb.Hex(0x080D0B), Rgb.Hex(0x9EDDBB), Rgb.Hex(0x6FC29A), Rgb.Hex(0x0C1612), Rgb.Hex(0xBFCEC7), Rgb.Hex(0xF2F6F4), Rgb.Hex(0x2F966A), Rgb.Hex(0x2F7A55), Rgb.Hex(0xB9C6BF)),
+            new(Rgb.Hex(0x1B2230), Rgb.Hex(0x131824), Rgb.Hex(0x090B11), Rgb.Hex(0xB3CBEC), Rgb.Hex(0x8DB4E0), Rgb.Hex(0x0F1522), Rgb.Hex(0xBFC9DA), Rgb.Hex(0xF2F5FA), Rgb.Hex(0x608AC8), Rgb.Hex(0x3A5A8C), Rgb.Hex(0xC9A24A)),
         };
-        static readonly Rgb White = new(1, 1, 1), OkDot = Rgb.Hex(0xBDEBB8), OffText = Rgb.Hex(0x9A96A3), CardStatusText = Rgb.Hex(0xD8D8E0);
-        // The stage's picture and the card's, per game (launcher/shots; the mockup's where it shows one).
+        static readonly Rgb White = new(1, 1, 1), OkDot = Rgb.Hex(0xBDEBB8);
+        // The stage's first picture per game (launcher/shots; the prototype's).
         static readonly string[] StageShot = { "hp1-norbert-charlie-moon", "hp2-dueling-club", "hp3-hagrid-buckbeak" };
-        static readonly string[] TabletShot = { "hp1-norbert-charlie-moon", "hp2-dueling-club", "hp3-express-viaduct" };   // a wide strip: the tablet mockup's for HP3
-        static readonly string[] CardShot = { "hp1-great-staircase-hall", "hp2-great-hall-students", "hp3-castle-facade" };
 
         // ── fonts and pictures ────────────────────────────────────────────────────────────────────────────────────
         static byte[] Resource(string name)
@@ -233,13 +232,17 @@ namespace HPEngine
         static (byte[] Rgba, int W, int H) Picture(string name)
         {
             if (!Pictures.TryGetValue(name, out var p))
-            {
-                long t0 = Stopwatch.GetTimestamp();
-                byte[] rgba = Jpeg.Decode(Resource("HPEngine.shots." + name + ".jpg"), out int w, out int h);
-                Pictures[name] = p = (rgba, w, h);
-                Console.WriteLine($"[Shell] picture {name}: {w}x{h}, read in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms");
-            }
+                // a phone's arrangement takes the 1920-wide set, a tablet's the 4K one (author 2026-12-30)
+                Pictures[name] = p = Loading.Remove(name, out var early) ? early.Result : ReadPicture(name, IsTablet(_w, _h, _pointsW, _pointsH));
             return p;
+        }
+
+        static (byte[] Rgba, int W, int H) ReadPicture(string name, bool tablet)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            byte[] rgba = Jpeg.Decode(Resource((name.StartsWith("editor.", StringComparison.Ordinal) ? "HPEngine." : tablet ? "HPEngine.shots." : "HPEngine.shots1920.") + name + ".jpg"), out int w, out int h);
+            Console.WriteLine($"[Shell] picture {name}: {w}x{h}, read in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms");
+            return (rgba, w, h);
         }
 
         static UETrueType[] Chain(bool serif)
@@ -275,14 +278,17 @@ namespace HPEngine
         static byte[] _px; static int _w, _h;
         static int _pointsW, _pointsH;   // the window in the system's points (a hidden check window: its pixels)
 
+        // Source over. A frame is opaque and stays so; on a cleared buffer the result is a premultiplied layer
+        // (MobileShell.Motion.cs).
         static void Blend(int x, int y, Rgb c, float a)
         {
             if (a <= 0f || (uint)x >= (uint)_w || (uint)y >= (uint)_h) return;
             int o = (y * _w + x) * 4;
-            if (a >= 1f) { _px[o] = (byte)(c.R * 255f + 0.5f); _px[o + 1] = (byte)(c.G * 255f + 0.5f); _px[o + 2] = (byte)(c.B * 255f + 0.5f); return; }
+            if (a >= 1f) { _px[o] = (byte)(c.R * 255f + 0.5f); _px[o + 1] = (byte)(c.G * 255f + 0.5f); _px[o + 2] = (byte)(c.B * 255f + 0.5f); _px[o + 3] = 255; return; }
             _px[o] = (byte)(_px[o] + (c.R * 255f - _px[o]) * a + 0.5f);
             _px[o + 1] = (byte)(_px[o + 1] + (c.G * 255f - _px[o + 1]) * a + 0.5f);
             _px[o + 2] = (byte)(_px[o + 2] + (c.B * 255f - _px[o + 2]) * a + 0.5f);
+            _px[o + 3] = (byte)(_px[o + 3] + (255f - _px[o + 3]) * a + 0.5f);
         }
 
         // A pixel centre's coverage by the rounded rectangle (x, y, w, h, radius r), anti-aliased over one pixel.
@@ -296,6 +302,7 @@ namespace HPEngine
         // border > 0: only that many pixels inside the edge.
         static void Round(float x, float y, float w, float h, float r, Rgb c, float a, float border = 0)
         {
+            if (_layoutOnly) return;
             for (int j = (int)MathF.Floor(y); j < (int)MathF.Ceiling(y + h); j++)
                 for (int i = (int)MathF.Floor(x); i < (int)MathF.Ceiling(x + w); i++)
                 {
@@ -342,6 +349,7 @@ namespace HPEngine
         // One line, its top at y; returns its width.
         static float Text(string s, float x, float y, int px, bool serif, Rgb c, float a = 1f)
         {
+            if (_layoutOnly) return Measure(s, px, serif);
             float pen = x;
             foreach (char ch in s)
             {
@@ -371,12 +379,13 @@ namespace HPEngine
         }
 
         // ── state ─────────────────────────────────────────────────────────────────────────────────────────────────
-        enum Page { Main, Sheet, Hp2, Hp2New, Hp2Load, Hp2Replace, Editor, About, Licences, List, Mods, ModsRemove, ResetSettings }
-        enum Kind { Primary, Secondary, Card, Small }   // Small: a pill of the top bar (or the sheet's "Done")
+        enum Page { Main, Sheet, Hp2New, Hp2Load, Hp2Replace, Editor, About, Licences, List, Mods, ModsRemove, ResetSettings, Saves, SavesReplace }
+        enum Kind { Primary, Secondary, Small }   // Small: a tab, "Settings", the update notice (or the sheet's "Done")
         sealed class Item
         {
             public string Id, Label; public float X, Y, W, H, R; public bool Enabled = true; public Kind Kind; public int Game;
             public Action Draw;   // a row drawn by its page, the cursor's ring included
+            public (float X, float Y, float W, float H)? Face;   // what lights up under a finger when it is not the whole item
             public bool Has(float px, float py) => px >= X && px < X + W && py >= Y && py < Y + H;
         }
 
@@ -391,6 +400,10 @@ namespace HPEngine
         static Hp2FrontEnd.Slot _replace;
         static readonly List<Item> Items = new();
         static string _focus;                  // the item the pad's cursor is on
+        static bool _ring;                     // the last input was a key's or the pad's: the cursor is shown
+        static bool Focused(Item it) => _ring && it.Id == _focus;
+        static void Cursor(bool shown) { if (_ring != shown) { _ring = shown; _dirty = true; } }
+        static bool Hp2Page => _page is Page.Hp2New or Page.Hp2Load or Page.Hp2Replace;
         static string[] _chosen;               // the engine's arguments once a game is started
         static bool _dirty = true, _quit;
         static (int L, int T, int R, int B) _safe;
@@ -412,7 +425,7 @@ namespace HPEngine
             _slots = now[1].Ready ? Hp2FrontEnd.Scan("", new Hp2FrontEnd.Files(Hp2FrontEnd.SaveDir(Beside(_documents))), Hp2FrontEnd.PortSave) : new();
             if (first) _sel = Math.Max(0, Array.FindIndex(now, g => g.Ready));
             if (first && _back >= 1 && _back <= now.Length && now[_back - 1].Ready) { _sel = _back - 1; Say("return", $"back from a game, on game {_back}"); }
-            if (_page is Page.Hp2 or Page.Hp2New or Page.Hp2Load or Page.Hp2Replace && !now[1].Ready) _page = Page.Main;
+            if (Hp2Page && !now[1].Ready) _page = Page.Main;
             _dirty = true;
         }
 
@@ -441,8 +454,10 @@ namespace HPEngine
             // the editor's sets, by the shoulders
             if (_page == Page.Editor) { if (by == "shoulder") StepSet(game - _sel, by); return; }
             if (_page != Page.Main || game == _sel || game < 0 || game > 2 || Copying) return;
-            _sel = game; _dirty = true; _playBlocked = null; Invalidate();
+            _sel = game; _dirty = true; _playBlocked = null; _focus = null; _mods = null;
             Say("select by " + by, $"stage: game {game + 1}, by {by}");
+            Feel(Tick.Change);
+            Settle(by);
         }
 
         static void Play(int game, string cmdline, string by)
@@ -462,13 +477,15 @@ namespace HPEngine
                 Page.Sheet => (Page.Main, "options"),
                 Page.About => (Page.Sheet, "about"),
                 Page.List => (_listFrom, _listOpener),
-                Page.Mods => (Page.Sheet, "mods"),
+                Page.Mods => (_modsFrom, "mods"),
                 Page.ModsRemove => (Page.Mods, null),
                 Page.ResetSettings => (Page.Sheet, "resetsettings"),
+                Page.Saves => (Page.Sheet, "saves"),
+                Page.SavesReplace => (Page.Saves, null),
                 Page.Licences => (Page.About, "licences"),
-                Page.Hp2 => (Page.Main, null),
-                Page.Hp2Replace => (Page.Hp2New, null),
-                _ => (Page.Hp2, (string)null),
+                Page.Hp2New => (Page.Main, "hp2new"),
+                Page.Hp2Load => (Page.Main, "hp2load"),
+                _ => (Page.Hp2New, (string)null),
             };
             _dirty = true;
             Say("back by " + by, $"back to {_page}, by {by}");
@@ -478,10 +495,12 @@ namespace HPEngine
         {
             if (it is null || !it.Enabled) return;
             Say("activate by " + by, $"activate {it.Id}, by {by}");
+            if (it.Id is not ("game1" or "game2" or "game3")) Feel(Tick.Press);   // a tab ticks when the game changes
             if (_page == Page.Mods) { ModsActivate(it.Id, by); return; }
             if (_page == Page.List && it.Id != "back") { ChooseFromList(int.Parse(it.Id.AsSpan(3), CultureInfo.InvariantCulture)); return; }
             if (it.Id == "removeyes") { RemoveMod(true); return; }
             if (it.Id == "resetyes") { ResetSettings(by); return; }
+            if (it.Id == "savesyes") { ReplaceSaves(by); return; }
             var files = new Hp2FrontEnd.Files(Hp2FrontEnd.SaveDir(Beside(_documents)));
             switch (it.Id)
             {
@@ -492,7 +511,7 @@ namespace HPEngine
                         int n = g.N;
                         _importGame = _sel; _importShown = -1; _dirty = true;
                         _import = Import(Path.Combine(_documents, n == 1 ? Hp1Folder : n == 2 ? Hp2Folder : Hp3Folder), dir => WhyNot(n, dir));
-                        _finger = null; _mouseDown = null;   // the picker took the screen meanwhile
+                        LetGo();   // the picker took the screen meanwhile
                         break;
                     }
                 case "cancel": if (_import is not null) _import.Cancel = true; break;
@@ -500,11 +519,20 @@ namespace HPEngine
                 case "done": Back(by); break;
                 case "sharelog": ShareLog(it); break;
                 case "resetsettings": _page = Page.ResetSettings; _focus = null; _dirty = true; break;
+                case "saves": OpenSaves(); break;
+                case "exportsaves": PickSaves(export: true); break;
+                case "importsaves": PickSaves(export: false); break;
                 case "language": OpenLanguages(); break;
-                case "mods": _page = Page.Mods; _focus = null; _modError = null; _scroll = 0; ModsChanged(); break;
+                case "uilanguage": OpenUiLanguages(); break;
+                case "mods": _modsFrom = _page; _page = Page.Mods; _focus = null; _modError = null; _scroll = 0; ModsChanged(); break;
                 case "about": case "check": case "autocheck": case "release": case "releasepage": case "source": case "licences": AboutActivate(it.Id, by); break;
-                case "touch": _finger = null; _mouseDown = null; EnterEditor(by); break;
-                case "play" when _sel == 1: _page = Page.Hp2; _focus = null; _dirty = true; break;   // HP2's front end first, as its Game.exe
+                case "touch": LetGo(); EnterEditor(by); break;
+                case "game1":
+                case "game2":
+                case "game3":
+                    if (Hp2Page) { _page = Page.Main; _focus = null; _dirty = true; }
+                    Select(it.Game, by);
+                    break;
                 case "play": Play(_sel + 1, null, by); break;
                 case "hp2new": _page = Page.Hp2New; _focus = null; _dirty = true; break;
                 case "hp2load": _page = Page.Hp2Load; _focus = null; _dirty = true; break;
@@ -513,7 +541,6 @@ namespace HPEngine
                     if (Hp2FrontEnd.NewGame(_replace, () => true, files)) Play(2, Hp2FrontEnd.CommandLine(Hp2FrontEnd.Launch.NewGame, _replace.N, ""), by);
                     break;
                 default:
-                    if (it.Kind == Kind.Card) { Select(it.Game, by); break; }
                     var slot = _slots[it.Id[^1] - '1'];
                     if (_page == Page.Hp2New)
                     {
@@ -542,7 +569,8 @@ namespace HPEngine
             Item best = null; float bestScore = float.MaxValue;
             foreach (var it in Items)
             {
-                if (it == from || !it.Enabled || it.Kind == Kind.Card) continue;
+                if (it == from || !it.Enabled || it.Id.StartsWith("game", StringComparison.Ordinal)) continue;   // the tabs: LB / RB
+                if (dir is 1 or 3 && it.Id is "options" or "release") continue;               // the corners: Up and Down only
                 float vx = it.X + it.W / 2 - (from.X + from.W / 2), vy = it.Y + it.H / 2 - (from.Y + from.H / 2);
                 float along = vx * dx + vy * dy, across = MathF.Abs(vx * dy) + MathF.Abs(vy * dx);
                 if (along <= 0.5f) continue;
@@ -555,250 +583,65 @@ namespace HPEngine
         }
 
         // ── layout and drawing ────────────────────────────────────────────────────────────────────────────────────
-        // Where the stage's parts go and how large they are. Lengths that end in Px are pixels; the others are the
-        // mockup's CSS pixels, multiplied by K where they are used. Compose draws from the record alone.
-        // BlockBottom: the text block's bottom edge; NaN: the block is centred in the safe area's height.
-        // TitleGap: between the title and the status line. The mockup's 14; a tablet's 22: the title's cell is the font's
-        // whole line (1.21 em for the serif) where the mockup's line box is 0.98 em with the letters centred in it, so the
-        // letters stand 0.115 em lower than the mockup's — 7 of its pixels at a tablet's 62, which is half the gap.
-        // CardStatusGap: between a card's title and its status line (a tablet's: the mockup's title bottom 38 over the
-        // status line's top 14 + 15 * 1.2).
-        sealed record Arrangement(bool Tablet, float K, float ImageXPx, float ImageYPx, float ImageWPx, float ImageHPx, float ImageFocusY,
-            float LeftPx, float ColumnWPx, float BlockBottomPx, float Title, float TitleGap, float Status, float ButtonText, float ButtonH, float ButtonRadius, float PlayMinW, bool Marks,
-            float CardWPx, float CardHPx, float CardsXPx, float CardsYPx, float CardStepXPx, float CardStepYPx,
-            float CardRadius, float CardTitle, float CardStatus, float CardPadX, float CardPadBottom, float CardStatusGap, bool CardStatusAlways);
-
-        // The tablet's arrangement is taken when all three hold, else the phone's (the mockup's variant B):
-        //   the screen is wider than tall;
-        //   width : height is 31 : 20 (1.55) or less — 4:3-like: every iPad (4:3 = 1.33, 1.43 .. 1.45, the mini's 1.52) and a
-        //     5:4 or 3:2 screen; a 16:10 tablet (1.6) and every phone (16:9 and longer) keep the phone's, whose picture on
-        //     the right two thirds needs the width;
-        //   the shorter side is 600 points or more (Android's own tablet line, sw600dp; the smallest iPad has 744), so a
-        //     small 4:3 window or screen keeps the phone's larger parts.
-        static bool IsTablet(int w, int h, int pointsW, int pointsH) => w > h && w * 20 <= h * 31 && Math.Min(pointsW, pointsH) >= 600;
-
-        static Arrangement Arrange()
-        {
-            if (IsTablet(_w, _h, _pointsW, _pointsH))
-            {
-                float t = MathF.Min(_w / 1180f, _h / 885f), tw = 470 * t, th = 150 * t, tgap = 16 * t, bottom = _h - _safe.B - 44 * t;
-                return new(true, t, 0, 0, _w, MathF.Round(_h * 0.62f), 0.30f,
-                    MathF.Max(56 * t, _safe.L + 16 * t), 560 * t, bottom, 62, 22, 18, 21, 60, 14, 260, false,
-                    tw, th, _w - _safe.R - 44 * t - tw, bottom - 2 * th - tgap, 0, th + tgap,
-                    18, 28, 15, 20, 14, 6, true);
-            }
-            float k = MathF.Min(_w / 900f, _h / 440f), iw = MathF.Round(_w * 0.66f), cw = 170 * k, ch = 84 * k, gap = 12 * k;
-            return new(false, k, _w - iw, 0, iw, _h, 0.5f,
-                MathF.Max(44 * k, _safe.L + 16 * k), 400 * k, float.NaN, 48, 14, 15, 19, 52, 12, 0, true,
-                cw, ch, _w - _safe.R - 22 * k - 2 * cw - gap, _h - _safe.B - 20 * k - ch, cw + gap, 0,
-                14, 14, 11, 12, 8, 0, false);
-        }
-
         static void Compose()
         {
+            _px.AsSpan().Fill(255);   // opaque: a layer may have been drawn here since (MobileShell.Motion.cs)
             if (_page == Page.Editor) { ComposeEditor(); PrintFrame(); return; }
+            long started = Stopwatch.GetTimestamp();
             var at = Arrange();
-            float k = _k = at.K;
+            _k = at.K;
             var game = _games[_sel];
             var pal = Palettes[_sel];
             Items.Clear();
-            // the base: linear-gradient(180deg, top, mid 55%, bottom)
-            Rgb Base(int y)
-            {
-                float t = (y + 0.5f) / _h;
-                Rgb a = t < 0.55f ? pal.Top : pal.Mid, b = t < 0.55f ? pal.Mid : pal.Bottom;
-                float u = t < 0.55f ? t / 0.55f : (t - 0.55f) / 0.45f;
-                return new Rgb(a.R + (b.R - a.R) * u, a.G + (b.G - a.G) * u, a.B + (b.B - a.B) * u);
-            }
-            for (int y = 0; y < _h; y++)
-            {
-                var c = Base(y);
-                for (int x = 0; x < _w; x++) Blend(x, y, c, 1f);
-            }
-            // The phone's picture: the right 66 %, under the mockup's two fades: from its left edge over 45 % of its width, and from
-            // the bottom over 40 % of the height into the base's bottom colour. The left fade goes into the base as it is
-            // at that row, not into the mockup's flat middle colour, which left the picture's edge visible as a line.
-            // A game that is not there: grey and dark (the mockup's filter for a missing game); under HP2's pages: dark, so
-            // the page reads (the start screen's own).
-            // The tablet's: the whole width, the top 62 %, one fade (the mockup's linear-gradient(0deg, mid, transparent
-            // 55 %)): from its bottom edge over 55 % of its height, into the base as it is at that row for the same reason.
-            float iw = at.ImageWPx, ix = at.ImageXPx, ih = at.ImageHPx;
-            bool stage = _page is Page.Main or Page.Sheet;   // the sheet lies over the stage as it is
-            float bright = !game.Ready ? 0.35f : stage ? 1f : 0.45f;
-            if (at.Tablet)
-                Image(Picture(Shot(true)), ix, at.ImageYPx, iw, ih, 0, bright, !game.Ready,
-                    (x, y) => (Base(y), Math.Clamp(1f - (at.ImageYPx + ih - (y + 0.5f)) / (0.55f * ih), 0f, 1f)), focusY: at.ImageFocusY, focusX: FocusX(Shot(true)));
-            else
-                Image(Picture(Shot(false)), ix, at.ImageYPx, iw, ih, 0, bright, !game.Ready,
-                    (x, y) => (pal.Bottom, Math.Clamp(1f - (_h - (y + 0.5f)) / (0.40f * _h), 0f, 1f)),
-                    (x, y) => (Base(y), Math.Clamp(1f - (x + 0.5f - ix) / (0.45f * iw), 0f, 1f)), at.ImageFocusY, FocusX(Shot(false)), PhoneAnchor);
-
-            float left = at.LeftPx, colW = at.ColumnWPx;
-            int titlePx = (int)MathF.Round(at.Title * k), statusPx = (int)MathF.Round(at.Status * k), buttonPx = (int)MathF.Round(at.ButtonText * k);
-            float titleLine = at.Title * k * 0.98f, statusLine = at.Status * k * 1.4f, buttonH = at.ButtonH * k;
-            var title = Wrap(Tr.T(game.Title), titlePx, true, colW);
-            if (stage)
-            {
-                // A target with an import (Android): the player is asked for the folder; the copy's progress or its refusal
-                // take the status line, for the game they belong to.
-                var job = _importGame == _sel ? _import : null;
-                bool asks = !game.Ready && Import is not null, copying = job is { Finished: false };
-                string status = game.Ready && _playBlocked != null ? PhoneText.Of(_playBlocked)
-                    : game.Ready
-                    ? Tr.T("Ready to play") + (_sel == 1 && _slots.Count(s => s.Used) is int used and > 0 ? ", " + Tr.SavedGames(used) : "")
-                    : copying ? (job.Total == 0 ? Tr.T("Looking for the game") : !job.Checked ? Tr.T("Checking the game files")
-                        : Tr.F("Copying… %@ of %@", GameImport.Megabytes(job.Done), GameImport.Megabytes(job.Total)))
-                    : job?.Error is string refused ? PhoneText.Of(refused)
-                    : asks ? (game.Why.Length == 0 ? "" : Tr.F("The folder %@ in %@ is not this game (%@).", game.Folder, game.Root[..^(game.Folder.Length + 1)], PhoneText.Of(game.Why)) + " ")
-                        + Tr.T("Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.")
-                    : game.Why.Length == 0 ? Tr.F("Copy your installed PC game folder into %@ and name it %@.", _place, game.Folder)
-                    : Tr.F("The folder %@ in %@ is not this game (%@).", game.Folder, _place, PhoneText.Of(game.Why));
-                float dot = game.Ready ? 17 * k : 0;   // the 9 px mark and its 8 px gap
-                var statusLines = Wrap(status, statusPx, false, colW - dot);
-                float barH = copying ? 18 * k : 0;
-                float blockH = title.Count * titleLine + at.TitleGap * k + statusLines.Count * statusLine + barH + (game.Ready || asks ? 22 * k + buttonH : 0);
-                float y = float.IsNaN(at.BlockBottomPx) ? _safe.T + (_h - _safe.T - _safe.B - blockH) / 2 : at.BlockBottomPx - blockH;
-                y = MathF.Max(y, TopBarTop(at) + (44 + 8) * k);   // a long title stays under the top bar
-                foreach (string l in title) { Text(l, left, y, titlePx, true, pal.Title); y += titleLine; }
-                y += at.TitleGap * k;
-                if (game.Ready) Round(left, y + (statusLine - 9 * k) / 2, 9 * k, 9 * k, 4.5f * k, _playBlocked != null ? Warn : OkDot, 1f);
-                foreach (string l in statusLines) { Text(l, left + dot, y + (statusLine - Glyph(false, ' ', statusPx).H) / 2, statusPx, false, pal.Dim); y += statusLine; }
-                if (copying)
-                {
-                    // the copy's progress: a 6 px track under the line
-                    float bw = MathF.Min(colW, 300 * k), share = job.Total > 0 ? Math.Clamp((float)job.Done / job.Total, 0f, 1f) : 0f;
-                    Round(left, y + 8 * k, bw, 6 * k, 3 * k, White, 0.18f);
-                    if (share > 0) Round(left, y + 8 * k, MathF.Max(6 * k, bw * share), 6 * k, 3 * k, pal.Accent, 1f);
-                    y += barH;
-                }
-                if (game.Ready || asks)
-                {
-                    y += 22 * k;
-                    string id = game.Ready ? "play" : copying ? "cancel" : "import";
-                    string label = Tr.T(game.Ready ? "Play" : copying ? "Cancel" : "Choose folder…");
-                    Items.Add(new Item { Id = id, Label = label, X = left, Y = y, W = MathF.Max(at.PlayMinW * k, Measure(label, buttonPx, false) + 68 * k), H = buttonH, Kind = copying ? Kind.Secondary : Kind.Primary });
-                }
-                TopBar(at);
-                // the three position marks (the phone's)
-                for (int i = 0; at.Marks && i < 3; i++)
-                    Round(left + i * 34 * k, _h - _safe.B - 26 * k - 4 * k, 26 * k, 4 * k, 2 * k, i == _sel ? pal.Accent : White, i == _sel ? 1f : 0.22f);
-                // the wings: the two other games, bottom right (a phone: side by side; a tablet: one over the other)
-                for (int g = 0, n = 0; g < 3; g++)
-                {
-                    if (g == _sel) continue;
-                    Items.Add(new Item { Id = "card" + (g + 1), Label = Tr.T(_games[g].Title), X = at.CardsXPx + n * at.CardStepXPx, Y = at.CardsYPx + n++ * at.CardStepYPx, W = at.CardWPx, H = at.CardHPx, Kind = Kind.Card, Game = g, Enabled = !Copying });
-                }
-            }
-            else if (_page is Page.About) ComposeAbout(PageAt(at));
-            else if (_page is Page.Licences) ComposeLicences(PageAt(at));
-            else if (_page is Page.List) ComposeList(at);
-            else if (_page is Page.Mods) ComposeMods(PageAt(at));
-            else if (_page is Page.ModsRemove) ComposeModsRemove(at);
-            else if (_page is Page.ResetSettings) ComposeResetSettings(at);
+            if (_page is Page.Main or Page.Sheet) ComposeStage(at, pal);   // the sheet lies over the stage as it is
+            else if (Hp2Page) ComposeHp2(at, pal);
             else
             {
-                // HP2's front end over the stage: the page's title, its buttons in a column (the slots three by two).
-                int headPx = (int)MathF.Round(30 * k);
-                float y = _safe.T + 40 * k, bw = 300 * k, gap = 12 * k;
-                string head = _page switch
-                {
-                    Page.Hp2 => Tr.T(game.Title),
-                    Page.Hp2New => Hp2Word("NewGame", "IDC_Title"),
-                    Page.Hp2Load => Hp2Word("LoadGame", "IDC_Title"),
-                    _ => Hp2FrontEnd.Ui("HPMenu", "All", "Select_Game_0002"),
-                };
-                foreach (string l in Wrap(head, headPx, true, colW)) { Text(l, left, y, headPx, true, pal.Title); y += Glyph(true, ' ', headPx).H; }
-                y += 10 * k;
-                string note = _page switch
-                {
-                    Page.Hp2New => Hp2Word("NewGame", "IDC_Instructions"),
-                    Page.Hp2Load => Hp2Word("LoadGame", "IDC_Instructions"),
-                    Page.Hp2Replace => Hp2FrontEnd.Label(_replace, "", "").TrimEnd(' ', '-') + ": " + Hp2FrontEnd.Ui("HPMenu", "All", "Select_Game_0001"),
-                    _ => null,
-                };
-                if (note != null)
-                {
-                    foreach (string l in Wrap(note, statusPx, false, colW)) { Text(l, left, y, statusPx, false, pal.Dim); y += statusLine; }
-                    y += 10 * k;
-                }
-                void Button(string id, string label, float x, float w, bool enabled = true, Kind kind = Kind.Secondary) =>
-                    Items.Add(new Item { Id = id, Label = label, X = x, Y = y, W = w, H = buttonH, Enabled = enabled, Kind = kind });
-                switch (_page)
-                {
-                    case Page.Hp2:
-                        // the primary button as the launcher's HP2 tab: Load Game once a slot is used, else New Game
-                        bool anyUsed = _slots.Any(s => s.Used);
-                        Button("hp2new", Hp2Word("MainMenu", "IDC_NewGame"), left, bw, kind: anyUsed ? Kind.Secondary : Kind.Primary); y += buttonH + gap;
-                        Button("hp2load", Hp2Word("MainMenu", "IDC_LoadGame"), left, bw, anyUsed, anyUsed ? Kind.Primary : Kind.Secondary); y += buttonH + gap;
-                        _focus ??= anyUsed ? "hp2load" : "hp2new";
-                        break;
-                    case Page.Hp2New:
-                    case Page.Hp2Load:
-                        float sw = (colW - 2 * gap) / 3, sh = SlotHeight(sw);
-                        string section = _page == Page.Hp2New ? "NewGame" : "LoadGame";
-                        foreach (var s in _slots)
-                        {
-                            Button("slot" + s.N, Hp2FrontEnd.Label(s, Hp2Word(section, "IDC_SlotEmpty"), Hp2Word(section, "IDC_SlotUsed")), left + (s.N - 1) % 3 * (sw + gap), sw, s.Used || _page == Page.Hp2New);
-                            Items[^1].H = sh;
-                            if (s.N % 3 == 0) y += sh + gap;
-                        }
-                        _focus ??= Items.Find(i => i.Enabled)?.Id;
-                        break;
-                    default:
-                        Button("yes", Tr.T("Yes"), left, (bw - gap) / 2);
-                        Button("no", Tr.T("No"), left + (bw + gap) / 2, (bw - gap) / 2); y += buttonH + gap;
-                        _focus ??= "no";
-                        break;
-                }
-                if (_page != Page.Hp2Replace) Button("back", Tr.T("Back"), left, bw);
-                _focus ??= "back";
+                // a page over the stage's picture, dark, so the page reads
+                Backdrop(at, pal, Shot(), game.Ready ? 0.45f : 0.35f, !game.Ready);
+                if (_page is Page.About) ComposeAbout(PageAt(at));
+                else if (_page is Page.Licences) ComposeLicences(PageAt(at));
+                else if (_page is Page.List) ComposeList(at);
+                else if (_page is Page.Mods) ComposeMods(PageAt(at));
+                else if (_page is Page.ModsRemove) ComposeModsRemove(at);
+                else if (_page is Page.ResetSettings) ComposeResetSettings(at);
+                else if (_page is Page.Saves) ComposeSaves(PageAt(at));
+                else if (_page is Page.SavesReplace) ComposeSavesReplace(at);
             }
-            if (_page == Page.Main && !Items.Exists(i => i.Id == _focus && i.Enabled && i.Kind != Kind.Card)) _focus = Items.Find(i => i.Id is "play" or "import" or "cancel")?.Id;
+            if (_page == Page.Main && !Items.Exists(i => i.Id == _focus && i.Enabled)) _focus = PrimaryItem()?.Id;
 
-            DrawItems(at, pal, buttonPx);
-            if (_page == Page.Sheet) { Items.Clear(); ComposeSheet(at); DrawItems(at, pal, buttonPx); }
+            if (_page == Page.Sheet) { DrawItems(at, pal); Items.Clear(); ComposeSheet(at); }
+            _px.CopyTo(_bare, 0);     // the page without its items: what a pressed one shrinks over (MobileShell.Press.cs)
+            DrawItems(at, pal);
+            PressComposed(at, pal);
             Say("arrangement " + (at.Tablet ? "tablet" : "phone"), $"arrangement: {(at.Tablet ? "tablet" : "phone")} ({_w}x{_h} px, window {_pointsW}x{_pointsH} points)");
             PrintFrame();
+            Console.WriteLine($"[Shell] composed in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1} ms; cursor {(_ring ? _focus : "not shown")}");
         }
 
-        static void DrawItems(Arrangement at, Palette pal, int buttonPx)
+        static void DrawItems(Arrangement at, Palette pal)
         {
+            foreach (var it in Items) DrawItem(at, pal, it);
+        }
+
+        static void DrawItem(Arrangement at, Palette pal, Item it)
+        {
+            if (it.Draw != null) { it.Draw(); return; }
             float k = at.K;
-            foreach (var it in Items)
+            bool focused = Focused(it);
+            float rad = it.Kind == Kind.Small ? it.H / 2 : 12 * k;
+            int labelPx = (int)MathF.Round((it.Kind == Kind.Small ? 15 : at.Tablet ? 21 : 19) * k);
+            if (focused) Ring(it, rad);
+            if (it.Kind == Kind.Primary) Round(it.X, it.Y, it.W, it.H, rad, pal.Accent, 1f);
+            else
             {
-                bool focused = it.Id == _focus;
-                if (it.Kind == Kind.Card)
-                {
-                    var g = _games[it.Game];
-                    float r = at.CardRadius * k;
-                    Image(Picture(CardShot[it.Game]), it.X, it.Y, it.W, it.H, r, g.Ready ? 0.6f : 0.3f, !g.Ready, focusX: FocusX(CardShot[it.Game]));
-                    Round(it.X, it.Y, it.W, it.H, r, White, 0.22f, MathF.Max(1, k));
-                    // the title, bottom left, in the game's colour; a game that is not there: grey, with the launcher's "Not
-                    // installed"; a tablet's card has a status line for a game that is there too (the mockup's)
-                    int cardPx = (int)MathF.Round(at.CardTitle * k), smallPx = (int)MathF.Round(at.CardStatus * k);
-                    bool status = !g.Ready || at.CardStatusAlways;
-                    var lines = Wrap(it.Label, cardPx, true, it.W - 2 * at.CardPadX * k);
-                    float ty = it.Y + it.H - at.CardPadBottom * k - lines.Count * cardPx - (status ? smallPx * 1.3f : 0) - at.CardStatusGap * k;
-                    foreach (string l in lines) { Text(l, it.X + at.CardPadX * k, ty, cardPx, true, g.Ready ? Palettes[it.Game].Title : OffText); ty += cardPx; }
-                    if (status) Text(Tr.T(g.Ready ? "Ready to play" : "Not installed"), it.X + at.CardPadX * k, ty + smallPx * 0.15f + at.CardStatusGap * k, smallPx, false, at.CardStatusAlways ? CardStatusText : OffText);
-                    continue;
-                }
-                if (it.Draw != null) { it.Draw(); continue; }
-                float rad = it.Kind == Kind.Small ? it.H / 2 : at.ButtonRadius * k;
-                int labelPx = it.Kind == Kind.Small ? (int)MathF.Round(15 * k) : buttonPx;
-                if (focused) Ring(it, rad);
-                if (it.Kind == Kind.Primary) Round(it.X, it.Y, it.W, it.H, rad, pal.Accent, 1f);
-                else
-                {
-                    // a second button: the mockup's ghost button (a white 35 % outline) on the launcher's Surface2 (white 10 %)
-                    if (focused) Round(it.X, it.Y, it.W, it.H, rad, pal.Mid, 1f);
-                    Round(it.X, it.Y, it.W, it.H, rad, White, 0.10f);
-                    Round(it.X, it.Y, it.W, it.H, rad, White, 0.35f, MathF.Max(1, k));
-                }
-                Rgb ink = it.Kind == Kind.Primary ? pal.OnAccent : pal.Text;
-                float labelY = SlotPicture(it) is { } shot ? DrawSlotPicture(it, shot, rad, labelPx, k) : it.Y + (it.H - Glyph(false, ' ', labelPx).H) / 2;
-                Text(it.Label, it.X + (it.W - Measure(it.Label, labelPx, false)) / 2, labelY, labelPx, false, ink, it.Enabled ? 1f : 0.4f);
+                // a second button: the mockup's ghost button (a white 35 % outline) on the launcher's Surface2 (white 10 %)
+                Round(it.X, it.Y, it.W, it.H, rad, White, 0.10f);
+                Round(it.X, it.Y, it.W, it.H, rad, White, 0.35f, MathF.Max(1, k));
             }
+            Rgb ink = it.Kind == Kind.Primary ? pal.OnAccent : pal.Text;
+            float labelY = it.Y + (it.H - Glyph(false, ' ', labelPx).H) / 2;
+            Text(it.Label, it.X + (it.W - Measure(it.Label, labelPx, false)) / 2, labelY, labelPx, false, ink, it.Enabled ? 1f : 0.4f);
         }
 
         static void PrintFrame() =>
@@ -877,6 +720,7 @@ namespace HPEngine
             };
             _pipe = SDL_CreateGPUGraphicsPipeline(_dev, &pci);
             _fadePipe = FadePipeline(pci, ctd.format);
+            bool motion = OpenMotion(pci, ctd.format);
             SDL_ReleaseGPUShader(_dev, vs); SDL_ReleaseGPUShader(_dev, fs);
             var si = new SDL_GPUSamplerCreateInfo
             {
@@ -894,7 +738,7 @@ namespace HPEngine
             _quad = SDL_CreateGPUBuffer(_dev, &bci);
             var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = bci.size };
             var tb = SDL_CreateGPUTransferBuffer(_dev, &tci);
-            if (_pipe == null || _fadePipe == null || _sampler == null || _quad == null || tb == null) return false;
+            if (!motion || _pipe == null || _fadePipe == null || _sampler == null || _quad == null || tb == null) return false;
             new ReadOnlySpan<float>(v).CopyTo(new Span<float>((void*)SDL_MapGPUTransferBuffer(_dev, tb, false), v.Length));
             SDL_UnmapGPUTransferBuffer(_dev, tb);
             var cmd = SDL_AcquireGPUCommandBuffer(_dev);
@@ -920,7 +764,8 @@ namespace HPEngine
             SDL_WaitForGPUIdle(_dev);
             if (_frameTex != null) { SDL_ReleaseGPUTexture(_dev, _frameTex); SDL_ReleaseGPUTexture(_dev, _fromTex); SDL_ReleaseGPUTexture(_dev, _target); SDL_ReleaseGPUTransferBuffer(_dev, _up); SDL_ReleaseGPUTransferBuffer(_dev, _down); }
             _fadeSince = double.NaN; _fadeNext = false;
-            _w = w; _h = h; _px = new byte[w * h * 4];
+            _w = w; _h = h; _px = new byte[w * h * 4]; _bare = new byte[w * h * 4];
+            MotionResized();
             for (int i = 3; i < _px.Length; i += 4) _px[i] = 255;
             SDL_GPUTexture* Tex(SDL_GPUTextureUsageFlags usage)
             {
@@ -973,20 +818,30 @@ namespace HPEngine
                 SDL_UploadToGPUTexture(cp, &info, &reg, true);
                 SDL_EndGPUCopyPass(cp);
             }
-            var color = new SDL_GPUColorTargetInfo { texture = _target, load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
+            bool moving = Moving;
+            Quads.Clear();
+            if (moving) MotionQuads(); else PressQuads();
+            if (Quads.Count > 0) UploadQuads(cmd);
+            _drawn++;
+            // a transition adds the two games' parts up from black
+            var color = new SDL_GPUColorTargetInfo { texture = _target, load_op = moving ? SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR : SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE, store_op = SDL_GPUStoreOp.SDL_GPU_STOREOP_STORE };
             var vu = stackalloc float[4]; vu[0] = 1; vu[1] = 1;
             SDL_PushGPUVertexUniformData(cmd, 0, (nint)vu, 16);
             var fu = stackalloc float[4];   // mode 0: CanvasTile, no alpha test
             SDL_PushGPUFragmentUniformData(cmd, 0, (nint)fu, 16);
             var pass = SDL_BeginGPURenderPass(cmd, &color, 1, null);
-            var vb = new SDL_GPUBufferBinding { buffer = _quad };
-            SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-            SDL_BindGPUGraphicsPipeline(pass, _pipe);
             var sb = stackalloc SDL_GPUTextureSamplerBinding[4];
-            for (int i = 0; i < 4; i++) sb[i] = new SDL_GPUTextureSamplerBinding { texture = Fading ? _fromTex : _frameTex, sampler = _sampler };
-            SDL_BindGPUFragmentSamplers(pass, 0, sb, _d3d12 ? 4u : 1u);
-            SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
-            if (Fading) FadeOver(pass, sb);
+            if (!moving)
+            {
+                var vb = new SDL_GPUBufferBinding { buffer = _quad };
+                SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+                SDL_BindGPUGraphicsPipeline(pass, _pipe);
+                for (int i = 0; i < 4; i++) sb[i] = new SDL_GPUTextureSamplerBinding { texture = Fading ? _fromTex : _frameTex, sampler = _sampler };
+                SDL_BindGPUFragmentSamplers(pass, 0, sb, _d3d12 ? 4u : 1u);
+                SDL_DrawGPUPrimitives(pass, 6, 1, 0, 0);
+                if (Fading) FadeOver(pass, sb);
+            }
+            DrawQuads(pass, sb);
             SDL_EndGPURenderPass(pass);
             if (shot != null)
             {
@@ -996,6 +851,7 @@ namespace HPEngine
                 SDL_DownloadFromGPUTexture(cp, &reg, &info);
                 SDL_EndGPUCopyPass(cp);
             }
+            _presented = false;
             if (!_hidden && !PhoneSurface.Gone(_window))
             {
                 SDL_GPUTexture* sc; uint sw, sh;
@@ -1009,12 +865,14 @@ namespace HPEngine
                         filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
                     };
                     SDL_BlitGPUTexture(cmd, &blit);
+                    _presented = true;
                 }
             }
-            if (shot == null) { SDL_SubmitGPUCommandBuffer(cmd); return; }
+            if (shot == null && !(moving && Script.Count > 0)) { SDL_SubmitGPUCommandBuffer(cmd); return; }
             var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
             SDL_WaitForGPUFences(_dev, true, &fence, 1);
             SDL_ReleaseGPUFence(_dev, fence);
+            if (shot == null) return;   // a check waits for each frame of a transition: the time it prints is the whole frame's
             var rgba = new byte[_px.Length];
             new ReadOnlySpan<byte>((void*)SDL_MapGPUTransferBuffer(_dev, _down, false), rgba.Length).CopyTo(rgba);
             SDL_UnmapGPUTransferBuffer(_dev, _down);
@@ -1030,6 +888,7 @@ namespace HPEngine
             {
                 SDL_WaitForGPUIdle(_dev);
                 if (_frameTex != null) { SDL_ReleaseGPUTexture(_dev, _frameTex); SDL_ReleaseGPUTexture(_dev, _fromTex); SDL_ReleaseGPUTexture(_dev, _target); SDL_ReleaseGPUTransferBuffer(_dev, _up); SDL_ReleaseGPUTransferBuffer(_dev, _down); }
+                CloseMotion();
                 if (_fadePipe != null) SDL_ReleaseGPUGraphicsPipeline(_dev, _fadePipe);
                 if (_quad != null) SDL_ReleaseGPUBuffer(_dev, _quad);
                 if (_sampler != null) SDL_ReleaseGPUSampler(_dev, _sampler);
@@ -1040,7 +899,7 @@ namespace HPEngine
             if (_window != null) SDL_DestroyWindow(_window);
             _dev = null; _window = null; _frameTex = null;
             // the frame, the pictures and the glyph cells are the start screen's alone
-            _px = null; Pictures.Clear(); Glyphs.Clear();
+            _px = null; _bare = null; _under = null; Pictures.Clear(); Loading.Clear(); Glyphs.Clear();
             SDL_PumpEvents();
         }
 
@@ -1049,8 +908,6 @@ namespace HPEngine
         static uint _padButtons, _stick;            // PadMap's direction bits: the d-pad's, the left stick's
         static float _stickX, _stickY;
         static int _heldDir = -1; static float _repeatIn;
-        static (ulong Id, float X, float Y, string Item)? _finger;
-        static string _mouseDown;
 
         static Item At(float x, float y) => Items.Find(i => i.Enabled && i.Has(x, y));
 
@@ -1088,8 +945,13 @@ namespace HPEngine
         static void OnEvent(in SDL_Event e)
         {
             SlideshowEvent((SDL_EventType)e.type);
+            NewGesture(e);
+            if ((SDL_EventType)e.type == SDL_EventType.SDL_EVENT_FINGER_DOWN
+                || (SDL_EventType)e.type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN && (uint)e.button.which != uint.MaxValue) Cursor(false);
+            Hints(e);
             if (_page == Page.Editor && EditorPointer(e)) return;
             if (ScrollEvent(e)) return;
+            if (PointerEvent(e)) { TickNow(); return; }
             switch ((SDL_EventType)e.type)
             {
                 case SDL_EventType.SDL_EVENT_QUIT: case SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED: _quit = true; break;
@@ -1110,6 +972,7 @@ namespace HPEngine
                 case SDL_EventType.SDL_EVENT_GAMEPAD_BUTTON_UP:
                     {
                         int b = e.gbutton.button; bool down = e.gbutton.down;
+                        if (down) Cursor(true);
                         if (b is PadMap.Up or PadMap.Down or PadMap.Left or PadMap.Right) { _padButtons = down ? _padButtons | 1u << b : _padButtons & ~(1u << b); break; }
                         if (!down) break;
                         if (b is PadMap.LB or PadMap.RB) { Select(_sel + (b == PadMap.RB ? 1 : -1), "shoulder"); break; }
@@ -1125,8 +988,11 @@ namespace HPEngine
                     else if (e.gaxis.axis == (byte)SDL_GamepadAxis.SDL_GAMEPAD_AXIS_LEFTY) _stickY = e.gaxis.value / 32767f;
                     else break;
                     _stick = PadMap.Stick(_stickX, _stickY);
+                    if (_stick != 0) Cursor(true);
                     break;
                 case SDL_EventType.SDL_EVENT_KEY_DOWN:
+                    if (e.key.scancode is SDL_Scancode.SDL_SCANCODE_UP or SDL_Scancode.SDL_SCANCODE_RIGHT or SDL_Scancode.SDL_SCANCODE_DOWN
+                        or SDL_Scancode.SDL_SCANCODE_LEFT or SDL_Scancode.SDL_SCANCODE_RETURN or SDL_Scancode.SDL_SCANCODE_KP_ENTER or SDL_Scancode.SDL_SCANCODE_SPACE) Cursor(true);
                     switch (e.key.scancode)
                     {
                         case SDL_Scancode.SDL_SCANCODE_UP: Step(0, "key"); break;
@@ -1141,33 +1007,8 @@ namespace HPEngine
                         case SDL_Scancode.SDL_SCANCODE_ESCAPE: case SDL_Scancode.SDL_SCANCODE_AC_BACK: Back("key"); break;
                     }
                     break;
-                case SDL_EventType.SDL_EVENT_FINGER_DOWN:
-                    // SDL gives a touch in window fractions. The newest finger is the gesture's: a phone held in both hands has a
-                    // thumb resting on the screen, and the finger that swipes comes after it.
-                    _finger = ((ulong)e.tfinger.fingerID, e.tfinger.x * _w, e.tfinger.y * _h, Pressable(e.tfinger.x * _w, e.tfinger.y * _h));
-                    break;
-                case SDL_EventType.SDL_EVENT_FINGER_UP:
-                    if (_finger is { } f && f.Id == (ulong)e.tfinger.fingerID)
-                    {
-                        _finger = null;
-                        float x = e.tfinger.x * _w, y = e.tfinger.y * _h, dx = x - f.X, dy = y - f.Y;
-                        // A swipe: the finger left 48 mockup pixels or more sideways, more than up or down (the start
-                        // screen's own measure); to the left brings the next game.
-                        if (MathF.Abs(dx) >= 48 * _k && MathF.Abs(dx) > MathF.Abs(dy)) Select(_sel + (dx < 0 ? 1 : -1), "swipe");
-                        else if (f.Item != null && Pressable(x, y) == f.Item) Release(x, y, "touch");
-                    }
-                    break;
-                case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
-                case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
-                    {
-                        if ((uint)e.button.which == uint.MaxValue || e.button.button != 1) break;   // SDL_TOUCH_MOUSEID: the finger's own event is handled above
-                        int ww, wh; SDL_GetWindowSize(_window, &ww, &wh);
-                        float mx = e.button.x * _w / Math.Max(1, ww), my = e.button.y * _h / Math.Max(1, wh);
-                        if (e.button.down) _mouseDown = Pressable(mx, my);
-                        else { if (_mouseDown != null && Pressable(mx, my) == _mouseDown) Release(mx, my, "mouse"); _mouseDown = null; }
-                        break;
-                    }
             }
+            TickNow();
         }
 
         // ── a check's events (--mobile-shell-event), pushed to SDL's queue so they take the events' own route ───────
@@ -1224,7 +1065,8 @@ namespace HPEngine
                 string what = eq < 0 ? ev : ev[..eq], arg = eq < 0 ? "" : ev[(eq + 1)..];
                 switch (what)
                 {
-                    case "shot": shot = arg; break;
+                    case "shot": shot = arg; _shotAsIs = false; break;
+                    case "snap": shot = arg; _shotAsIs = true; break;
                     case "quit": Push(SDL_EventType.SDL_EVENT_QUIT); break;
                     case "rescan": Rescan(); break;
                     case "pick": DesktopPick(arg); break;
@@ -1241,6 +1083,16 @@ namespace HPEngine
                             break;
                         }
                     case "finger-up": { var (x, y) = PointOf(arg); Finger(false, x, y); break; }
+                    case "drag" when !arg.Contains('>'):
+                        {
+                            // <x0>,<y0>,<x1>,<y1>,<steps>: a finger down, that many even moves, one a frame, and lifted
+                            var v = arg.Split(',').Select(a => float.Parse(a, CultureInfo.InvariantCulture)).ToArray();
+                            Finger(true, v[0], v[1]);
+                            for (int i = 1; i <= (int)v[4]; i++)
+                                Script.Add((frame + i, string.Create(CultureInfo.InvariantCulture, $"finger-move={v[0] + (v[2] - v[0]) * i / v[4]},{v[1] + (v[3] - v[1]) * i / v[4]}")));
+                            Script.Add((frame + (int)v[4] + 1, string.Create(CultureInfo.InvariantCulture, $"finger-up={v[2]},{v[3]}")));
+                            break;
+                        }
                     case "drag":
                         {
                             var p = arg.Split('>', 2);
@@ -1294,6 +1146,7 @@ namespace HPEngine
             int w = 1280, h = 720;
             (int, int, int, int)? safe = null;
             var events = new List<(int Visit, int Frame, string Event)>();
+            double seconds = double.PositiveInfinity;
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
@@ -1308,6 +1161,8 @@ namespace HPEngine
                     case "--mobile-shell-safe": { var s = args[++i].Split(',').Select(int.Parse).ToArray(); safe = (s[0], s[1], s[2], s[3]); break; }
                     case "--mobile-shell-lang": language = args[++i]; break;
                     case "--mobile-shell-print": PrintOnly = true; break;
+                    case "--mobile-shell-for": seconds = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                    case "--mobile-shell-reduce-motion": CheckReduceMotion(); break;
                     case "--mobile-shell-place": place = args[++i]; break;
                     case "--mobile-shell-also": Also = Path.GetFullPath(args[++i]); break;
                     case "--mobile-shell-import":
@@ -1333,7 +1188,8 @@ namespace HPEngine
             foreach (var ev in events) if (ev.Visit == _visit) Script.Add((ev.Frame, ev.Event));
             _documents = Path.GetFullPath(documents);
             _place = place ?? _documents;
-            Tr.Lang = language is null ? Tr.SystemLanguage() : Tr.Primary(language);
+            _systemLanguage = language is null ? Tr.SystemLanguage() : Tr.Primary(language);
+            Tr.Lang = UiChoice() ?? _systemLanguage;   // the choice in Settings, else the system's
             // A run nobody sees takes no focus and keeps the screen saver, as the game's hidden runs (HPEngineProgram.Run).
             if (_hidden) { SDL_SetHint("SDL_VIDEO_ALLOW_SCREENSAVER", "1"); if (OperatingSystem.IsMacOS()) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1"); }
             Console.WriteLine($"[Shell] start: documents {_documents}, language {Tr.Lang}{(_hidden ? ", hidden" : "")}{(scripted ? $", {Script.Count} check events" : "")}{(_visit > 1 ? $", visit {_visit}" : "")}");
@@ -1346,7 +1202,7 @@ namespace HPEngine
                 var clock = Stopwatch.StartNew();
                 double last = 0, lastScan = 0;
                 int lastEvent = Script.Count > 0 ? Script.Max(s => s.Frame) : 0;
-                for (int frame = 0; _chosen is null && !_quit; frame++)
+                for (int frame = 0; _chosen is null && !_quit && !(clock.Elapsed.TotalSeconds > seconds); frame++)
                 {
                     if (!Resize()) { SDL_Delay(50); SDL_PumpEvents(); continue; }
                     var insets = safe ?? SafeInsets();
@@ -1355,25 +1211,33 @@ namespace HPEngine
                     // (TouchControls.ReadSafeArea), so the editor places Menu and Skip on the game's pixels
                     if (safe is null) TouchControls.ReadSafeArea(_window);
                     else TouchLayout.SafeInsets = ((float)insets.Item1 / _w, (float)insets.Item2 / _h, (float)insets.Item3 / _w, (float)insets.Item4 / _h);
+                    _checkTime = scripted ? frame / 60.0 : double.NaN;
                     string shot = scripted ? RunScript(frame) : null;
                     SDL_Event e;
                     // nothing to draw and no direction held: wait for the next event instead of spinning
-                    if (!scripted && !_dirty && HeldDir() < 0 && !Fading && SDL_WaitEventTimeout(&e, Copying || _modJob != null ? 100 : 250)) OnEvent(e);
+                    if (!scripted && !(_dirty && !Moving) && HeldDir() < 0 && !Fading && !Animating && !PrepareLayers()
+                        && SDL_WaitEventTimeout(&e, Copying || _modJob != null ? 100 : 250)) OnEvent(e);
                     while (SDL_PollEvent(&e)) OnEvent(e);
                     // A check steps a sixtieth of a second per frame; a player's screen the time that passed.
                     double now = clock.Elapsed.TotalSeconds;
                     PadRepeat(scripted ? 1f / 60f : (float)(now - last));
+                    TickNow();
                     last = now;
                     PollImport();
                     PollUpdates();
                     PollMods();
+                    PollSaves();
                     if (!scripted && _page == Page.Main && !Copying && now - lastScan >= 1.0) { lastScan = now; Rescan(); }   // a game copied in while the screen is up
                     Slideshow(scripted ? frame / 60.0 : now);
                     if (_chosen is not null || _quit) break;
-                    bool composed = _dirty;
-                    if (_dirty) { _dirty = false; Compose(); }
-                    if (composed || shot != null || Fading) Draw(composed, shot);
-                    if (!scripted && Fading && !composed) SDL_Delay(8);   // the swapchain paces a seen window; a surface gone does not
+                    if (shot != null && !_shotAsIs) FinishMotion();
+                    bool animated = StepMotion();
+                    bool composed = _dirty && !Moving;   // in a transition only the GPU works; its end composes
+                    if (composed) { _dirty = false; Compose(); }
+                    if (composed || animated || shot != null || Fading) DrawTimed(composed, shot);
+                    else if (scripted) PrepareLayers();
+                    // the swapchain paces a seen window; a surface gone does not, and the slideshow's fade needs no more
+                    if (!scripted && !composed && (Fading && !Moving || animated && !_presented)) SDL_Delay(8);
                     if (!_hidden && !_shown) { _shown = true; SDL_ShowWindow(_window); }
                     if (composed) StartAutomaticCheck();
                     if (scripted && frame > lastEvent + 2 && Script.TrueForAll(s => s.Frame <= frame))
@@ -1389,6 +1253,7 @@ namespace HPEngine
             {
                 Console.WriteLine("[Shell] branches: " + string.Join("; ", Fired.OrderBy(s => s, StringComparer.Ordinal)));
                 Console.WriteLine($"[Shell] frames uploaded: {_draws}");
+                Console.WriteLine($"[Shell] frames drawn: {_drawn}, of them for a check's picture alone {_drawnForShot}");
                 Close();
             }
         }

@@ -31,6 +31,7 @@ namespace HPEngine.Hp3
         void Flush(object cacheId);                             // the device's cached resource of that id is gone (UE2RenderList.FlushedResources)
         void SetRenderTarget(object target);                    // the draws and clears that follow go to this target (null: the frame's)
         bool Precache(object texture) => false;                 // make the texture's device resource now (UE2RenderList.PrecacheTextures); true: made
+        string DecodedReport() => null;                        // the textures decoded on the CPU for a GPU without BC since the last call, as a journal line
     }
 
     // FD3DRenderInterface's per-slot state (0x554 bytes at RI +0x2aa0c; PushState copies it, PopState restores the copy
@@ -351,6 +352,9 @@ namespace HPEngine.Hp3
         { _device = device; _name = name; _caps = caps ?? new UE2DeviceCaps(); }
 
         public UE2ExecState State => _s;
+        // Capture tool, not a game option (launcher/shots/RECIPES.md): HP3_SHOT_SKIP_SCREEN=<label>[;<label>..] leaves out only
+        // the screen-space draws whose material label is exactly one of them (the subtitle text's FinalBlend; fades stay drawn).
+        static readonly string[] ShotSkipScreen = Environment.GetEnvironmentVariable("HP3_SHOT_SKIP_SCREEN") is { Length: > 0 } ss ? ss.Split(';') : null;
 
         // commands: a display frame's copy of the list's commands (UE2Interp), else the list's own
         public void Execute(UE2RenderList list, IReadOnlyList<UE2RenderCommand> commands = null)
@@ -362,6 +366,7 @@ namespace HPEngine.Hp3
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); int made = 0;
                 foreach (object t in list.PrecacheTextures) if (_device.Precache(t)) made++;
                 Console.WriteLine(FormattableString.Invariant($"[HP3] precache: {made} textures made of the level's {list.PrecacheTextures.Count} in {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms"));
+                if (_device.DecodedReport() is { } decoded) Console.WriteLine(decoded);
             }
         }
 
@@ -615,6 +620,8 @@ namespace HPEngine.Hp3
             int d3d = 0;
             var passes = _s.Passes;
             if (passes is null) { Refuse("DrawPrimitive: the material has no pass list from Core", $" (SetMaterial {N(_s.Material)})"); Log?.WriteLine("  d3d=0"); return; }
+            // capture tool (above): screen space = an orthographic projection (the HUD canvas), into the back buffer
+            if (ShotSkipScreen is not null && _s.Projection[15] != 0f && _s.RenderTarget is null && Array.IndexOf(ShotSkipScreen, N(_s.Material)) >= 0) return;
             int type = prim switch { 0 => 4, 1 => 5, 2 => 6, 3 => 1, 4 => 2, _ => 0 };
             for (int k = 0; k < passes.Count; k++)
             {

@@ -22,7 +22,7 @@ Nothing is known about speed, graphics drivers, memory limits or audio on real d
 2. Open it. Android asks you to allow installing apps from the program you opened it with (the browser or the file
    manager); allow it, then confirm the install.
 
-The app appears as **Harry Potter**. Releases are signed with one permanent key, so a new version installs over the old
+The app appears as **HPEngine**. Releases are signed with one permanent key, so a new version installs over the old
 one and keeps your games and saves. A copy you build yourself is signed with your own key: going between it and a
 release means uninstalling first, which deletes the saves.
 
@@ -90,9 +90,20 @@ Saves and settings are in the app's own storage, which other apps and a computer
 | Chamber of Secrets | `HP2Data/Save` | `HP2Data/HPEngineData` |
 | Prisoner of Azkaban | `HP3Data/HPEngineData/Save` | `HP3Data/HPEngineData` |
 
-**Uninstalling the app or clearing its storage deletes them**, and there is no way yet to copy them out. Do not count on
-Android's cloud backup: it stops at 25 MB per app, far less than an imported game. Saves of the original games are not
-read.
+**Uninstalling the app or clearing its storage deletes them.** Copy them out first: **Options → Saved games → Export
+saves…** on the start screen writes the saved games of the game on the screen into one `.zip`, wherever you choose in the
+system's file window (no storage permission is asked). Do not count on Android's cloud backup: it stops at 25 MB per app,
+far less than an imported game. Saves of the original games are not read.
+
+**Import saves…** on the same page reads such a `.zip` back and asks before it replaces saved games (in Chamber of
+Secrets a slot is replaced as a whole). Only HPEngine's save files are taken from it; anything else in it is left alone.
+
+**Between a computer and the phone.** The save files are the same. The `.zip` unpacks straight into the save folder of
+HPEngine on a computer: for Harry Potter 1 the `Save` folder of the game, for the other two `HP2Data/Save` and
+`HP3Data/HPEngineData/Save`. The other way, make a `.zip` of what is in that folder and import it. Keep the same game
+edition on both: a save names the game's maps and classes. Saves made with mods need the same mods.
+
+This has been tried in the emulator only, and not with a save played on one and continued on the other.
 
 ## Back and leaving a game
 

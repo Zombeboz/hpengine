@@ -35,13 +35,21 @@ namespace HP1.UEScript
         //     only with FlameAmmo > 0; which of the two riders an AviforPawn is, the script itself tells by
         //     bUseAccelForFlap (AllowEndPossess: refused with it - Buckbeak, HP3_COMC's placed pawn; the dragon a
         //     DraconisForsStatue spawns has the class default, false, and keeps the button before it picks up its ammo).
-        public readonly record struct Controls(bool Loading, bool Play, int Skip, bool Flying = false, bool CanFire = false);
+        //   MenuExit (NOT ORIGINAL, author 2026-12-30; WorldFrame.MenuExit is HP1 / HP2's): a GUI page is open and it has
+        //     a control of its own to click (a shown, enabled component with OnClick / OnMousePressed bound), so the
+        //     phones' Menu button (Escape) is not shown. The shipped page without one is HPPageCredits: Escape alone.
+        //   A HUD movie on screen (NOT ORIGINAL, author 2026-12-30; the logos of HP_Preamble): the frame is the movie's, so
+        //     nothing is played and nothing needs Escape - Play false, no Skip, MenuExit true: no control is drawn over it,
+        //     and a finger is the mouse, whose left button skips the movie (UEHp3Movie.IsSkipKey).
+        public readonly record struct Controls(bool Loading, bool Play, int Skip, bool Flying = false, bool CanFire = false, bool MenuExit = false);
         public static readonly Controls Loading = new(true, false, -1);
         public static Controls Of(UEHp3Map map)
         {
             int skip = Read(map, out _, out _, out bool play);
             var (flying, canFire) = Flight(map);
-            return new(false, play, skip, flying, canFire);
+            bool exit = UE2Gui.ActiveController(map.Master)?.GetProp("ActivePage") is UEObject page && UE2Gui.HasClickTarget(page);
+            if (UEHp3Movie.SkippableMoviePlays(map.Info)) return new(false, false, -1, MenuExit: true);
+            return new(false, play, skip, flying, canFire, exit);
         }
 
         static (bool Flying, bool CanFire) Flight(UEHp3Map map)
@@ -56,8 +64,9 @@ namespace HP1.UEScript
         {
             int b = Read(map, out UEObject last, out UEObject pawn, out bool play);
             var (flying, canFire) = Flight(map);
-            return $"{b}; play {play}; flying {flying} canFire {canFire}; controller '{(map.Viewport?.GetProp("Actor") as UEObject)?.CurrentStateName}'; last cut-scene {last?.GetProp("Name") ?? "none"} bInCutScene={last?.GetZ("bInCutScene")} bNoBypass={last?.GetZ("bNoBypass")}; "
-                + $"pawn {pawn?.Class?.Name ?? "none"} state '{pawn?.CurrentStateName}'{(UE2Gui.ActiveController(map.Master) is null ? "" : "; a GUI page is open")}";
+            var of = Of(map);   // what the controls get: a HUD movie on screen takes play and the buttons away
+            return $"{of.Skip}; play {of.Play}; flying {flying} canFire {canFire}; menu exit {of.MenuExit}; movie {UEHp3Movie.SkippableMoviePlays(map.Info)}; controller '{(map.Viewport?.GetProp("Actor") as UEObject)?.CurrentStateName}'; last cut-scene {last?.GetProp("Name") ?? "none"} bInCutScene={last?.GetZ("bInCutScene")} bNoBypass={last?.GetZ("bNoBypass")}; "
+                + $"pawn {pawn?.Class?.Name ?? "none"} state '{pawn?.CurrentStateName}'{(UE2Gui.ActiveController(map.Master) is not { } ctl ? "" : $"; a GUI page is open: {(ctl.GetProp("ActivePage") as UEObject)?.Class?.Name}")}";
         }
 
         static int Read(UEHp3Map map, out UEObject last, out UEObject pawn, out bool play)

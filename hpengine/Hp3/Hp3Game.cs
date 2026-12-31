@@ -130,12 +130,17 @@ namespace HPEngine.Hp3
             // reports the panel's native portrait mode before a window exists. Normalize to landscape so Core and the
             // Metal swapchain match instead of stretching a portrait frame across the landscape screen.
             if (HP1.UEScript.UEHandheld.Device && deskPx.W < deskPx.H) deskPx = (deskPx.H, deskPx.W);
+            // A hidden check run under the phone condition that injects the iOS drawable's size event (--hp3-sdl
+            // pixelsize=WxH): that size is the device's "desktop", as on a phone
+            bool checkDrawable = false;
+            foreach (var q in checks.Sdl)
+                if (hidden && debugSize is null && HP1.UEScript.UEHandheld.Is && PixelSize(q.Event, out int cw, out int ch)) { deskPx = (cw, ch); checkDrawable = true; break; }
             // Core reads the size on its thread while the iOS window replaces it on a drawable change (below): one 64-bit
             // value, read and written whole, so Core never sees one size's width with another's height.
             long deskPacked = ((long)deskPx.W << 32) | (uint)deskPx.H;
             void SetDesk(int dw, int dh) => Volatile.Write(ref deskPacked, ((long)dw << 32) | (uint)dh);
             (int W, int H) Desk() { long d = Volatile.Read(ref deskPacked); return ((int)(d >> 32), (int)d); }
-            UEHp3ActorNatives.DesktopSize = !hidden && debugSize is null && deskPx.W > 0 && deskPx.H > 0 ? Desk : null;
+            UEHp3ActorNatives.DesktopSize = (!hidden || checkDrawable) && debugSize is null && deskPx.W > 0 && deskPx.H > 0 ? Desk : null;
             (bool Fullscreen, int SizeX, int SizeY) mode;
             // the settings overlay goes to the data directory (the store appInit binds before the first ini read)
             try { mode = UEHp3Boot.StartupViewport(root, null, new UEConfig.FileStore(dataDir)); }
@@ -219,7 +224,7 @@ namespace HPEngine.Hp3
             SDL_Window* inputWindow = window;
             if (hidden && checks.InputWindow && (inputWindow = SDL_CreateWindow("", w, h, SDL_WindowFlags.SDL_WINDOW_HIDDEN)) == null)
             { Console.Error.WriteLine("[HP3] input window: " + SDL_GetError()); return 2; }
-            var input = new Hp3Device(inputWindow, w, h, HP1.UEScript.UEHandheld.Device ? SetDesk : null);
+            var input = new Hp3Device(inputWindow, w, h, HP1.UEScript.UEHandheld.Device || checkDrawable ? SetDesk : null);
             // The on-screen controls of a phone (from PR #49; Input/TouchControls.cs; drawn by ios/Hp3Touch.cs's views on iOS,
             // by the device over the presented frame elsewhere, UE2GpuDevice.Touch.cs): a finger on a menu is the menu's
             // mouse at that point (Core's UEHp3Map.TouchMenuCursor, NOT ORIGINAL, phone only, then the left button), a camera
@@ -234,6 +239,21 @@ namespace HPEngine.Hp3
                 if (down.HasValue) input.InjectButton(0xc, down.Value);
             };
             if (phoneTouch) Input.TouchControls.MouseMotion = input.InjectMouseFloat;
+            // NOT ORIGINAL: [HPEngine] TouchPointer=Trackpad (read once on Core's thread): a finger moves the menu cursor from
+            // where it stands, a tap is the left button there
+            if (phoneTouch)
+            {
+                bool trackpad = false;
+                try { OnCore(core, () => trackpad = UEConfig.Global?.TouchPointerTrackpad == true); }
+                catch (Exception e) { Console.Error.WriteLine($"[HP3] STOP: {e.GetType().Name}: {e.Message}"); return 1; }
+                Input.TouchControls.Trackpad = trackpad;
+                if (trackpad) Console.WriteLine("[Touch] pointer: trackpad");
+                Input.TouchControls.MenuTrackpad = (dx, dy, down) =>
+                {
+                    if (down is null) input.InjectTouchCursorBy(dx, dy);
+                    else input.InjectButton(0xc, down.Value);
+                };
+            }
             if (phoneTouch) Input.TouchControls.ArrowKey = (right, down) =>
             {
                 Console.WriteLine($"[HP3] touch arrow {(right ? "Right" : "Left")} {(down ? "down" : "up")}");
@@ -274,9 +294,9 @@ namespace HPEngine.Hp3
             {
                 Input.TouchControls.ReadSafeArea(window);
 #if IOS
-                Input.TouchControls.Hp3Context(window, dev.Width, dev.Height, touch.Play, touch.Skip, touch.Loading, touch.Flying, touch.CanFire);
+                Input.TouchControls.Hp3Context(window, dev.Width, dev.Height, touch.Play, touch.Skip, touch.Loading, touch.Flying, touch.CanFire, touch.MenuExit);
 #else
-                Input.TouchControls.CollectOverlay(touchDiscs, dev.Width, dev.Height, false, touch.Play, skip: touch.Skip, loading: touch.Loading, flying: touch.Flying, canFire: touch.CanFire);
+                Input.TouchControls.CollectOverlay(touchDiscs, dev.Width, dev.Height, false, touch.Play, skip: touch.Skip, loading: touch.Loading, flying: touch.Flying, canFire: touch.CanFire, menuExit: touch.MenuExit);
                 dev.TouchOverlay(touchDiscs);
 #endif
             }
@@ -535,6 +555,7 @@ namespace HPEngine.Hp3
             // between: a display frame between two ticks (UE2Interp; cmds its command list, null: the tick's own) - no shot, SHOT
             // or movie count of the tick's frame; betweenShot: a check's picture of it
             int betweenFrames = 0;
+            (int, int, (int, int, int, int)) moviePlaced = default;
             bool timeLog = Environment.GetEnvironmentVariable("HP3_MATERIAL_TIME_LOG") == "1";   // a check aid (UE2Interp.TimeProbe)
             UE2Interp timeProbe = null;
             var levelsSeen = new List<WeakReference<object>>();   // the [Mem] line: the levels visited that are still in memory
@@ -557,7 +578,18 @@ namespace HPEngine.Hp3
                     if ((interp ?? timeProbe).TimeProbe(f, cmds, o => o is not null && f.Labels.TryGetValue(o, out string l) ? l : "?") is { } tp)
                         Console.WriteLine($"[HP3] material time: tick {tick} {(between ? "between" : "own")}{(between && cmds is null ? " (the tick's list)" : "")} {tp}");
                 }
-                if (f.List.MovieSurface is { } movie) { dev.ReplaceFrame(movie, f.List.MovieWidth, f.List.MovieHeight, f.List.MovieRect); if (!between) movieFrames++; }
+                if (f.List.MovieSurface is { } movie)
+                {
+                    dev.ReplaceFrame(movie, f.List.MovieWidth, f.List.MovieHeight, f.List.MovieRect);
+                    if (!between) movieFrames++;
+                    var placed = (f.List.MovieWidth, f.List.MovieHeight, f.List.MovieRect);
+                    if (placed != moviePlaced)   // the journal: where the movie's surface goes on the frame
+                    {
+                        moviePlaced = placed;
+                        var (mx, my, mrw, mrh) = f.List.MovieRect;
+                        Console.WriteLine($"[HP3] movie surface {f.List.MovieWidth}x{f.List.MovieHeight} on the {dev.Width}x{dev.Height} frame: {mrw}x{mrh} at {mx},{my} (tick {tick})");
+                    }
+                }
                 foreach (var kv in ex.Refused) { refused[kv.Key] = refused.GetValueOrDefault(kv.Key) + kv.Value; gaps.Note("executor", kv.Key, count: kv.Value, script: false); }
                 string shotNow = between ? null : checks.Shots.FirstOrDefault(s => s.Tick == tick).Png;
                 bool want = shot is not null || shotNow is not null || betweenShot is not null || !between && f.ShotFile is not null;
@@ -1360,6 +1392,8 @@ namespace HPEngine.Hp3
                 _events.Add(m => m.TouchMenuCursor(ix, iy));
             }
 
+            public void InjectTouchCursorBy(float dx, float dy) => _events.Add(m => m.TouchMenuCursorBy(dx, dy));
+
             public bool KeyDown(string name) => Held(_read, name);   // Core's GetKeyState (the Core thread)
             static bool Held(Dictionary<string, int> state, string name) => state.TryGetValue(name, out int n) && n > 0;
             static void Count(Dictionary<string, int> state, string name, bool down) => state[name] = Math.Max(0, state.GetValueOrDefault(name) + (down ? 1 : -1));
@@ -1485,11 +1519,11 @@ namespace HPEngine.Hp3
                         // (UEHp3Map.ResizeToDesktop, NOT ORIGINAL); Image Quality scales the world pass inside that frame.
                         case SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                             {
-                                if (!HP1.UEScript.UEHandheld.Device) break;
+                                if (_onPixelResize is null) break;   // a phone (or its check, --hp3-sdl pixelsize=)
                                 int pw = e.window.data1, ph = e.window.data2;
                                 if (pw > 0 && ph > 0)
                                 {
-                                    _onPixelResize?.Invoke(pw, ph);
+                                    _onPixelResize(pw, ph);
                                     _events.Add(m => m.ResizeToDesktop());
                                 }
                                 break;
@@ -1519,9 +1553,24 @@ namespace HPEngine.Hp3
             bool _closed;
         }
 
+        static bool PixelSize(string what, out int w, out int h)
+        {
+            w = h = 0;
+            return what.StartsWith("pixelsize=", StringComparison.Ordinal) && what[10..].Split('x') is [var a, var b]
+                && int.TryParse(a, out w) && int.TryParse(b, out h) && w > 0 && h > 0;
+        }
+
         static void PushSdl(string what)
         {
             var e = new SDL_Event();
+            // pixelsize=WxH: the drawable's pixel size (SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, as iOS sends it)
+            if (PixelSize(what, out int pw, out int ph))
+            {
+                e.type = (uint)SDL_EventType.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+                e.window.data1 = pw; e.window.data2 = ph;
+                if (!SDL_PushEvent(&e)) Console.Error.WriteLine("[HP3] SDL_PushEvent: " + SDL_GetError());
+                return;
+            }
             // resize=WxH: the window's client area dragged to W x H (SDL_EVENT_WINDOW_RESIZED, as the OS sends it)
             if (what.StartsWith("resize=", StringComparison.Ordinal) && what[7..].Split('x') is [var rw, var rh]
                 && int.TryParse(rw, out int w) && int.TryParse(rh, out int h))
@@ -1577,7 +1626,7 @@ namespace HPEngine.Hp3
             {
                 "quit" => SDL_EventType.SDL_EVENT_QUIT,
                 "close" => SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED,
-                _ => throw new ArgumentException($"--hp3-sdl {what}: quit, close, resize=WxH, keydown=<key>, keyup=<key> or motion=<dx>,<dy>[,<x>,<y>]"),
+                _ => throw new ArgumentException($"--hp3-sdl {what}: quit, close, resize=WxH, pixelsize=WxH, keydown=<key>, keyup=<key> or motion=<dx>,<dy>[,<x>,<y>]"),
             });
             if (!SDL_PushEvent(&e)) Console.Error.WriteLine("[HP3] SDL_PushEvent: " + SDL_GetError());
         }

@@ -1,7 +1,8 @@
 // The launcher window (code only, no XAML): install flow, Play, Mods, Settings. Behaviour and layout as launcher/Launcher.swift
 // (DECISIONS 2026-12-17, direction A): a fixed 960x600 (16:10) window, one skeleton on every tab — text tabs and Settings at the
-// top; the game's title, status, its primary action and a card of its rows on the left; a framed game shot on the right (Shots:
-// random from the tab's set at start and on every switch to the tab); the version and the update notice in the footer.
+// top; the game's title, status, its primary action and a card of its rows on the left, over a game shot that covers the window
+// under three fades (Shots: random from the tab's set at start and on every switch to the tab; DECISIONS 2026-12-30); the
+// version and the update notice in the footer.
 // Sub-pages (Settings, Mods, HP2 New / Load Game) take the whole width. English and Russian (Tr). Gamepad A/B/LB/RB/Start/Y.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -41,7 +42,10 @@ static class Th
         Hairline = new(Colors.White, 0.08);
     public static readonly GradientStop Top = new(), Mid = new() { Offset = 0.55 }, Bottom = new() { Offset = 1 }, Glow = new(), GlowEnd = new() { Offset = 1 },
         StripeA = new(), StripeA2 = new() { Offset = 0.5 }, StripeB = new() { Offset = 0.5 }, StripeB2 = new() { Offset = 1 },
-        ShotMid = new(), ShotMidEnd = new() { Offset = 0.30 };
+        // the stage's fades over the picture (Shots: SideSolid ..); the bottom fade's box ends at the footer, the top one's at TopEnd
+        Side = new(), SideSolid = new() { Offset = Shots.SideSolid / Shots.SideEnd }, SideKnee = new() { Offset = Shots.SideKnee / Shots.SideEnd }, SideEnd = new() { Offset = 1 },
+        FadeBottom = new() { Offset = Shots.BottomFrom }, FadeBottomEnd = new() { Offset = 1 }, FadeTop = new(), FadeTopKnee = new() { Offset = Shots.TopKnee / Shots.TopEnd }, FadeTopEnd = new() { Offset = 1 };
+    public static readonly SolidColorBrush Under = B(), Veil = B();   // under the footer: Bottom, solid; over a sub-page's picture: Mid (Shots.PageVeil)
     public static readonly FontFamily Serif = LoadSerif();
 
     public static void Use(int game)
@@ -60,7 +64,9 @@ static class Th
         Ok.Color = C("#BDEBB8"); Warn.Color = C("#F2CC6C"); Err.Color = C("#FFC9C4");
         Popup.Color = C(P("#1D1724", "#14201C", "#182030"));
         StripeA.Color = StripeA2.Color = C(P("#A8323A", "#2F7A55", "#3A5A8C")); StripeB.Color = StripeB2.Color = C(P("#DDA953", "#B9C6BF", "#C9A24A"));
-        ShotMid.Color = Mid.Color.WithA(230); ShotMidEnd.Color = Mid.Color.WithA(0);
+        Side.Color = SideSolid.Color = Mid.Color; SideKnee.Color = Mid.Color.WithA((byte)Math.Round(Shots.SideKneeAlpha * 255)); SideEnd.Color = Mid.Color.WithA(0);
+        FadeBottom.Color = Bottom.Color.WithA(0); FadeBottomEnd.Color = Under.Color = Bottom.Color; Veil.Color = Mid.Color;
+        FadeTop.Color = Top.Color.WithA((byte)Math.Round(Shots.TopAlpha * 255)); FadeTopKnee.Color = Top.Color.WithA((byte)Math.Round(Shots.TopKneeAlpha * 255)); FadeTopEnd.Color = Top.Color.WithA(0);
     }
     static Color WithA(this Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
 
@@ -176,15 +182,19 @@ public sealed partial class MainWindow : Window
     readonly StackPanel _padHints = new() { Name = "PadHints", Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     Control _primary;   // where focus goes when it has nowhere else (start, page change): the screen's primary button
     bool _padUsed;
-    // Direction A (DECISIONS 2026-12-17): the page column on the left (or the whole width for a sub-page) and the framed shot.
+    // Direction A (DECISIONS 2026-12-17): the page column on the left (or the whole width for a sub-page); behind it the
+    // stage: the shot over the whole window under the fades (DECISIONS 2026-12-30), dimmed under a sub-page.
     readonly ScrollViewer _scroll = new() { Name = "PageScroll" };
     readonly StackPanel _bannerBox = new() { Spacing = 8, Margin = new Thickness(0, 0, 0, 16), IsVisible = false };
     readonly StackPanel _page = new() { Name = "Page" };
-    readonly Border _shotFrame = new() { Name = "ShotFrame", Width = 404, Height = 456, CornerRadius = new CornerRadius(18), Margin = new Thickness(0, 20, 28, 0),
-        VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right, BoxShadow = BoxShadows.Parse("0 18 40 0 #59000000") };
-    readonly Image _shot = new() { Name = "ShotImage", Stretch = Stretch.UniformToFill, Width = 404, Height = 456 };
+    readonly Panel _stage = new() { Name = "ShotStage", IsHitTestVisible = false };
+    readonly ShotPanel _shots = new() { ClipToBounds = true };
+    readonly Image _shot = new() { Name = "ShotImage", Stretch = Stretch.Fill };
+    readonly Border _shotDim = new() { Name = "ShotDim", Background = Brushes.Black, Opacity = 0 };   // the picture's light (Shots.Light)
+    readonly Border _shotVeil = new() { Background = Th.Veil, Opacity = Shots.PageVeil, IsVisible = false };   // a sub-page's
+    bool _subPage;   // a page of the whole width is shown (Refresh): the slideshow stands still
     // The slideshow's crossfade (Shots.Next): the shot shown before, over the new one, fading out (none with reduce motion).
-    readonly Image _shotPrev = new() { Name = "ShotPrev", Stretch = Stretch.UniformToFill, Width = 404, Height = 456, Opacity = 0, IsHitTestVisible = false };
+    readonly Image _shotPrev = new() { Name = "ShotPrev", Stretch = Stretch.Fill, Opacity = 0 };
     DateTime _shotSince = DateTime.UtcNow;   // when the shown shot appeared, or the slideshow's last pause
     // Public for the headless check: the shot each tab shows now (Shots.Random on open and on every switch to the tab).
     public readonly string[] TabShots = new string[3];
@@ -309,18 +319,24 @@ public sealed partial class MainWindow : Window
             EndPoint = new RelativePoint(13.1, 6.16, RelativeUnit.Absolute), GradientStops = { Th.StripeA, Th.StripeA2, Th.StripeB, Th.StripeB2 } };
         var footer = new StackPanel { Children = { _stripe, bar } };
 
-        // the page: banners, then the selected tab's views; the shot on the right
+        // the page: banners, then the selected tab's views; behind them the stage
         _bannerBox.Children.Add(_warningBanner); _bannerBox.Children.Add(_errorBanner); _page.Children.Add(_bannerBox);
         foreach (var c in new Control[] { _hero, _setupPanel, _actions, _resumeNote, _hp2Panel, _hp3Panel, _readyPanel, _modsPage, _settingsPage, _dataPage }) _page.Children.Add(c);
         _scroll.Content = _page;
-        _shotFrame.Child = new Border { CornerRadius = new CornerRadius(18), ClipToBounds = true, Background = Th.Surface, Child = new Grid { Children = { _shot, _shotPrev,
-            new Border { Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                GradientStops = { new(Colors.Transparent, 0.55), new(Color.FromArgb(104, 0, 0, 0), 1) } } },   // the bottom darker: black 45 % at 90 %
-            new Border { Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                GradientStops = { Th.ShotMid, Th.ShotMidEnd } } },   // the left edge fading into the page
-            new Border { CornerRadius = new CornerRadius(18), BorderBrush = Th.Stroke, BorderThickness = new Thickness(1) } } } };
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        body.Children.Add(_scroll); Grid.SetColumn(_shotFrame, 2); body.Children.Add(_shotFrame);
+        _shots.Children.Add(_shot); _shots.Children.Add(_shotPrev);
+        RenderOptions.SetBitmapInterpolationMode(_shots, Avalonia.Media.Imaging.BitmapInterpolationMode.MediumQuality);   // mip levels: decoded at twice the window (ShotImage)
+        static LinearGradientBrush Fade(bool down, params GradientStop[] stops)
+        {
+            var b = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = down ? new RelativePoint(0, 1, RelativeUnit.Relative) : new RelativePoint(1, 0, RelativeUnit.Relative) };
+            foreach (var g in stops) b.GradientStops.Add(g);
+            return b;
+        }
+        _stage.Children.Add(_shots); _stage.Children.Add(_shotDim); _stage.Children.Add(_shotVeil);
+        _stage.Children.Add(new Border { Width = Shots.SideEnd, HorizontalAlignment = HorizontalAlignment.Left, Background = Fade(false, Th.Side, Th.SideSolid, Th.SideKnee, Th.SideEnd) });
+        _stage.Children.Add(new Border { Margin = new Thickness(0, 0, 0, Shots.FooterH), Background = Fade(true, Th.FadeBottom, Th.FadeBottomEnd) });
+        _stage.Children.Add(new Border { Height = Shots.FooterH, VerticalAlignment = VerticalAlignment.Bottom, Background = Th.Under });
+        _stage.Children.Add(new Border { Height = Shots.TopEnd, VerticalAlignment = VerticalAlignment.Top, Background = Fade(true, Th.FadeTop, Th.FadeTopKnee, Th.FadeTopEnd) });
+        var body = new Panel { Children = { _scroll } };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         Grid.SetRow(body, 1); Grid.SetRow(footer, 2);
         foreach (var c in new Control[] { top, body, footer }) layout.Children.Add(c);
@@ -329,7 +345,7 @@ public sealed partial class MainWindow : Window
             // the faint glow at the top right (the mockups' ellipse at 78 % 0)
             new Border { Background = new RadialGradientBrush { Center = new RelativePoint(0.78, 0, RelativeUnit.Relative), GradientOrigin = new RelativePoint(0.78, 0, RelativeUnit.Relative),
                 RadiusX = new RelativeScalar(1.12, RelativeUnit.Relative), RadiusY = new RelativeScalar(0.84, RelativeUnit.Relative), GradientStops = { Th.Glow, Th.GlowEnd } } },
-            layout } };
+            _stage, layout } };
 
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DropEvent, (_, e) =>
@@ -797,7 +813,6 @@ public sealed partial class MainWindow : Window
         _tabHp2.IsEnabled = Hp2Release.Available; _tabHp2.Opacity = Hp2Release.Available ? 1 : 0.45;
         ToolTip.SetTip(_tabHp2, Hp2Release.Tip(Hp2Release.Available) is { } tip ? Tr.T(tip) : null); ToolTip.SetShowOnDisabled(_tabHp2, true);
         _menuButton.Classes.Set("held", _settingsOpen || _dataOpen);
-        _shot.Source = ShotImage(TabShots[GameTab]);
         if (_hp3Tab) RefreshHp3();   // the HP3 tab (MainWindow.Hp3.cs)
         else if (_hp2Tab) RefreshHp2();   // the HP2 tab (MainWindow.Hp2.cs)
         else RefreshHp1();
@@ -822,9 +837,10 @@ public sealed partial class MainWindow : Window
         RefreshData();
         // a page of the whole width (Settings, Mods, HP2's New / Load Game), else the game page with the shot
         bool sub = _settingsOpen || _dataOpen || _modsPage.IsVisible || (_hp2Tab && _hp2Panel.IsVisible && !_hero.IsVisible);
-        Grid.SetColumnSpan(_scroll, sub ? 3 : 1); _scroll.Width = sub ? double.NaN : 460; _scroll.Margin = new Thickness(28, 0, sub ? 28 : 0, 0);
+        _scroll.Width = sub ? double.NaN : Shots.ColumnW; _scroll.HorizontalAlignment = sub ? HorizontalAlignment.Stretch : HorizontalAlignment.Left; _scroll.Margin = new Thickness(Shots.ColumnX, 0, sub ? 28 : 0, 0);
         _page.Margin = sub ? new Thickness(0, 14, 0, 8) : new Thickness(0, 26, 4, 16);
-        _shotFrame.IsVisible = !sub;
+        _subPage = sub;
+        ShowShot();
         KeepFocus();
     }
 
@@ -877,37 +893,93 @@ public sealed partial class MainWindow : Window
         if (_hp2Tab || _hp3Tab) _startMapBox.IsVisible = false;   // Start map: HP1's
     }
 
-    // The framed shot (launcher/shots, bundled as Avalonia resources); a missing picture: the card's surface alone.
-    static readonly Dictionary<string, Avalonia.Media.Imaging.Bitmap> ShotCache = new();
+    // The shots (launcher/shots/wide, bundled as Avalonia resources); a missing picture: the palette's base alone. Only the
+    // last few stay decoded (14 MB each).
+    static readonly List<(string Name, bool Grey, Avalonia.Media.Imaging.Bitmap Image)> ShotCache = new();
+    const int ShotsKept = 3;
     // The slideshow (Shots: author 2026-12-18): the app's window ticks it (App, not the headless checks, which call ShotTick).
     public void StartSlideshow() => DispatcherTimer.Run(() => { ShotTick(DateTime.UtcNow); return true; }, TimeSpan.FromMilliseconds(250));
     // One tick at now: the shown tab's shot advances to the next of its set when it has shown for Shots.Interval while the
     // slideshow runs (the window seen, no game, the game page); a pause restarts the interval. True: it advanced.
     public bool ShotTick(DateTime now)
     {
-        if (!Shots.Advances(IsVisible && WindowState != WindowState.Minimized, _playing, !_shotFrame.IsVisible)) { _shotSince = now; return false; }
+        if (!Shots.Advances(IsVisible && WindowState != WindowState.Minimized, _playing, _subPage)) { _shotSince = now; return false; }
         if (now - _shotSince < Shots.Interval) return false;
         _shotSince = now;
+        var next = Shots.Next(GameTab, TabShots[GameTab]); ShotImage(next, !TabReady);   // decoded before the fade starts
         FadeFrom(_shot.Source);
-        TabShots[GameTab] = Shots.Next(GameTab, TabShots[GameTab]);
-        _shot.Source = ShotImage(TabShots[GameTab]);
+        TabShots[GameTab] = next;
+        ShowShot();
         return true;
     }
+    // Public for the offscreen pictures: the shown tab's k-th shot.
+    public void ShowShot(int k) { TabShots[GameTab] = Shots.Sets[GameTab][k % Shots.Sets[GameTab].Length]; ShowShot(); }
+    void ShowShot()
+    {
+        bool ready = TabReady;
+        _shot.Tag = TabShots[GameTab]; _shot.Source = ShotImage(TabShots[GameTab], !ready); _shots.InvalidateArrange();
+        _shotDim.Opacity = 1 - Shots.Light(ready, _subPage); _shotVeil.IsVisible = _subPage;
+    }
+    // The selected tab's game is there (installed, or the player's own folder): else its picture is grey (Shots.Light).
+    bool TabReady => _hp3Tab ? Hp3Root != null : _hp2Tab ? Hp2Root != null : Installed;
     // The old shot over the new one, fading out over Shots.Fade; null (a tab switch): none. Reduce motion: a plain switch.
     void FadeFrom(IImage old)
     {
-        _shotPrev.Transitions = null; _shotPrev.Source = old; _shotPrev.Opacity = old == null || Motion.Reduced ? 0 : 1;
+        _shotPrev.Transitions = null; _shotPrev.Source = old; _shotPrev.Tag = _shot.Tag; _shotPrev.Opacity = old == null || Motion.Reduced ? 0 : 1;
         if (_shotPrev.Opacity == 0) return;
         _shotPrev.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = Shots.Fade, Easing = new CubicEaseInOut() } };
         _shotPrev.Opacity = 0;
     }
 
-    public static Avalonia.Media.Imaging.Bitmap ShotImage(string name)
+    // grey: the picture of a game that is not installed.
+    public static Avalonia.Media.Imaging.Bitmap ShotImage(string name, bool grey)
     {
-        if (ShotCache.TryGetValue(name, out var b)) return b;
-        try { using var s = AssetLoader.Open(new Uri("avares://HPEngineLauncher/shots/" + name + ".jpg")); b = new Avalonia.Media.Imaging.Bitmap(s); }
+        int at = ShotCache.FindIndex(c => c.Name == name && c.Grey == grey);
+        if (at >= 0) { var hit = ShotCache[at]; ShotCache.RemoveAt(at); ShotCache.Add(hit); return hit.Image; }
+        Avalonia.Media.Imaging.Bitmap b;
+        // twice the window's height (it covers the window by its height): sharp at 200 %, an exact half at 100 %
+        try { using var s = AssetLoader.Open(new Uri("avares://HPEngineLauncher/shots/" + name + ".jpg")); b = Avalonia.Media.Imaging.Bitmap.DecodeToHeight(s, 1200); if (grey) b = Greyed(b); }
         catch (Exception) { b = null; }
-        return ShotCache[name] = b;
+        ShotCache.Add((name, grey, b));
+        if (ShotCache.Count > ShotsKept) ShotCache.RemoveAt(0);   // not disposed: a window may still show it
+        return b;
+    }
+    // The phones' grey (MobileShell.Stage.cs Backdrop: CSS grayscale(1) on the sRGB values); MIRROR of Launcher.swift greyed.
+    static Avalonia.Media.Imaging.Bitmap Greyed(Avalonia.Media.Imaging.Bitmap of)
+    {
+        var to = new Avalonia.Media.Imaging.WriteableBitmap(of.PixelSize, of.Dpi, Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Opaque);
+        using (of) using (var f = to.Lock())
+        {
+            of.CopyPixels(f, Avalonia.Platform.AlphaFormat.Opaque);
+            var row = new byte[f.Size.Width * 4];
+            for (int y = 0; y < f.Size.Height; y++)
+            {
+                var at = f.Address + y * f.RowBytes;
+                System.Runtime.InteropServices.Marshal.Copy(at, row, 0, row.Length);
+                GreyRow(row);
+                System.Runtime.InteropServices.Marshal.Copy(row, 0, at, row.Length);
+            }
+        }
+        return to;
+    }
+    public static void GreyRow(byte[] bgra)
+    {
+        for (int o = 0; o < bgra.Length; o += 4) bgra[o] = bgra[o + 1] = bgra[o + 2] = (byte)(0.2126f * bgra[o + 2] + 0.7152f * bgra[o + 1] + 0.0722f * bgra[o] + 0.5f);
+    }
+    // Places each picture (Tag: its name) by Shots.Place.
+    sealed class ShotPanel : Panel
+    {
+        protected override Size MeasureOverride(Size available) { foreach (var c in Children) c.Measure(Size.Infinity); return default; }
+        protected override Size ArrangeOverride(Size size)
+        {
+            foreach (var c in Children)
+            {
+                if (c is not Image { Source: { Size: { Width: > 0, Height: > 0 } of }, Tag: string name }) { c.Arrange(new Rect(size)); continue; }
+                var p = Shots.Place(name, size.Width, size.Height, of.Width, of.Height);
+                c.Arrange(new Rect(p.X, p.Y, p.W, p.H));
+            }
+            return size;
+        }
     }
     int GameTab => _hp3Tab ? 2 : _hp2Tab ? 1 : 0;
 

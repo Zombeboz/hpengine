@@ -40,7 +40,42 @@ namespace HPEngine.Packaging
             });
         }
 
+        public override bool TransfersSaves => true;
+
+        // ACTION_CREATE_DOCUMENT / ACTION_OPEN_DOCUMENT: no storage permission; the player names the place.
+        public override void CreateDocument(string name, Action<Func<System.IO.Stream>> picked)
+        {
+            var intent = new Intent(Intent.ActionCreateDocument);
+            intent.AddCategory(Intent.CategoryOpenable);
+            intent.SetType("application/zip");
+            intent.PutExtra(Intent.ExtraTitle, name);
+            AndroidImport.Pick(intent, AndroidImport.ExportSaves, uri => picked(uri is null ? null
+                : () => AndroidImport.Activity.ContentResolver.OpenOutputStream(uri, "wt") ?? throw new System.IO.IOException("The file could not be opened.")));
+        }
+
+        public override void OpenDocument(Action<Func<System.IO.Stream>> picked)
+        {
+            var intent = new Intent(Intent.ActionOpenDocument);
+            intent.AddCategory(Intent.CategoryOpenable);
+            intent.SetType("*/*");   // a .zip's type differs between providers
+            AndroidImport.Pick(intent, AndroidImport.ImportSaves, uri => picked(uri is null ? null
+                : () => AndroidImport.Activity.ContentResolver.OpenInputStream(uri) ?? throw new System.IO.IOException("The file could not be opened.")));
+        }
+
         protected override bool Open(string url) => SDL.SDL3.SDL_OpenURL(url) || Refused("open url: " + SDL.SDL3.SDL_GetError());
+
+        // The view's own ticks need no permission and follow the system's touch feedback switch. REJECT is API 30.
+        // NOT RUN ON A REAL DEVICE.
+        public override void Haptic(Tick tick)
+        {
+            var activity = AndroidImport.Activity;
+            activity?.RunOnUiThread(() => activity.Window?.DecorView?.PerformHapticFeedback(
+                tick == Tick.Refused ? OperatingSystem.IsAndroidVersionAtLeast(30) ? Android.Views.FeedbackConstants.Reject : Android.Views.FeedbackConstants.LongPress
+                : tick == Tick.Change ? Android.Views.FeedbackConstants.ClockTick : Android.Views.FeedbackConstants.VirtualKey));
+        }
+        // "Remove animations" (Accessibility) sets the animators' duration scale to 0.
+        public override bool ReduceMotion =>
+            Android.Provider.Settings.Global.GetFloat(AndroidImport.Activity?.ContentResolver, Android.Provider.Settings.Global.AnimatorDurationScale, 1f) == 0f;
 
         // ACTION_SEND with a content:// URI of ShareProvider, readable by the app the player picks. The sheet is the
         // system's own; the anchor is iOS's.

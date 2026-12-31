@@ -150,8 +150,8 @@ case " $* " in *" osx-"*)
     # The title font (Cormorant Garamond Bold, SIL OFL 1.1: the licence goes with it; Launcher.swift registerTitleFont).
     cp "$REPO/launcher/fonts/CormorantGaramond-Bold.ttf" "$APP/Contents/Resources/" || fail "title font"
     cp "$REPO/launcher/fonts/OFL.txt" "$APP/Contents/Resources/CormorantGaramond-OFL.txt" || fail "title font licence"
-    # The framed game shots of each tab (launcher/shots, make_shots.py from public/images; Launcher.swift Shots).
-    mkdir -p "$APP/Contents/Resources/shots" && cp "$REPO"/launcher/shots/*.jpg "$APP/Contents/Resources/shots/" || fail "launcher shots"
+    # The game shots of each tab (launcher/shots/wide, make_shots.py from public/images; Launcher.swift Shots).
+    mkdir -p "$APP/Contents/Resources/shots" && cp "$REPO"/launcher/shots/wide/*.jpg "$APP/Contents/Resources/shots/" || fail "launcher shots"
     # Each slice runs the runtime of its own architecture, and that runtime is entirely of that architecture.
     for a in arm64 x86_64; do
         rt=$(arch -$a "$APP/Contents/MacOS/Launcher" --runtime-path) || fail "Launcher --runtime-path under arch -$a"

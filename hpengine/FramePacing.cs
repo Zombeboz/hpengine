@@ -1198,7 +1198,7 @@ namespace HPEngine
                 drawn,
                 lerps ? u.Textures : cur.DrawnTextures,
                 cur.AudioCallStops, cur.AudioMixDt, cur.DrawOrder, cur.CanvasScale, cur.TextureFrames, cur.ScriptedTexels,
-                cur.PointerTracing, cur.PlayerControl, cur.PrecacheBits, cur.CanvasFovAngle, cur.CanvasFrameSize, cur.PointerTracePoint, cur.PlayerOnBroom, cur.SkipButton, cur.DuelSpells, cur.DuelSpell, cur.DuelAiming, cur.Loading, cur.DuelIcons, cur.LessonArrows)
+                cur.PointerTracing, cur.PlayerControl, cur.PrecacheBits, cur.CanvasFovAngle, cur.CanvasFrameSize, cur.PointerTracePoint, cur.PlayerOnBroom, cur.SkipButton, cur.DuelSpells, cur.DuelSpell, cur.DuelAiming, cur.Loading, cur.DuelIcons, cur.LessonArrows, cur.MenuExit)
             { Arrays = cur.Arrays };
         }
         static WorldFrame _pairPrev, _pairCur;
@@ -1265,7 +1265,7 @@ namespace HPEngine
                 f.Views, f.MeshPoses, f.SpriteActors,
                 f.AudioChannels, f.AudioResumeSerial, f.ActorViews, f.Coronas, f.EnhancedVisuals,
                 f.Drawn, f.DrawnTextures, f.AudioCallStops, f.AudioMixDt, f.DrawOrder, f.CanvasScale, f.TextureFrames, f.ScriptedTexels,
-                f.PointerTracing, f.PlayerControl, f.PrecacheBits, f.CanvasFovAngle, f.CanvasFrameSize, f.PointerTracePoint, f.PlayerOnBroom, f.SkipButton, f.DuelSpells, f.DuelSpell, f.DuelAiming, f.Loading, f.DuelIcons, f.LessonArrows)
+                f.PointerTracing, f.PlayerControl, f.PrecacheBits, f.CanvasFovAngle, f.CanvasFrameSize, f.PointerTracePoint, f.PlayerOnBroom, f.SkipButton, f.DuelSpells, f.DuelSpell, f.DuelAiming, f.Loading, f.DuelIcons, f.LessonArrows, f.MenuExit)
             { Arrays = f.Arrays };
         }
 

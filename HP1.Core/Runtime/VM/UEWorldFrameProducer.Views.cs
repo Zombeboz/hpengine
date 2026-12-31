@@ -276,15 +276,22 @@ namespace HP1.UEScript
             };
             // HP2: the owner-mesh box [HP2 0x103ce88e..0x103ce8c1] is HP1's (layout only): tools/hp2/particle_body_judge.py
             // GrbbOwnerMesh; the mesh box itself is HP2's skeletal GetRenderBoundingBox (MeshRenderBoundingBox).
-            // The closure only when the box reads it (allocation only: ParticleRenderBox calls it only for OwnerMesh).
-            return ParticleRenderBox(input, input.OwnerMesh ? OwnerMeshBox(owner) : null, fx.GetProp(PK.Name)?.ToString());
+            // One delegate for every system (a closure per call was garbage): it reads the owner set here, ParticleRenderBox
+            // calls it at most once and only for OwnerMesh.
+            _meshBoxOwner = input.OwnerMesh ? owner : null;
+            BrushCoords box = ParticleRenderBox(input, input.OwnerMesh ? _ownerMeshBox ??= OwnerMeshBox : null, fx.GetProp(PK.Name)?.ToString());
+            _meshBoxOwner = null;
+            return box;
         }
 
-        Func<BrushCoords> OwnerMeshBox(UEObject owner) => () =>
+        UEObject _meshBoxOwner;
+        Func<BrushCoords> _ownerMeshBox;
+
+        BrushCoords OwnerMeshBox()
         {
             if (MeshRenderBoundingBox is null) throw new InvalidOperationException("ParticleFX box: owner mesh box (UELevelRuntime.MeshRenderBoundingBox) not bound");
-            return MeshRenderBoundingBox(owner);
-        };
+            return MeshRenderBoundingBox(_meshBoxOwner);
+        }
 
         static (float Base, float Rand) Range(UEObject o, string p) => (RangeRaw(o, p, false), RangeRaw(o, p, true));
 

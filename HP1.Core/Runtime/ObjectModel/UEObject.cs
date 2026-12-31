@@ -693,6 +693,19 @@ namespace HP1.UEScript
             return null;
         }
 
+        // One default tag of a class as the value LoadDefaults gives, the last one of that name and element; for a class of
+        // a package outside the registry too (UESaveScriptRule: a save-time package), so nothing of it stays cached.
+        internal static object DecodeClassDefault(UClass cls, string name, int index)
+        {
+            UELib.Core.UDefaultProperty found = null;
+            foreach (var dp in cls.Properties)
+                if (dp?.Name != null && Math.Max(0, dp.ArrayIndex) == index && string.Equals(dp.Name.ToString(), name, StringComparison.OrdinalIgnoreCase)) found = dp;
+            if (found is null) throw new System.IO.InvalidDataException($"{cls.Name}: no default {name}[{index}]");
+            object v = ParseDefaultValue(cls, found);
+            if (!ReferenceEquals(HP1.Core.UEClassRegistry.Shared?.FindPackage(cls.Package.PackageName), cls.Package)) _structDefaultCache.Remove(found);
+            return v;
+        }
+
         static object ParseDefaultValue(UClass cls, UELib.Core.UDefaultProperty dp)
         {
             string raw = dp.Value ?? "";

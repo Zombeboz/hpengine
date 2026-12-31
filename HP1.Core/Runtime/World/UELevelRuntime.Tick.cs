@@ -342,6 +342,7 @@ namespace HP1.UEScript
                         UFunction inputFn = interp.FindEventFunction(actor, "PlayerInput");
                         if (inputFn is not null)
                             GuardInvoke(interp, actor, inputFn, dt, "PlayerInput");
+                        Input.NoteMouseTurn(actor);   // NOT ORIGINAL (UEInput.MouseTurn.cs): reads only
                     }
                     if (UEInterpreter.IsProbing(actor, "PlayerTick"))
                     {

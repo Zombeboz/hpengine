@@ -115,7 +115,7 @@ namespace HPEngine
                     case "--hp3-benchmark": hp3Checks.Benchmark = true; break;   // HP3: the fixed -BENCHMARK step 1/30 s instead of the frame time
                     case "--hp3-varstep": hp3Checks.VarStep = true; break;   // HP3 (a measurement aid): the frame time as DeltaTime with tick-addressed checks
                     case "--hp3-click": var hc = args[++i].Split(':'); hp3Checks.Buttons.Add((int.Parse(hc[0]), hc.Length > 2 ? Convert.ToInt32(hc[2], 16) : 0xc, int.Parse(hc[1]))); break;   // HP3: <tick>:<ticks held>[:<DIMOFS hex, default c = left>]
-                    case "--hp3-sdl": var hq = args[++i].Split(':'); hp3Checks.Sdl.Add((int.Parse(hq[0]), hq[1])); break;   // HP3: <tick>:quit|close|resize=WxH|keydown=<key>|keyup=<key>|finger{down,move,up}=<x>,<y>,<id>, pushed to SDL's queue
+                    case "--hp3-sdl": var hq = args[++i].Split(':'); hp3Checks.Sdl.Add((int.Parse(hq[0]), hq[1])); break;   // HP3: <tick>:quit|close|resize=WxH|pixelsize=WxH (a phone's drawable, under HPENGINE_TEST_HANDHELD=1)|keydown=<key>|keyup=<key>|finger{down,move,up}=<x>,<y>,<id>, pushed to SDL's queue
                     case "--hp3-input-window": hp3Checks.InputWindow = true; break;   // HP3 hidden run: a hidden SDL window for the input device's OS half
                     case "--hp3-sdl-midtick": var hqm = args[++i].Split(':'); hp3Checks.SdlMidTick.Add((int.Parse(hqm[0]), hqm[1])); break;   // HP3: <tick>:<--hp3-sdl event>, arriving while Core runs that tick
                     case "--hp3-exec": var hx = args[++i]; int hxi = hx.IndexOf(':'); hp3Checks.Exec.Add((int.Parse(hx[..hxi]), hx[(hxi + 1)..])); break;   // HP3: <tick>:<console line>
@@ -196,8 +196,10 @@ namespace HPEngine
                 try { hp3DataDir = Hp3.Hp3Game.DataDir(root, HiddenGame, hp3Data is null ? null : HPEngine.Packaging.InstallRoot.DataDir(Path.GetFullPath(hp3Data))); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return StartFailed($"[HP3] the port's data directory: {e.Message}", dialog); }
             }
+            // A capture run (--shot) shows no window, as HP1/HP2's --shot does not (author 2026-12-30: a check's --shot without
+            // --hidden-game put a window over his screen).
             if (hp3 && !windowedGame)
-                return Hp3.Hp3Game.Run(root, map, HiddenGame, QuitAfter, shot, sizeFromArgs ? (w, h) : null, hp3Checks, hp3DataDir, hp3SaveDir);
+                return Hp3.Hp3Game.Run(root, map, HiddenGame || shot is not null, QuitAfter, shot, sizeFromArgs ? (w, h) : null, hp3Checks, hp3DataDir, hp3SaveDir);
             // The player's settings overlay, run logs and mod working copy: <install>/HPEngineData; HP2 (the launcher's HP2 tab):
             // <HP2Data>/HPEngineData beside --hp2-savedir, never the HP2 install (DECISIONS 2026-11-16, HP2 ini overlay).
             // HP1 with --hp1-data (phones, DECISIONS 2026-12-29): <HP1Data>/HPEngineData.
@@ -272,6 +274,7 @@ namespace HPEngine
             // frontend read (the install, or the working copy with the enabled mods), `install` keeps settings and saves.
             string install = root;
             IReadOnlyList<string> activeMods = null;
+            TextureOverrides textureOverrides = null;   // NOT ORIGINAL (D-94): the enabled mods' .dds textures
             if (windowedGame || ModsInJudgeWindow)
             {
                 try
@@ -285,6 +288,19 @@ namespace HPEngine
                     var mods = HPEngine.Packaging.ModOverlay.Prepare(install, DataDir(install));
                     root = mods.GameRoot;
                     activeMods = mods.Active;
+                    if (TextureOverrides.Index(mods.Textures) is TextureOverrides found)
+                    {
+                        if (UEHandheld.Is) Console.Error.WriteLine(TextureOverrides.Tag + $"{found.Count} .dds textures of the enabled mods are ignored: phones draw the game's own (D-94)");
+                        else
+                        {
+                            textureOverrides = found;
+                            Console.Error.WriteLine(TextureOverrides.Tag + $"{found.Count} .dds textures in the enabled mods, NOT ORIGINAL (D-94)"
+                                + (found.Extra > 0 ? $"; {found.Extra} other .dds files (bump, height, detail maps or no package folder) are not read" : ""));
+                            // the DirectX 11 renderer's own setting, shipped by its packs: said once, never read
+                            if (UEInstallPath.File(Path.Combine(root, "System", "tessellation.cfg")) is not null)
+                                Console.Error.WriteLine(TextureOverrides.Tag + "System/tessellation.cfg is ignored (a setting of the DirectX 11 renderer)");
+                        }
+                    }
                     if (HPEngine.Packaging.GameLanguage.Selected(install, DataDir(install)) is string language)
                         Console.Error.WriteLine("[Language] " + language + " -> " + root);
                     Console.Error.WriteLine(mods.Active.Count == 0 ? "[Mods] none"
@@ -349,7 +365,8 @@ namespace HPEngine
                     // HP2 (DECISIONS 2026-11-16, save dir (b)): only the launcher's --hp2-savedir, never the install's Save.
                     saveDir: hp2CmdLine is not null ? hp2SaveDir : hp1Data is not null ? Path.Combine(hp1Data, "Save")
                         : root == install ? null : Path.Combine(install, "Save"),
-                    mods: activeMods, saveSlot: hp2Cmd.SaveSlot);
+                    mods: activeMods, saveSlot: hp2Cmd.SaveSlot,
+                    savedFiles: windowedGame || ModsInJudgeWindow ? new HPEngine.Packaging.SavedFiles(install, DataDir(install)) : null);
             }
             catch (UEFailedBrowseException e)
             {
@@ -451,6 +468,7 @@ namespace HPEngine
                     }
                     return 0;
                 }
+                if (args.Contains("--mouse-turn")) return MouseTurnProbe(host, stage, isink, w, h);
                 string Dump(string tag) => $"{tag}: aMouseX={pl.GetProp("aMouseX")} aMouseY={pl.GetProp("aMouseY")} SmoothMouseX={pl.GetProp("SmoothMouseX")} SmoothMouseY={pl.GetProp("SmoothMouseY")} bAltFire={pl.GetProp("bAltFire")} bFire={pl.GetProp("bFire")} state={pl.CurrentStateName}";
                 Console.WriteLine(Dump("before"));
                 stage.OnMouseButton(1, true);   // SDL_BUTTON_LEFT (DefUser.ini: LeftMouse=AltFire)
@@ -520,7 +538,7 @@ namespace HPEngine
                     HPEngine.Input.TouchLayout.SafeInsets = (float.Parse(ts[0], System.Globalization.CultureInfo.InvariantCulture) / w, float.Parse(ts[1], System.Globalization.CultureInfo.InvariantCulture) / h,
                         float.Parse(ts[2], System.Globalization.CultureInfo.InvariantCulture) / w, float.Parse(ts[3], System.Globalization.CultureInfo.InvariantCulture) / h);
             }
-            var r = new Renderer { Anisotropy = host.Runtime.Config?.Anisotropy ?? 16, Msaa = host.Runtime.Config?.Msaa ?? 8 };
+            var r = new Renderer { Anisotropy = host.Runtime.Config?.Anisotropy ?? 16, Msaa = host.Runtime.Config?.Msaa ?? 8, Overrides = textureOverrides };
             if (!r.Create(shot is null, w, h, OffscreenWindow)) return NoGpu("GPU: " + SDL_GetError(), dialog);
             if (shot is null)
             {
@@ -553,6 +571,9 @@ namespace HPEngine
                       : Src.Get(path) is { } td && td.Width > 0 ? (td.Width, td.Height) : null,
                 // Native fonts (CreateNativeFont, RU edition): glyph page from Core's registry (runtime texture).
                 key => UENativeFonts.PagePaths(key) ?? Src.GetFont(key)?.PagePaths);
+            // CAPTURE TOOL, NOT A GAME OPTION: HP1_SHOT_NO_TEXT=1 in a judge window (hidden / scripted) leaves the HUD's text out of
+            // the drawn frame (README screenshots without subtitles). Frontend only: Core, its HUD list and game state are untouched.
+            Hud.SkipText = judgeWindow && Environment.GetEnvironmentVariable("HP1_SHOT_NO_TEXT") == "1";
 
             // The load frame emits static tiles of all lightmaps; the scene is built from it (AfterTick). HP2 publishes no
             // world frame before the first tick (UGameEngine::Draw is idle while GIsRunning is 0): its scene is built by the
@@ -712,7 +733,7 @@ namespace HPEngine
             LevelFogMaps fogMaps = rt.FogMaps;
             HashSet<int> fogZones = LevelFogMaps.Zones(g, frame);
             HashSet<int> warpZones = Warp.ZoneSet(g, frame);
-            WorldMesh mesh = WorldMesh.Build(g, texInfo, atlas.Place, LightmapAtlas.Width, atlas.Height, coplanarPieces: Host.Runtime.LevelCoplanarPieces, coplanarBackPieces: Host.Runtime.LevelCoplanarBackPieces, coplanarNearBackPieces: Host.Runtime.LevelCoplanarNearBackPieces, zonePan: pan, fogOf: (node, zone, pf) => fogMaps?.FogRecord(node, zone, pf) ?? -1, defaultTexture: defaultTexture, warpZones: warpZones, backZones: true);
+            WorldMesh mesh = WorldMesh.Build(g, texInfo, atlas.Place, LightmapAtlas.Width, atlas.Height, coplanarPieces: Host.Runtime.LevelCoplanarPieces, coplanarBackPieces: Host.Runtime.LevelCoplanarBackPieces, coplanarNearBackPieces: Host.Runtime.LevelCoplanarNearBackPieces, zonePan: pan, fogOf: (node, zone, pf) => fogMaps?.FogRecord(node, zone, pf) ?? -1, defaultTexture: defaultTexture, warpZones: warpZones, backZones: true, skyWalls: Host.Runtime.LevelSkyWalls);
             Fog = new FogScene(mesh, Movers.Mesh, Movers.FogKeys);   // BEFORE upload: rewrites vertex UV3 into the fog atlas (level and mover meshes)
             Movers.Fog = Fog;
             r.Proc ??= Proc; r.IceDefs ??= IceDefs;
@@ -828,6 +849,14 @@ namespace HPEngine
                 foreach (ActorSnapshot a in reach.DecalLooks) { looks++; Actor(a, true); }
                 msLooks = Stopwatch.GetElapsedTime(k0).TotalMilliseconds; k0 = Stopwatch.GetTimestamp();
                 foreach (string t in reach.Textures) if (r.PrepareSource(t)) read++;
+                // NOT ORIGINAL (D-94): an overridden texture that only the reach list names is read and uploaded now too;
+                // not one held by the canvas, windows or fonts alone (those are not overridden).
+                if (r.Overrides is not null)
+                {
+                    var canvasOnly = new HashSet<string>(reach.CanvasTextures.Concat(reach.FontPages).Concat(reach.OtherTextures), StringComparer.OrdinalIgnoreCase);
+                    canvasOnly.ExceptWith(reach.WorldTextures);
+                    foreach (string t in reach.Textures) if (!canvasOnly.Contains(t)) r.PrepareOverride(t);
+                }
                 msRead = Stopwatch.GetElapsedTime(k0).TotalMilliseconds; k0 = Stopwatch.GetTimestamp();
                 foreach (string m in reach.Meshes) if (Cur.Actors.PrepareMeshData(m)) meshesTaken++;
                 msMeshes = Stopwatch.GetElapsedTime(k0).TotalMilliseconds; k0 = Stopwatch.GetTimestamp();
@@ -878,6 +907,7 @@ namespace HPEngine
             if (PrepareOff != "movers")
                 foreach (Batch b in Movers.Mesh.Batches) { movers++; Use(b.Material, b.AlphaTest ? Renderer.TexDraw.Masked : Renderer.TexDraw.Normal, TexLod.Client); }
             int chains = PrepareOff != "chains" ? r.PrepareWorldChains(Chain) : 0;
+            if (r.OverrideReport(Path.GetFileNameWithoutExtension(Host.Runtime.LoadedMapPath)) is string overrides) Console.WriteLine(overrides);
             Console.WriteLine(FormattableString.Invariant($"[Prepare] map={Path.GetFileNameWithoutExtension(Host.Runtime.LoadedMapPath)} actors {frame.Actors.Count} (meshes {meshes}, sprites {sprites}, emitters {emitters}, decals {decals}), mover batches {movers}: textures named {named}, made {made} + {chains} surface chain frames; of them the level's actors named {levelNamed}, made {levelMade}; reach: class looks {looks}, textures {reach?.Textures.Count ?? 0} (read now {read}; world {reach?.WorldTextures.Count ?? 0} / {mbWorld:F1} MB, HUD {reach?.CanvasTextures.Count ?? 0} / {mbCanvas:F1} MB, font pages {reach?.FontPages.Count ?? 0} / {mbFonts:F1} MB, others {reach?.OtherTextures.Count ?? 0} made as canvas tiles {menus} / {mbMenus:F1} MB: canvas textures made {hud}), native font pages {nativePages} / {mbNative:F1} MB at scale {nativeScale}, sounds {reach?.Sounds.Count ?? 0} (read on a pool thread: their own line), meshes {reach?.Meshes.Count ?? 0} (taken now {meshesTaken}), Core {reach?.BuildMs ?? 0:F0} ms; device textures {(r.PreparedTextureBytes - bytes0) / 1048576.0:F1} MB of them the reach list's {(r.PreparedTextureBytes - bytesReach) / 1048576.0:F1}; ms: actors {msActors:F0}, class looks {msLooks:F0}, texture reads {msRead:F0}, meshes {msMeshes:F0}, uses {msUses:F0}; {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0} ms{(PrepareOff.Length > 0 ? " (HPENGINE_TEST_PREPARE=" + PrepareOff + ")" : "")}"));
         }
 
@@ -1281,12 +1311,12 @@ namespace HPEngine
             if (HPEngine.Input.TouchControls.Enabled) HPEngine.Input.TouchControls.ReadSafeArea(r.Window);
             if (_touchHudLog)
             {
-                Console.WriteLine($"[TouchHud] frame {pw}x{ph} control {f.PlayerControl} broom {f.PlayerOnBroom} tracing {f.PointerTracing} skip {f.SkipButton} duel {f.DuelSpells} arrows {f.LessonArrows}");
+                Console.WriteLine($"[TouchHud] frame {pw}x{ph} control {f.PlayerControl} broom {f.PlayerOnBroom} tracing {f.PointerTracing} skip {f.SkipButton} duel {f.DuelSpells} arrows {f.LessonArrows} menuExit {f.MenuExit}");
                 // one line per HUD command: a tile's rectangle, a text's box around its glyphs
                 foreach (var g in quads.Where(q => q.Command >= 0 && q.X1 > q.X0 && q.Y1 > q.Y0).GroupBy(q => q.Command))
                     Console.WriteLine(FormattableString.Invariant($"[TouchHud] {g.First().Source} {g.Min(q => q.X0):0.#},{g.Min(q => q.Y0):0.#},{g.Max(q => q.X1):0.#},{g.Max(q => q.Y1):0.#} {(g.First().Source == HPEngine.Hud.HudQuadSource.Glyph ? "\"" + f.Hud[g.Key].Text + "\"" : g.First().Texture)}"));
             }
-            HPEngine.Input.TouchControls.AppendOverlay(_hud2, pw, ph, f.PointerTracing, f.PlayerControl, f.PlayerOnBroom, f.SkipButton, f.DuelSpells, f.DuelSpell, f.DuelAiming, f.Loading, f.DuelIcons, quads, f.LessonArrows);   // NOT ORIGINAL: touch controls
+            HPEngine.Input.TouchControls.AppendOverlay(_hud2, pw, ph, f.PointerTracing, f.PlayerControl, f.PlayerOnBroom, f.SkipButton, f.DuelSpells, f.DuelSpell, f.DuelAiming, f.Loading, f.DuelIcons, quads, f.LessonArrows, f.MenuExit);   // NOT ORIGINAL: touch controls
             if (_touchHudLog) { HPEngine.Input.TouchControls.PrintOverlay(); HPEngine.Input.TouchControls.PrintLayout(pw, ph); }
             r.SetHud(_hud2);
             r.SetCanvasActors(f.Hud, f.CanvasFovAngle, f.CanvasFrameSize.X * f.CanvasScale, f.CanvasFrameSize.Y * f.CanvasScale);
@@ -1479,6 +1509,91 @@ namespace HPEngine
             return 0;
         }
 
+        // --input-probe --mouse-turn: the player's yaw over a second of a steady mouse (SDL motion events through the window's
+        // route: TouchControls.Feed, then InputStage), the pad's right stick or the Right key. HPENGINE_TEST_HANDHELD=1: with the
+        // phone's touch path on. A slow mouse's turn follows MouseSensitivity in both games. A fast one's stops at a ceiling in
+        // HP1: the shipped harry.UpdateRotation clamps aTurn to baseHarry.turnRate, and the port scales that by
+        // MouseSensitivity / 3 for the mouse alone (UEPortScriptOverrides.MouseTurnCeiling, NOT ORIGINAL); the stick and the keys
+        // stay under the original's. HP2's harry has no such body and stays linear. Exit 0: so it is; 1: not; 3: a branch did not run.
+        static unsafe int MouseTurnProbe(UEGameEngine host, HPEngine.Input.InputStage stage, HPEngine.Input.CoreInputSink sink, int w, int h)
+        {
+            const float dt = 1f / 60f;
+            bool hp1 = UEGameProfile.Current.Game == UEEdition.Game.HP1;
+            HPEngine.Input.TouchControls.Phone = UEHandheld.Is;
+            short stick = 0;
+            stage.Gamepad = (out UEInput.GamepadState g) => { g = new UEInput.GamepadState { RightX = stick }; return stick != 0; };
+            sink.BindGamepad(stage.Gamepad);
+            UEObject pl = null;
+            void Tick(float counts)
+            {
+                if (counts != 0f)
+                {
+                    SDL_Event e = default;
+                    e.motion.type = SDL_EventType.SDL_EVENT_MOUSE_MOTION; e.motion.which = (SDL_MouseID)1; e.motion.xrel = counts;
+                    if (!HPEngine.Input.TouchControls.Feed(e)) stage.Feed(e);
+                }
+                PrepareStep(w, h); stage.RunFrame(sink, dt); host.Tick(1, dt);
+                pl = host.Runtime.PlayerPawn;
+            }
+            for (int i = 0, walking = 0; i < 6000 && walking < 60; i++) { Tick(0f); walking = pl.CurrentStateName == "PlayerWalking" ? walking + 1 : 0; }
+            int Yaw() => UEValue.AsRotator(pl.GetProp("ViewRotation")).Yaw;
+            float turnRate = UEInterpreter.AsFloat(pl.GetProp("turnRate"));
+            Console.WriteLine($"mouse-turn {UEGameProfile.Current.Game}, phone touch path {HPEngine.Input.TouchControls.Phone}, {pl.CurrentStateName}, turnRate {turnRate}, MouseSensitivity {pl.GetProp("MouseSensitivity")} from the ini");
+            bool ran = true, ok = true;
+            // A second of turning; ceiling: the yaw a tick every one of the 60 ticks must make (null: none, the total is returned to compare).
+            long Second(string what, float sensitivity, float perSecond, bool stickOn = false, bool key = false, bool moving = false, float? ceiling = null)
+            {
+                host.PCallProbe(pl.GetProp("Name").ToString(), "UpdateSensitivity", new[] { FormattableString.Invariant($"f:{sensitivity}") });   // the script's own setter
+                if (moving) stage.OnKey(SDL_Scancode.SDL_SCANCODE_UP, true);
+                for (int i = 0; i < 20; i++) Tick(0f);
+                stick = stickOn ? short.MaxValue : (short)0;
+                if (key) stage.OnKey(SDL_Scancode.SDL_SCANCODE_RIGHT, true);
+                for (int i = 0; i < 5; i++) Tick(perSecond * dt);
+                long total = 0; int at = 0, held = 0;
+                int want = ceiling is { } c ? (int)((moving ? 24f : 32f) * dt * c) : 0;
+                for (int i = 0; i < 60; i++)
+                {
+                    int before = Yaw();
+                    Tick(perSecond * dt);
+                    int step = (short)(Yaw() - before);
+                    total += step; if (Math.Abs(step - want) <= 1) at++;
+                    if (pl.GetV("Acceleration").magnitude != 0f) held++;
+                }
+                stick = 0;
+                if (key) stage.OnKey(SDL_Scancode.SDL_SCANCODE_RIGHT, false);
+                if (moving) stage.OnKey(SDL_Scancode.SDL_SCANCODE_UP, false);
+                ran &= total != 0 && UEInterpreter.AsFloat(pl.GetProp("MouseSensitivity")) == sensitivity && pl.CurrentStateName == "PlayerWalking" && held == (moving ? 60 : 0);
+                bool row = ceiling is null || at == 60;
+                ok &= row;
+                Console.WriteLine(FormattableString.Invariant($"mouse-turn {what}, MouseSensitivity {sensitivity}: {total * 360.0 / 65536.0:F1} deg/s")
+                    + (ceiling is null ? "" : $", {at} of 60 ticks at the ceiling {want}{(row ? "" : " FAIL")}"));
+                return total;
+            }
+            void Ratio(string what, long a, long b, double want)
+            {
+                bool row = Math.Abs((double)b / a - want) < 0.05 * want;
+                ok &= row;
+                Console.WriteLine(FormattableString.Invariant($"mouse-turn {what}: x {(double)b / a:F2}, expected {want}{(row ? "" : " FAIL")}"));
+            }
+            Ratio("slow mouse, setting x 2", Second("mouse 600 counts/s", 2f, 600f), Second("mouse 600 counts/s", 4f, 600f), 2);
+            if (!hp1) Ratio("fast mouse, setting x 2", Second("mouse 6000 counts/s", 3f, 6000f), Second("mouse 6000 counts/s", 6f, 6000f), 2);
+            else
+            {
+                foreach (float s in new[] { 1.5f, 3f, 6f }) Second("mouse 6000 counts/s", s, 6000f, ceiling: turnRate * MathF.Max(1f, s / 3f));   // never under the original's
+                foreach (float s in new[] { 3f, 6f }) Second("mouse 6000 counts/s, moving", s, 6000f, moving: true, ceiling: turnRate * s / 3f);
+                foreach (float s in new[] { 3f, 6f, 10f }) Second("stick", s, 0f, stickOn: true, ceiling: turnRate);
+                Ratio("Right key, setting x 2", Second("Right key", 3f, 0f, key: true), Second("Right key", 6f, 0f, key: true), 1);
+                Second("stick + mouse 6000 counts/s", 3f, 6000f, stickOn: true, ceiling: turnRate);
+                long alone = Second("stick", 6f, 0f, stickOn: true, ceiling: turnRate), both = Second("stick + mouse 6000 counts/s", 6f, 6000f, stickOn: true);
+                bool between = both > alone && both < 2 * alone;
+                ok &= between;
+                Console.WriteLine($"mouse-turn stick + mouse: between the stick's ceiling and the mouse's{(between ? "" : " FAIL")}");
+            }
+            if (!ran) { Console.WriteLine("mouse-turn NO VERDICT: the player did not walk, turn, move or take the setting where a row needs it"); return 3; }
+            Console.WriteLine($"mouse-turn branches: slow mouse, fast mouse{(hp1 ? ", moving, stick, key, stick + mouse" : "")}: {(ok ? "PASS" : "FAIL")}");
+            return ok ? 0 : 1;
+        }
+
         // Probe: what the brush model of each frame mover carries (nodes/surfaces/lightmaps/polygons).
         static int MoverProbe(UEGameEngine host)
         {
@@ -1649,6 +1764,10 @@ namespace HPEngine
             var input = new HPEngine.Input.InputStage { Warn = Console.Error.WriteLine };
             HPEngine.Input.TouchControls.MouseMotion = input.OnMouseMotion;   // a drawing finger moves like the mouse
             HPEngine.Input.TouchControls.MenuPointer = input.OnMenuTouch;   // a finger on a menu taps there
+            // NOT ORIGINAL: [HPEngine] TouchPointer=Trackpad, a finger moves the pointer from where it stands
+            HPEngine.Input.TouchControls.MenuTrackpad = input.OnMenuTrackpad;
+            HPEngine.Input.TouchControls.Trackpad = host.Runtime.Config?.TouchPointerTrackpad == true;
+            if (HPEngine.Input.TouchControls.Enabled && HPEngine.Input.TouchControls.Trackpad) Console.WriteLine("[Touch] pointer: trackpad");
             // Linux, a touch screen handed over as a mouse: the OS pointer in the window's pixels and the mouse devices' names
             // (TouchControls.PointerButton).
             HPEngine.Input.TouchControls.MouseName = id => SDL_GetMouseNameForID((SDL_MouseID)id);
@@ -1679,7 +1798,7 @@ namespace HPEngine
                 if (!HPEngine.Input.TouchControls.LinuxEnabled) return;
                 var (width, height) = r.PixelSize();
                 var frame = host.Runtime.LatestFrame;
-                HPEngine.Input.TouchControls.UpdateContext(width, height, frame.PointerTracing, frame.PlayerControl, frame.PointerTracePoint, frame.Camera.FovAngle, frame.PlayerOnBroom, frame.SkipButton, frame.DuelSpells, frame.DuelSpell, frame.DuelAiming, frame.Loading, frame.DuelIcons, frame.LessonArrows);
+                HPEngine.Input.TouchControls.UpdateContext(width, height, frame.PointerTracing, frame.PlayerControl, frame.PointerTracePoint, frame.Camera.FovAngle, frame.PlayerOnBroom, frame.SkipButton, frame.DuelSpells, frame.DuelSpell, frame.DuelAiming, frame.Loading, frame.DuelIcons, frame.LessonArrows, menuExit: frame.MenuExit);
             }
             bool stress = WindowStress && Script is not null;
             if (stress) Script.OsEvents = true;

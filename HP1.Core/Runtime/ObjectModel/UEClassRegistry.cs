@@ -1085,7 +1085,8 @@ namespace HP1.Core
             {
                 string dir = FindPackage("Engine")?.PackageDirectory
                     ?? throw new InvalidOperationException("DrawFrame sprite sort: Engine package not loaded (Engine.dll location)");
-                _engineExports = PeExports(System.IO.Path.Combine(dir, "Engine.dll"));
+                string dll = System.IO.Path.Combine(dir, "Engine.dll");   // any case, as the game folder rule takes it
+                _engineExports = PeExports(HP1.UEScript.UEInstallPath.File(dll) ?? dll);
             }
             string sym = "?PrivateStaticClass@A" + c.Name + "@@0VUClass@@A";
             if (_engineExports.TryGetValue(sym, out uint addr)) return unchecked((int)addr);

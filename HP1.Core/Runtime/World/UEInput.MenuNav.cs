@@ -276,6 +276,21 @@ namespace HP1.UEScript
                     + $"root {root.GetF("WinWidth")}x{root.GetF("WinHeight")})");
             }
         }
+        // A TRACKPAD FINGER ON A MENU - NOT ORIGINAL (author 2026-12-30, [HPEngine] TouchPointer=Trackpad). down null: the
+        // cursor moves by the finger's travel (canvas pixels, over Root.GUIScale) from where it stands, clamped to the root
+        // window as the mouse's cursor is, and through MoveCursor, the mouse's own route. down true / false: MenuTap's press
+        // and release where the cursor stands.
+        public void MenuTrackpad(UEInterpreter interp, UEObject console, UEObject pawn, float canvasDx, float canvasDy, bool? down)
+        {
+            if (down == false) { MenuTap(interp, console, pawn, 0f, 0f, false); return; }
+            if (!MenuActive(console) || console.GetProp("Root") is not UEObject root) return;
+            float scale = root.GetF("GUIScale");
+            if (!(scale > 0f)) return;
+            float x = console.GetF("MouseX"), y = console.GetF("MouseY");
+            if (down == true) { MenuTap(interp, console, pawn, x * scale, y * scale, true); return; }
+            MoveCursor(interp, console, pawn, Math.Clamp(x + canvasDx / scale, 0f, root.GetF("WinWidth")), Math.Clamp(y + canvasDy / scale, 0f, root.GetF("WinHeight")));
+        }
+
         // Per poll (PollGamepad, before the virtual keys): whether the tap holds LeftMouse now.
         bool TapPoll()
         {

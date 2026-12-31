@@ -38,9 +38,9 @@ namespace HPEngine.Input
             return glyphImages[(int)glyph] = UIImage.FromImage(image);
         }
 
-        internal static unsafe void Hp3Context(SDL_Window* window, int w, int h, bool play, int skip, bool loading, bool flying, bool canFire)
+        internal static unsafe void Hp3Context(SDL_Window* window, int w, int h, bool play, int skip, bool loading, bool flying, bool canFire, bool menuExit)
         {
-            CollectOverlay(hp3Discs, w, h, false, play, skip: skip, loading: loading, flying: flying, canFire: canFire);
+            CollectOverlay(hp3Discs, w, h, false, play, skip: skip, loading: loading, flying: flying, canFire: canFire, menuExit: menuExit);
             var ptr = SDL3.SDL_GetPointerProperty(SDL3.SDL_GetWindowProperties(window), "SDL.window.uikit.window", IntPtr.Zero);
             if (ptr == IntPtr.Zero || ObjCRuntime.Runtime.GetNSObject<UIWindow>(ptr) is not { } host) return;
             var bounds = host.Bounds;

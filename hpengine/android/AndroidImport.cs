@@ -11,7 +11,7 @@ namespace HPEngine
     // documents provider. NOT RUN ON A REAL DEVICE (the emulator's picker and its ExternalStorage provider only).
     static class AndroidImport
     {
-        public const int PickFolder = 0x4850, PickModArchive = 0x4851, PickModFolder = 0x4852;
+        public const int PickFolder = 0x4850, PickModArchive = 0x4851, PickModFolder = 0x4852, ExportSaves = 0x4853, ImportSaves = 0x4854;
         static Action<Android.Net.Uri> _picked;
         public static Activity Activity;   // set by the entry point (the start screen's pickers need it)
 

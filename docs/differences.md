@@ -67,6 +67,8 @@ not have.
 - The rolling credits keep soft letter edges; the original cuts them, so its letters are thinner and jagged.
 - Russian release of HP1, and HP2: particles are not thinned out when drawing them takes long (the original lowers its
   particle budget from the frame time there).
+- HP1: how fast the mouse can turn Harry at most follows the mouse sensitivity setting. The original has one top speed for
+  every setting; here it rises above the default setting and is the same at the default and below it. The gamepad's stick and the turn keys keep the original's.
 - Menu: scrolling combo lists (also with the mouse wheel), all display resolutions offered in every window mode,
   readable key names (HP2: F1-F10, the mouse wheel and the other keys HP2's text files do not name). The resolution list is also filled for scripts without the original's resolution filter (UK 1.1,
   and mods such as the Widescreen Mod, whose list is empty in the original).
@@ -135,6 +137,8 @@ not have.
   the HP1 spell lesson, and no on-screen controls are drawn; in the lesson the wand goes under the finger, so the
   figure is traced where it is drawn (also when the system hands the screen over as a mouse). Without a gamepad,
   `--touch-controls` turns on the on-screen gamepad after the first touch. `--no-touch-controls` turns the touch path off.
+- Trackpad pointer for touch screens (not original, off by default; `TouchPointer=Trackpad`, Linux and phones): a
+  finger moves the pointer by its own travel instead of putting it under itself.
 - HP1: any key skips the start-up splash screens, and Space turns a story-book page, the first page and one-page
   stories included, once it has been shown for 2 seconds; the original allows both only in its hidden debug mode.
 - Alt+Enter does not toggle again on key repeat. In a window the mouse is captured without an
@@ -146,12 +150,16 @@ not have.
 - Linux: X11 (XWayland) is preferred to native Wayland; `SDL_VIDEO_DRIVER=wayland` chooses Wayland.
 - Own save format (see [Install](install.md#where-things-are)); the original's saves are not shown.
 - Mods are switched on and off from a `Mods` folder without changing the game files (the original has no mod switch).
+- `.dds` texture packs (not original): an enabled mod with a `Textures/` folder of `.dds` files replaces world and actor
+  textures on the desktop, HP1 and HP2; without such a mod nothing changes. See [mods](mods.md#texture-packs-dds).
 - The launchers (Windows, Linux, macOS) can select an installed language before starting the game, and work with a
   gamepad. Multilingual distribution
   folders are assembled in the same working copy as mods; original files are not rewritten or replaced.
-- A save made with different mods (turned on or off since) restarts its level from the beginning with the progress you
-  had when you entered that level (house points, beans, wizard cards, potions) instead of failing to load; the Launcher
-  names such slots. A save made by 0.1.0-beta does not load while mods are on (turn the mods off to load it). In both
+- A save made with different script mods (turned on or off since) is checked first. The original loads it by name and
+  compares nothing. *HP1 only:* it loads where it was saved when the changed scripts cannot affect it
+  ([what loads and what restarts](mods.md#saves-and-mods)). Otherwise, and always in HP2, its level restarts from the
+  beginning with the progress you had when you entered it (house points, beans, wizard cards, potions); the Launcher
+  names the slots this may happen to. A save made by 0.1.0-beta does not load while mods are on (turn the mods off to load it). In both
   cases the game says so after the load, at the top of the screen, the way it shows the tutorial hints.
 - Chamber of Secrets saves: what you found in a level (secrets, beans, cards) is matched to the map by its content. The
   original also compares the map file's date, so after moving a save to another computer or reinstalling the game such
@@ -163,6 +171,8 @@ not have.
 - Chamber of Secrets: Harry's first fall on a level has its fall pose (an original bug, see
   [Bugs of the original](original-bugs.md)), and a jellybean a gnome held when you left a level is drawn in its rest pose
   when you come back (the original reads leftover memory for it).
+- *HP1 only:* the black rectangle by the sky at Hagrid's hut is gone (Graphics: Improved): one wall of the level had been
+  left without its sky. With Graphics: Original it is drawn as in the original.
 - *HP1 only:* Mrs Norris climbs the library bookcases (Lev4_Sneak2) at any frame rate; in the original her jump only reaches the
   top at about 20-30 fps and she gets stuck against the bookcase at 60.
 

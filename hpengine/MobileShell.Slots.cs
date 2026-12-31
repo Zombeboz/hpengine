@@ -8,9 +8,6 @@ namespace HPEngine
 {
     static unsafe partial class MobileShell
     {
-        // A slot button's height for its width: the saved pictures' 4:3 (124x94 and 120x90 in the install's Thumbnails).
-        static float SlotHeight(float width) => MathF.Round(width * 0.75f);
-
         // The picture of a slot's button; null: not a slot, a free one, or no picture.
         static (byte[] Rgba, int W, int H)? SlotPicture(Item it)
         {
@@ -29,13 +26,36 @@ namespace HPEngine
             return p;
         }
 
-        // The slot's picture over its button's face, darkened towards the bottom, where the label goes: its top's y.
-        static float DrawSlotPicture(Item it, (byte[] Rgba, int W, int H) shot, float radius, int labelPx, float k)
+        // One slot: a used one shows the saved picture over its whole card (a gradient without one) with its label at the
+        // bottom; a free one a dashed card with "Empty".
+        static void Slot(Arrangement at, Palette pal, Hp2FrontEnd.Slot s, string section, float x, float y, float w, float h)
         {
-            Image(shot, it.X, it.Y, it.W, it.H, radius, it.Enabled ? 1f : 0.45f, false,
-                (x, y) => (new Rgb(0, 0, 0), 0.85f * Math.Clamp((y + 0.5f - it.Y - 0.55f * it.H) / (0.35f * it.H), 0f, 1f)));
-            Round(it.X, it.Y, it.W, it.H, radius, White, 0.35f, MathF.Max(1, k));
-            return it.Y + it.H - Glyph(false, ' ', labelPx).H - 4 * k;
+            float k = at.K, r = 14 * k;
+            string empty = Hp2Word(section, "IDC_SlotEmpty");
+            var it = new Item { Id = "slot" + s.N, Label = Hp2FrontEnd.Label(s, empty, Hp2Word(section, "IDC_SlotUsed")), X = x, Y = y, W = w, H = h, R = r, Kind = Kind.Secondary, Enabled = s.Used || _page == Page.Hp2New };
+            it.Draw = () =>
+            {
+                int px = Px(at, at.Tablet ? 16 : 14);
+                if (!s.Used)
+                {
+                    Round(it.X, it.Y, it.W, it.H, r, White, 0.03f);
+                    Dashed(it.X, it.Y, it.W, it.H, r, MathF.Max(1, k), 4 * k, pal.Accent, 0.55f);
+                    string mid = Fit(empty, px, it.W - 16 * k);
+                    Text(mid, it.X + (it.W - Measure(mid, px, false)) / 2, Mid(it.Y + 0.42f * it.H, px), px, false, pal.Dim);
+                }
+                else if (SlotPicture(it) is { } shot)
+                    Image(shot, it.X, it.Y, it.W, it.H, r, 1f, false,
+                        (i, j) => (new Rgb(0, 0, 0), 0.85f * Math.Clamp((j + 0.5f - it.Y - 0.55f * it.H) / (0.35f * it.H), 0f, 1f)));
+                else
+                    for (int j = (int)it.Y; j < (int)(it.Y + it.H); j++)
+                        for (int i = (int)it.X; i < (int)(it.X + it.W); i++)
+                            Blend(i, j, Mix(pal.Accent, pal.Bottom, 0.75f + 0.25f * (j - it.Y) / it.H), Cover(i + 0.5f, j + 0.5f, it.X, it.Y, it.W, it.H, r));
+                if (s.Used) Round(it.X, it.Y, it.W, it.H, r, pal.Accent, 0.55f, MathF.Max(1, k));
+                var (label, lpx) = Sized(it.Label, px, it.W - 20 * k);
+                Text(label, it.X + 10 * k, Mid(it.Y + it.H - 16 * k, lpx), lpx, false, s.Used ? White : pal.Dim, s.Used ? 1f : 0.6f);
+                if (Focused(it)) Ring(it, r);
+            };
+            Items.Add(it);
         }
 
         // A Windows bitmap as the games write their pictures: 8 bits with a palette, 24 or 32 bits, not compressed.

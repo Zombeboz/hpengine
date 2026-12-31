@@ -1,25 +1,18 @@
 #if ANDROID
 using Android.App;
 using Android.Content;
-using Android.Content.PM;
 using HPEngine.Packaging;
 using Org.Libsdl.App;
+
+[assembly: Application(Icon = "@mipmap/ic_launcher")]
 
 namespace HPEngine
 {
     // SDL's activity (the Java classes and their binding are in the ppy.SDL3-CS package) owns the window surface and
     // calls Main on its own SDL thread. The Java name is fixed so `am start -n org.hpengine.android/.HPEngineActivity` finds it.
-    [Activity(Name = "org.hpengine.android.HPEngineActivity", MainLauncher = true, Exported = true,
-        ScreenOrientation = ScreenOrientation.SensorLandscape, LaunchMode = LaunchMode.SingleInstance,
-        Theme = "@android:style/Theme.NoTitleBar.Fullscreen",
-        // SDL's own manifest list (android-project/app/src/main/AndroidManifest.xml) and, beyond it, the display's density and
-        // colour mode: none of these restarts the activity. A restart ends the game (SDL's onDestroy quits the engine and
-        // the process ends, see RunAndroid): seen in the emulator with `wm density`, a change SDL's surface callbacks
-        // carry without one.
-        ConfigurationChanges = ConfigChanges.Density | ConfigChanges.ColorMode | ConfigChanges.LayoutDirection | ConfigChanges.Locale | ConfigChanges.GrammaticalGender
-            | ConfigChanges.FontScale | ConfigChanges.FontWeightAdjustment | ConfigChanges.Orientation | ConfigChanges.UiMode
-            | ConfigChanges.ScreenLayout | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard
-            | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
+    // The activity's manifest entry (launcher icon, orientation, theme, configuration changes) is AndroidManifest.xml beside
+    // this file, which replaces anything set on this attribute: only the Java name belongs here.
+    [Activity(Name = "org.hpengine.android.HPEngineActivity")]
     public class HPEngineActivity : SDLActivity
     {
         // No libmain.so: the engine is managed code, entered through Main below.
@@ -35,7 +28,8 @@ namespace HPEngine
         protected override void OnActivityResult(int requestCode, Result resultCode, Intent data)
         {
             base.OnActivityResult(requestCode, resultCode, data);
-            if (requestCode is AndroidImport.PickFolder or AndroidImport.PickModArchive or AndroidImport.PickModFolder) AndroidImport.Picked(resultCode == Result.Ok ? data?.Data : null);
+            if (requestCode is AndroidImport.PickFolder or AndroidImport.PickModArchive or AndroidImport.PickModFolder
+                or AndroidImport.ExportSaves or AndroidImport.ImportSaves) AndroidImport.Picked(resultCode == Result.Ok ? data?.Data : null);
         }
     }
 

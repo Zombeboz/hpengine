@@ -1,0 +1,17 @@
+<!-- Launcher artwork from launcher/Desktop/ShieldIcon.cs, with the 1024-unit Y axis flipped. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <path android:fillColor="#8C1217"
+        android:pathData="M172,124 H852 C852,554 700,794 512,928 C324,794 172,554 172,124 Z" />
+    <path android:fillColor="#EDB838"
+        android:pathData="M512,124 H852 C852,554 700,794 512,928 Z" />
+    <path android:strokeColor="#2E1A0F" android:strokeWidth="40"
+        android:pathData="M172,124 H852 C852,554 700,794 512,928 C324,794 172,554 172,124 Z" />
+    <path android:fillColor="#2E1A0F" android:strokeColor="#FFFFFF" android:strokeAlpha="0.9"
+        android:strokeWidth="10" android:pathData="M318,724 L352,754 706,364 690,348 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="
+        M728,232 L748.82,303.18 820,324 748.82,344.82 728,416 707.18,344.82 636,324 707.18,303.18 Z
+        M612,190 L621.96,224.04 656,234 621.96,243.96 612,278 602.04,243.96 568,234 602.04,224.04 Z
+        M800,388 L808.15,415.85 836,424 808.15,432.15 800,460 791.85,432.15 764,424 791.85,415.85 Z" />
+</vector>

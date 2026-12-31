@@ -402,54 +402,48 @@ namespace HPEngine.Hp3
             string kind = what is not null && what.StartsWith("nativetext(", StringComparison.Ordinal) ? "text lines" : "texture uploads";   // UE2NativeTextChunk.ToString
             try { return UploadNow(img, f, cube); } finally { if (what != "") HPEngine.PlayBudget.WindowFirst(kind, 1, System.Diagnostics.Stopwatch.GetElapsedTime(up0).TotalMilliseconds, what ?? $"{img.Width}x{img.Height} fmt {img.D3DFormat}"); }
         }
+        // NOT ORIGINAL (DECISIONS 2026-12-30): a GPU without a BC format (an iPad's A12Z has none of BC1/2/3) takes that
+        // texture's mips decoded to B8G8R8A8 (Core's one decoder, into the upload buffer). HPENGINE_TEST_NO_BC=1 (a test
+        // hook, inert unset): no BC format counts as supported.
+        static readonly bool TestNoBc = Environment.GetEnvironmentVariable("HPENGINE_TEST_NO_BC") == "1";
+        bool Decodes(int d3d, bool cube) => UE2TextureData.IsDxt(d3d) && (TestNoBc || !SDL_GPUTextureSupportsFormat(_dev, Fmt(d3d),
+            cube ? SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_CUBE : SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER));
+
+        // the textures decoded since the last journal line (DecodedReport)
+        int _decoded; long _decodedIn, _decodedOut; double _decodedMs;
+        // One line per load that decoded anything (the executor's, after a level's precache list); null: nothing was decoded.
+        public string DecodedReport()
+        {
+            if (_decoded == 0) return null;
+            string line = FormattableString.Invariant($"[HP3] no BC on this GPU{(TestNoBc ? " (HPENGINE_TEST_NO_BC)" : "")}: {_decoded} textures decoded on the CPU since the last load's line, {_decodedIn / 1048576.0:F1} MB of blocks -> {_decodedOut / 1048576.0:F1} MB RGBA8 ({_decodedMs:F0} ms of upload)");
+            _decoded = 0; _decodedIn = _decodedOut = 0; _decodedMs = 0;
+            return line;
+        }
+
         SDL_GPUTexture* UploadNow(UE2TextureImage img, SDL_GPUTextureFormat f, bool cube)
         {
+            bool decode = Decodes(img.D3DFormat, cube);
+            if (decode) f = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
             if (!SDL_GPUTextureSupportsFormat(_dev, f, cube ? SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_CUBE : SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER))
                 throw new NotSupportedException($"the GPU has no {f}{(cube ? " cube" : "")}");
             int levels = img.Mips.Length / img.Faces;
             var tex = Tex(f, img.Width, img.Height, levels, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER, cube);
             // the backend refused it (issue #23: nothing said so): null to the caller, which refuses the stage with the reason
             if (tex == null) { UploadError = $"{f} {img.Width}x{img.Height} levels {levels}{(cube ? " cube" : "")}: {SDL_GetError()}"; return null; }
-            int total = 0; foreach (var m in img.Mips) total += m.Length;
-            var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = (uint)total };
-            var tb = SDL_CreateGPUTransferBuffer(_dev, &tci);
-            byte* map = tb == null ? null : (byte*)SDL_MapGPUTransferBuffer(_dev, tb, false);
-            // out of memory for its upload buffer: refused with SDL's reason (it was written through a null map)
-            if (map == null)
-            {
-                UploadError = $"{f} {img.Width}x{img.Height} levels {levels}{(cube ? " cube" : "")} upload buffer: {SDL_GetError()}";
-                if (tb != null) SDL_ReleaseGPUTransferBuffer(_dev, tb);
-                SDL_ReleaseGPUTexture(_dev, tex);
-                return null;
-            }
-            int off = 0;
-            foreach (var m in img.Mips) { m.CopyTo(new Span<byte>(map + off, m.Length)); off += m.Length; }
-            SDL_UnmapGPUTransferBuffer(_dev, tb);
-            var cmd = SDL_AcquireGPUCommandBuffer(_dev);
-            var cp = SDL_BeginGPUCopyPass(cmd);
-            off = 0;
-            // Issue #23: D3D12 wants a block-compressed copy footprint in whole blocks (4x4), and this SDL's D3D12 backend
-            // passes the region as the footprint; a DXT mip below 4 texels on a side (each DXT chain ends at 2x2 / 1x1) made
-            // the command list's Close fail (E_INVALIDARG), so none of the texture's copies ran: the texture stayed zero
-            // (hair alpha 0, alpha-tested away; cloaks black). On D3D12 the region is rounded up to whole blocks, as SDL does
-            // itself since libsdl-org/SDL 487c3ce6c (issue 15348); Metal and Vulkan take the mip's own size. Each such mip's
-            // data is one block row by one block column already (UE2TextureData.CacheMips).
-            bool blocks = Driver == "direct3d12" && f is SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM
-                or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM or SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM;
-            for (int i = 0; i < img.Mips.Length; i++)
-            {
-                int w = Math.Max(1, img.Width >> i % levels), h = Math.Max(1, img.Height >> i % levels);
-                if (blocks) { w = (w + 3) & ~3; h = (h + 3) & ~3; }
-                var info = new SDL_GPUTextureTransferInfo { transfer_buffer = tb, offset = (uint)off };
-                var reg = new SDL_GPUTextureRegion { texture = tex, mip_level = (uint)(i % levels), layer = (uint)(i / levels), w = (uint)w, h = (uint)h, d = 1 };
-                SDL_UploadToGPUTexture(cp, &info, &reg, false);
-                off += img.Mips[i].Length;
-            }
-            SDL_EndGPUCopyPass(cp);
-            bool sent = SDL_SubmitGPUCommandBuffer(cmd);
-            SDL_ReleaseGPUTransferBuffer(_dev, tb);
+            // the copy itself (with issue #23's D3D12 block rounding): GpuUpload, shared with the HP1/HP2 .dds overrides.
             // the copies did not run (the texture would draw as zero texels): refused with SDL's reason, as a texture not created
-            if (!sent) { UploadError = $"{f} {img.Width}x{img.Height} levels {levels}{(cube ? " cube" : "")} upload: {SDL_GetError()}"; SDL_ReleaseGPUTexture(_dev, tex); return null; }
+            long decode0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (GpuUpload.Mips(_dev, Driver, tex, f, img.Width, img.Height, img.Mips, levels, decode ? img.D3DFormat : 0) is string why)
+            { UploadError = $"{f} {img.Width}x{img.Height} levels {levels}{(cube ? " cube" : "")} {why}"; SDL_ReleaseGPUTexture(_dev, tex); return null; }
+            if (decode)
+            {
+                _decoded++; _decodedMs += System.Diagnostics.Stopwatch.GetElapsedTime(decode0).TotalMilliseconds;
+                for (int i = 0; i < img.Mips.Length; i++)
+                {
+                    _decodedIn += img.Mips[i].Length;
+                    _decodedOut += 4L * Math.Max(1, img.Width >> i % levels) * Math.Max(1, img.Height >> i % levels);
+                }
+            }
             return tex;
         }
 

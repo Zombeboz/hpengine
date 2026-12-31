@@ -82,14 +82,16 @@ namespace HP1.UEScript
         // The enabled HPEngine mods (UEGameEngine.Boot; the game root is then ModOverlay's working copy): recorded in saves
         // and compared on load (UELevelRuntime.SaveScriptMismatch).
         internal IReadOnlyList<string> ActiveMods = Array.Empty<string>();
+        // Where the packages an older save was made with can be read (UEGameEngine.Boot savedFiles; null: not given).
+        internal IUEInstalledFiles SavedFiles;
 
         // Reads and validates a save body before the old world is touched — its grammar, its map in this game, and that it
         // fits the current scripts (mods) — false (with the reason) when it cannot be loaded; otherScripts: the body and its
         // map are fine, only the scripts differ (the restart-with-progress fallback applies).
         bool TryReadSave(UEInterpreter interp, string path, out byte[] data, out string map, out string mapPath, out string reason,
-            out bool otherScripts)
+            out bool otherScripts, out UESaveScriptRule.Admission admitted)
         {
-            data = null; map = null; mapPath = null; reason = null; otherScripts = false;
+            data = null; map = null; mapPath = null; reason = null; otherScripts = false; admitted = null;
             try
             {
                 data = File.ReadAllBytes(path);
@@ -97,8 +99,14 @@ namespace HP1.UEScript
                 mapPath = Path.Combine(_gameRoot, "Maps", map + ".unr");
                 mapPath = UEInstallPath.File(mapPath) ?? mapPath;
                 int packagesBefore = UEClassRegistry.Shared.Packages.Count;
+                string rule = null;
                 reason = !File.Exists(mapPath) ? $"the save's map {map} is not in this game"
-                    : UELevelRuntime.SaveScriptMismatch(data, mapPath, interp, ActiveMods);
+                    : UELevelRuntime.SaveScriptMismatch(data, mapPath, interp, ActiveMods, SavedFiles, out admitted, out rule);
+                if (rule is not null)   // D-95: one line, also in the run log (what a bug report needs)
+                {
+                    _journal.Add("load_savegame_rule " + rule);
+                    UETrace.Info($"[Save] {Path.GetFileName(path)} was made with other scripts: {rule}");
+                }
                 // The check resolves the save's classes the linker way, so it is the step that raises their packages now
                 // (witness for verify_savegame_packages, next to LoadSavedWorld's own packages_raised).
                 var raised = new List<string>();
@@ -1660,6 +1668,7 @@ namespace HP1.UEScript
                     cfg.Options = options;
                     bool isSave = map.EndsWith(".usa", StringComparison.OrdinalIgnoreCase);
                     byte[] data = null; string savedMap = null, savedMapPath = null, badReason = null;
+                    UESaveScriptRule.Admission admitted = null;
                     _loadNotice = null; _loadNoticePopup = null;   // a notice belongs to one load
                     // HP2's LOADGAME names the save "Save<N>.usa" and SaveGame writes "save<N>": found as Windows finds it.
                     // The save's name is what follows the URL's last '\' (LoadGameTravel's "..\Save\Save<N>.usa").
@@ -1683,7 +1692,7 @@ namespace HP1.UEScript
                         UETrace.Info($"[Map] {map} not loaded: {missingPackage}");   // the original's GLog line (SafeLoadError)
                     }
                     else if (isSave && !TryReadSave(interp, targetPath, out data, out savedMap, out savedMapPath, out badReason,
-                                 out bool otherScripts))
+                                 out bool otherScripts, out admitted))
                     {
                         var dropped = new List<string>();
                         Dictionary<string, List<UELevelRuntime.TravelActor>> carried = null;
@@ -1751,7 +1760,7 @@ namespace HP1.UEScript
                         // `open saveN.usa` — world from a save (UELevelRuntime.SaveGame).
                         string savePath = targetPath;
                         _journal.Add($"load_savegame file={Path.GetFileName(savePath)} map={savedMap} bytes={data.Length}");
-                        _localPlayer = Runtime.LoadSavedWorldAndBootstrap(interp, savedMapPath, data, cfg, map);
+                        _localPlayer = Runtime.LoadSavedWorldAndBootstrap(interp, savedMapPath, data, cfg, map, admitted);
                         _journal.Add($"load_savegame_done actors={Runtime.Actors.Count} player={_localPlayer?.GetProp("Name")}");
                         _journal.Add($"load_savegame_channels {Runtime.AnimChannelDigest()}");
                         _journal.Add($"load_savegame_level_action saved={Runtime.LoadedSaveLevelAction} "

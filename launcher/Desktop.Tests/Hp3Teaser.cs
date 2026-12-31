@@ -65,10 +65,10 @@ static partial class T
             fired.Add("looks:tabs");
             w.Close();
 
-            // issue #17: a Launcher unpacked into an HP3 folder (system/ maps/, system/hppoa.exe) is neither HP1's nor HP2's own game
+            // issue #17: a Launcher unpacked into an HP3 folder (system/ maps/, system/kwGame.u) is neither HP1's nor HP2's own game
             var h3 = Path.Combine(tmp, "hp3");
             foreach (var d in new[] { "system", "maps" }) Directory.CreateDirectory(Path.Combine(h3, d));
-            File.WriteAllText(Path.Combine(h3, "system", "hppoa.exe"), "x"); File.WriteAllText(Path.Combine(h3, "system", "Engine.u"), "x");
+            File.WriteAllText(Path.Combine(h3, "system", "kwGame.u"), "x"); File.WriteAllText(Path.Combine(h3, "system", "Engine.u"), "x");
             Check("own: an HP3 folder is not HP1's or HP2's own game", !DataDir.OwnGame(h3, g) && !DataDir.OwnHp2(h3));
             fired.Add("hp3:not-own");
         }

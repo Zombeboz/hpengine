@@ -188,6 +188,23 @@ namespace HPEngine.Packaging
             // install with a Languages folder is HP2's or HP3's (setup writes it only for them): no such class, no such key.
             if (ModOverlay.FindDir(install, LanguagesDirName) == null)
                 text = Set(text, "HPBase.baseNarrator", "CurLanguageName", choice != null && Names.TryGetValue(choice.Code, out string name) ? name.ToUpperInvariant() : null);
+            return Write(path, text);
+        }
+
+        // One key of the settings overlay under `dataDir` (null value: the key is removed); false: the file was not writable.
+        internal static bool SaveKey(string dataDir, string section, string key, string value)
+        {
+            string path = Path.Combine(dataDir, "Default.ini");
+            return value == null && !File.Exists(path) || Write(path, Set(File.Exists(path) ? Load(path) : "", section, key, value));
+        }
+        internal static string LoadKey(string dataDir, string section, string key)
+        {
+            string path = Path.Combine(dataDir, "Default.ini");
+            return File.Exists(path) ? Read(Load(path), section, key) : null;
+        }
+
+        static bool Write(string path, string text)
+        {
             string temp = path + ".language-new";
             try
             {

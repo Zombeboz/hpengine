@@ -2,8 +2,6 @@
 // the list in apply order with a switch, the order and a remove (asked first), each mod's warnings, adding a .zip or a
 // folder through the system's picker (with its progress and Cancel), and HP1's "Start map". Every rule is the services'
 // (packaging/PhoneMods.cs); the page shows them.
-using SDL;
-using static SDL.SDL3;
 using System.Globalization;
 using HPEngine.Launcher;
 using HPEngine.Packaging;
@@ -15,6 +13,7 @@ namespace HPEngine
         sealed record ModsData(int Game, List<ModRow> Rows, Dictionary<string, List<string>> Notes, List<string> Slots, List<(string Mod, string Map)> Maps);
         static ModsData _mods;
         static string _startMap, _modError, _playBlocked;
+        static Page _modsFrom;                       // the stage or the sheet
         static string _removing;
         static ImportJob _modJob;
         static PickedMod _picked;                    // the job's source, released when it ended
@@ -59,38 +58,18 @@ namespace HPEngine
             ModsChanged();
         }
 
-        // Why the engine would refuse to start the game here (HP3: this GPU; else the enabled mods): said on the stage
-        // instead of starting it.
+        // Why the engine would refuse to start with the enabled mods: said on the stage instead of starting it.
         static bool Blocked(int game)
         {
             _playBlocked = null;
-            if (game == 3)
-            {
-                if (MissingBc() is not string missing) return false;
-                _playBlocked = NoBcSentence;
-                _page = Page.Main; _focus = null; _dirty = true;
-                Say("play blocked", $"play: game 3 not started: {missing}");
-                return true;
-            }
+            if (game == 3) return false;
             try { _playBlocked = new PhoneMods(_documents, game, _games[game - 1].Root).PlayBlocker(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _playBlocked = e.Message; }
             if (_playBlocked == null) return false;
             _page = Page.Main; _focus = null; _dirty = true;
+            Feel(Tick.Refused);
             Say("play blocked", $"play: game {game} not started: {_playBlocked}");
             return true;
-        }
-
-        // NOT ORIGINAL (phones, 2026-12-29): HP3's textures are DXT and the renderer uploads them as BC1/BC2/BC3
-        // (Hp3/UE2GpuDevice.cs, which throws without them: the app ended with no word). Asked of the screen's own device,
-        // the same backend the game would use. HPENGINE_TEST_NO_BC=1 (a test hook, inert unset): the answer is "missing".
-        const string NoBcSentence = "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.";
-        static string MissingBc()
-        {
-            bool test = Environment.GetEnvironmentVariable("HPENGINE_TEST_NO_BC") == "1";
-            foreach (var f in new[] { SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM })
-                if (test || !SDL_GPUTextureSupportsFormat(_dev, f, SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER))
-                    return $"the GPU has no {f} ({SDL_GetGPUDeviceDriver(_dev)}{Renderer.AdapterInfo(_dev)}){(test ? " (HPENGINE_TEST_NO_BC)" : "")}";
-            return null;
         }
 
         static void ModsActivate(string id, string by)
@@ -100,7 +79,7 @@ namespace HPEngine
             if (id == "cancelmod") { if (_modJob != null) _modJob.Cancel = true; return; }
             if (id is "addzip" or "addfolder")
             {
-                _finger = null; _mouseDown = null;   // the picker takes the screen
+                LetGo();   // the picker takes the screen
                 PlatformActions.Current.PickMod(id == "addfolder", p => _pickAnswer = p ?? new PickedMod(null, null));
                 return;
             }
@@ -269,7 +248,7 @@ namespace HPEngine
                 var lines = notes[i];
                 on.Draw = () =>
                 {
-                    if (on.Id == _focus) { Ring(on, 10 * k); Round(on.X, on.Y, on.W, on.H, 10 * k, pal.Mid, 1f); }
+                    if (Focused(on)) { Ring(on, 10 * k); Round(on.X, on.Y, on.W, on.H, 10 * k, pal.Mid, 1f); }
                     Switch(p.L + 12 * k, y + (h - 28 * k) / 2, k, m.Enabled);
                     if (number > 0) Text(number.ToString(CultureInfo.InvariantCulture), p.L + 70 * k, y + (h - Glyph(false, ' ', namePx).H) / 2, namePx, false, pal.Accent);
                     float ty = y + (h - namePx * 1.3f - lines.Count * smallPx * 1.3f) / 2;

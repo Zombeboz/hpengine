@@ -96,7 +96,7 @@ public static class Hp3Scope
     // null: an installed HP3 the engine starts (the engine's own check, InstallRoot: System/ and Maps/, here in any case); else why not.
     public static string Why(string r) =>
         string.IsNullOrEmpty(r) ? "no folder" : HPEngine.Packaging.InstallRoot.Missing(r) is string why ? why
-        : HPEngine.Packaging.InstallRoot.IsHp3(r) ? null : $"no System/{HPEngine.Packaging.InstallRoot.Hp3Exe}";
+        : HPEngine.Packaging.InstallRoot.IsHp3(r) ? null : $"no System/{HPEngine.Packaging.InstallRoot.Hp3Marker}";
     // The chosen folder while it is still an HP3 install; else null (the tab shows "Choose game folder…").
     public static string Root(string hp1Game)
     {

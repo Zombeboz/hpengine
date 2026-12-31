@@ -1,5 +1,65 @@
 # Changelog
 
+## 1.7.0 — 2026-12-31
+
+Added (not as in the original):
+
+- Texture packs: a mod whose `Textures/` folder holds loose `.dds` files replaces the textures of the world, characters
+  and objects in Harry Potter 1 and 2, without touching the game's packages (#51). HPEngine ships no textures.
+  [What is read and what is not](docs/mods.md#texture-packs-dds).
+- Phones and tablets: the start screen is laid out like the desktop launcher: the game's picture across the screen,
+  the pictures change, the games follow your finger, an item answers a press, and a short tick confirms a change.
+  **Settings > Launcher language** picks the start screen's language.
+- Phones: the touch controls editor shows a picture from the game behind the controls, one for each mode (on foot,
+  broom, duel, spell lesson, flight).
+- Touch screens (Linux and phones): an optional trackpad-style pointer. A finger moves the pointer from where it stands
+  instead of covering it: `TouchPointer=Trackpad` in the settings file, on phones also **Touch controls > Settings >
+  Pointer**. Off by default. The idea is FTello31's (a comment on PR #32).
+- Android: **Options > Saved games** on the start screen exports a game's saved games into a `.zip` and imports them
+  back, asking before it replaces any. The files are the same as on a computer. Tried in the emulator only.
+
+Changed (not as in the original):
+
+- Launcher (macOS, Windows, Linux): the game's picture fills the whole window behind the page instead of standing in a
+  frame, as on the phones' start screen. Settings, Mods and the other pages lie over the same picture, dimmed; a game that is
+  not installed has its picture in grey. The pictures are new, taken at 3840x2160; the download is about 15 MB larger.
+- Phones and tablets with a mouse or trackpad (#56): moving it or pressing its button puts the on-screen controls away,
+  as a keyboard does. In Harry Potter 1 the fastest turn with a mouse grows with **Mouse Sensitivity** above the
+  default; at the default and below it is the original's.
+- Harry Potter 1: a save made with other mods loads exactly where you saved it when the mod's changes cannot affect it
+  (widescreen patches, translations, many small script mods). Otherwise its level restarts as before (#46).
+  [What loads and what restarts](docs/mods.md#saves-and-mods).
+- Harry Potter 1, Graphics: Improved: the black rectangle against the sky at Hagrid's hut is drawn as sky. It is a wall
+  of the level's sky box that was left without the sky texture; Graphics: Original keeps it as shipped.
+- Harry Potter 1: the pick-up sound of fire seeds, chocolate frogs and doxies plays whole. It was cut to a quarter of
+  a second.
+
+Fixed:
+
+- Harry Potter 2: a game folder of an edition without `Startup.int` (such as the Russian disc) is accepted, on the
+  phones' start screen and in the launchers. An HP1 or HP3 folder is no longer accepted as an HP2 one.
+- Harry Potter 3: a game folder without `hppoa.exe` is accepted; it is recognised by the game's scripts
+  (`System/kwGame.u`).
+- Screens 960 to 1079 pixels high (such as a 1280x960 phone): **Interface Size > Larger** is no longer used or offered.
+  It drew the labels of Harry Potter 1's Options page over each other; phones at this height now start at Standard.
+- Harry Potter 1 and 2: a moving piece of the level standing in an unlit zone, such as the falling tree trunk in the
+  fire seed challenge, is lit as in the original. It was drawn black.
+- Harry Potter 1, localized speech: an `.mp2` file with stray bytes after its last frame plays to its end, as in the
+  original. Its speech was dropped. By rrer-ask (#57).
+- Phones and tablets: Harry Potter 3's opening logo movies fill the screen, with black bars where the shape differs, as
+  on a computer, and show no on-screen controls; a tap skips one.
+- Phones: Harry Potter 3 now starts on a device whose graphics chip cannot read BC (DXT) compressed textures, such as an
+  iPad Pro with an A12Z. It was refused on the start screen. The textures are unpacked on the device as each level loads,
+  and take more graphics memory than on a chip that reads them.
+- Phones: the on-screen Menu button (Escape) is no longer shown over a game menu that has its own way out (back,
+  resume, exit or yes/no items). It stays where only Escape leaves the screen, such as the credits.
+- Phones: Settings on the start screen no longer stays looking pressed after a tap.
+- Android: the Saved games page of the start screen was blank.
+- Launcher: the note about saves made with other mods no longer appears for mods that only change textures, sounds
+  or maps (#46).
+- Android: a change of the system's theme or wallpaper colours no longer closes the app (tried in the emulator only).
+- Fewer short pauses in play: three places that asked for memory on every tick or every sound no longer do.
+
 ## 1.6.0 — 2026-12-30
 
 Added (not as in the original):

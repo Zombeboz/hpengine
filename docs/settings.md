@@ -33,7 +33,8 @@
   opens Settings, Y plays, the d-pad or the left stick moves between buttons and through open lists.
 - **Options → Video → Interface Size** (in place of Object Detail; not original): **Smaller**, **Standard** or
   **Larger**. Menus, HUD and text are scaled by whole pixels so they stay sharp; only sizes that differ on your screen
-  are offered (below 960 pixels of height, e.g. Steam Deck or 720p, Smaller would equal Standard and is not shown).
+  are offered (below 960 pixels of height, e.g. Steam Deck or 720p, Smaller would equal Standard and is not shown; from
+  960 to 1079 pixels Larger is not shown, the menus would not fit).
   The HUD of Chamber of Secrets and the icons of Prisoner of Azkaban follow it too (scaled from the screen height, never
   above Standard).
 - **Graphics** (not original; Harry Potter 1: Options → Video, in place of Texture Detail; Harry Potter 2: Options →
@@ -50,6 +51,7 @@ Optional keys in the `[HPEngine]` section of `<game folder>/HPEngineData/Default
 | `SmoothMotion` | `True` | `False`: no interpolated frames between game ticks, one frame per tick |
 | `Anisotropy` | `16` | anisotropic texture filtering, `0` or `1` turns it off |
 | `Msaa` | `8` | anti-aliasing of the 3D world (smooth polygon edges): `1` off, `2`, `4` or `8` samples; the graphics card's highest supported level not above it is used. Harry Potter 1 and 2: Improved graphics only. Harry Potter 3: also the **Anti-aliasing** row of Options > Advanced (Off / 2x / 4x / 8x; all four are offered whatever the card supports). Read when the game starts |
+| `TouchPointer` | `Direct` | `Trackpad`: with a touch screen (Linux, phones) a finger moves the pointer from where it stands, by as far as the finger moves, in menus and, on Linux, the Harry Potter 1 spell lesson (on a phone the lesson always works so). With a gamepad on Linux the finger does not click: **A** clicks in menus, **X** or the right trigger casts. Without one, a short tap clicks where the pointer stands. Anything else: the pointer goes under the finger. Read when the game starts; on a phone the start screen writes it (**Touch controls > Settings > Pointer**). Not as in the original |
 | `GamepadLookSpeed` | `24` (HP2 `72`, HP3 `32`) | right stick speed at full tilt, pixels per 1/60 s (camera; the menu cursor moves 8 at the default), before the Sensitivity slider |
 | `GamepadDefaults` | `True` | `False`: no default gamepad bindings, only the ones you bind |
 | `LogicHz` | automatic | Harry Potter 1 and 2: `60` or `30` fixes the game logic rate; without the key it is 60 ticks a second, or 30 on a machine that cannot keep up with 60 |

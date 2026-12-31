@@ -366,13 +366,14 @@ namespace HP1.UEScript
             return string.IsNullOrEmpty(concrete) ? null : concrete;
         }
 
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string, string)> s_refParts = new(System.StringComparer.Ordinal);
         public string ResolveSection(string scope, string classRef)
         {
             int dot = classRef?.LastIndexOf('.') ?? -1;
             if (dot <= 0)
                 throw new System.IO.InvalidDataException("ini:" + classRef + " — ResolveName: no pointer section (shipped: Unrecognized class)");
-            string metaSection = classRef.Substring(0, dot);
-            string metaKey = classRef.Substring(dot + 1);
+            // The split is kept: the lightmap pass resolves the viewport class every tick, two new strings each time.
+            var (metaSection, metaKey) = s_refParts.GetOrAdd(classRef, static (r, d) => (r.Substring(0, d), r.Substring(d + 1)), dot);
             string concrete = Get(scope, metaSection, metaKey);
             if (string.IsNullOrEmpty(concrete))
                 throw new System.IO.InvalidDataException("ini:" + classRef + " — ResolveName: [" + metaSection + "] has no " + metaKey
@@ -550,6 +551,13 @@ namespace HP1.UEScript
             }
         }
 
+        // NOT ORIGINAL (author 2026-12-30): how a finger moves the pointer on the touch path (Linux touch screen, phones;
+        // hpengine Input/TouchControls.Trackpad). "Trackpad": by the finger's travel from where the pointer stands; missing or
+        // any other value: under the finger. A phone's editor of the on-screen controls writes it; read when a game starts.
+        public const string TouchPointerKey = "TouchPointer";
+        public const string TouchPointerTrackpadValue = "Trackpad";
+        public bool TouchPointerTrackpad => string.Equals(Get(ScopeSystem, HPEngineSection, TouchPointerKey), TouchPointerTrackpadValue, StringComparison.OrdinalIgnoreCase);
+
         // NOT ORIGINAL (author 2026-12-10): multisample anti-aliasing of the 3D world in Enhanced visuals (D3DDrv draws
         // single-sampled). 1, 2, 4 or 8 samples (1 — off); missing key or any other value — 8, the renderer lowers it to the
         // device's maximum on every device (author 2026-12-10: no per-device default). No menu item.
@@ -596,8 +604,12 @@ namespace HP1.UEScript
         public static int UIScaleFor(int screenHeight, int step)
         {
             int standard = Math.Max(1, screenHeight / 480);
-            return step < 0 ? Math.Max(1, Math.Min(standard - 1, screenHeight / 640))
-                 : step > 0 ? Math.Max(standard + 1, screenHeight / 360) : standard;
+            if (step <= 0) return step < 0 ? Math.Max(1, Math.Min(standard - 1, screenHeight / 640)) : standard;
+            int larger = Math.Max(standard + 1, screenHeight / 360);
+            // Larger never makes a canvas under 360 rows where H >= 720 (DECISIONS 2026-12-13, 2026-12-31): the menus are
+            // scaled with the canvas but their fonts are not, and at 320 rows HP1's Options labels ran over each other. At
+            // 960..1079 no whole scale lies between, so Larger is Standard there and the Options row does not offer it.
+            return screenHeight >= 720 && screenHeight < 360 * larger ? standard : larger;
         }
 
         // NOT ORIGINAL (author 2026-12-11): HP2 "Move While Casting" on the Controls page (UEPortScriptOverrides

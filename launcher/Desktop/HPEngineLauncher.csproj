@@ -18,8 +18,8 @@
     <Compile Include="*.cs" />
     <!-- The game titles' serif: Cormorant Garamond Bold (SIL OFL 1.1, Fonts/README.md), with its licence. -->
     <AvaloniaResource Include="Fonts/CormorantGaramond-Bold.otf;Fonts/CormorantGaramond-LICENSE.txt" />
-    <!-- The framed game shots of each tab (Tr.cs Shots; DECISIONS 2026-12-17 direction A): launcher/shots, the same files the macOS app bundles. -->
-    <AvaloniaResource Include="../shots/*.jpg" Link="shots/%(Filename)%(Extension)" />
+    <!-- The game shots of each tab (Tr.cs Shots; DECISIONS 2026-12-30, no frame): launcher/shots/wide, the same files the macOS app bundles. -->
+    <AvaloniaResource Include="../shots/wide/*.jpg" Link="shots/%(Filename)%(Extension)" />
     <!-- The engine's own rule for "this folder is a game" (Logic.cs DataDir.OwnGame): one recogniser, not two. -->
     <Compile Include="../../hpengine/packaging/InstallRoot.cs" Link="InstallRoot.cs" />
     <Compile Include="../../hpengine/packaging/DataLocation.cs" Link="DataLocation.cs" />

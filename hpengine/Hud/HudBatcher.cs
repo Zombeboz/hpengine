@@ -30,6 +30,7 @@ namespace HPEngine.Hud
 
         // Interface scale of the last Build: the one Core built the frame's canvas with (WorldFrame.CanvasScale).
         public int Scale { get; private set; } = 1;
+        public bool SkipText;            // capture tool only (HPEngineProgram, HP1_SHOT_NO_TEXT): text commands are not drawn
 
         public HudBatcher(Func<string, (int W, int H)?> textureSize, Func<string, string[]> fontPages)
         {
@@ -128,7 +129,7 @@ namespace HPEngine.Hud
                     // Glyphs computed by Core; null means a native font (drawn by the OS device; Core has no layout
                     // for it, and none is invented here).
                     if (c.Glyphs == null) throw new InvalidOperationException("HUD text without glyphs: Core supplies the glyphs of every font, native ones included (D-39)");
-                    if (c.Glyphs.Length == 0) continue;
+                    if (c.Glyphs.Length == 0 || SkipText) continue;
                     string[] pages = Font(c.FontPath);
                     if (pages == null) { FontMiss++; continue; }
                     foreach (HudGlyph gl in c.Glyphs)

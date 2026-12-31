@@ -107,6 +107,7 @@ namespace HP1.UEScript
         public Func<bool> SpanBased;                     // RenDev +0x48 — read in the mirror and warp branches and by the DrawFrame sprite sort (D-79)
         public Func<bool> Shiny;                         // RenDev.ShinySurfaces (+0x5c) — read only for a translucent mirror
         public Func<int, int> TexturePolyFlags;          // iSurf -> Surf->Texture->PolyFlags (+0x80); no texture — 0
+        public HashSet<int> SkyWalls;                    // NOT ORIGINAL (Enhanced; null in Original): UELevelRuntime.LevelSkyWalls
         public Action<UEObject> Generate;                // WarpZoneInfo: ProcessEvent(Generate)
         public float TimeSeconds;                        // LevelInfo +0x3b4
         public Func<int, ViewSource> SourceOf;           // port (D-61): iSurf -> level surface or mover polygon
@@ -919,6 +920,7 @@ namespace HP1.UEScript
             m.RenderNodeFlags(iNode, out int nflags);
             if (!_raster.Raster(pts, (nflags & 8) != 0 ? span : null, f.Y)) return true;
             pf |= w.TexturePolyFlags(iSurf);
+            if (w.SkyWalls is not null && w.SkyWalls.Contains(iSurf)) pf |= 0x80;   // NOT ORIGINAL: PF_FakeBackdrop, as the box's other walls
             pf &= showMask;
             int solidBits = pf & 0x47;
             UESpanBuffer ds = span.Sibling();

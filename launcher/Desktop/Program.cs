@@ -23,7 +23,7 @@ public sealed class App : Application
             var location = HPEngine.Packaging.DataLocation.Resolve(exeDir, defaultRoot);
             if (location.Problem != null) { d.MainWindow = new DataProblemWindow(location, exeDir, defaultRoot); GiveWay(d.MainWindow, () => false); base.OnFrameworkInitializationCompleted(); return; }
             var w = new MainWindow(Path.Combine(location.Root, "game"), exeDir, Program.Version, true, location, defaultRoot);
-            w.StartSlideshow();   // the framed shot advances (Shots)
+            w.StartSlideshow();   // the shot behind the page advances (Shots)
             w.StartGamepad();   // the SDL3 library beside the engine (Gamepad.cs); none: mouse and keyboard only
             d.MainWindow = w;
             GiveWay(w, () => w.Busy);

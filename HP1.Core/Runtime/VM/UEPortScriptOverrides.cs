@@ -46,7 +46,7 @@
 // Jellybean.killbean.Tick (author decision) — fix of an original bug: a fly-to-camera divisor with
 // magnitude below 1 (the zero-crossing tick) is replaced by 1, otherwise at a steady frame rate the bean flies off
 // and the pickup sound is lost; other ticks, including the first with divisor −1, run the bytecode as-is
-// (details at JellybeanFlyTick).
+// (details at JellybeanFlyTick). The same line in FireSeeds.pickupSeed, ChocolateFrog.PickingUp and Doxie1.KillDoxie too.
 //
 // The cheat matcher (baseHarry.KeyDownEvent, HP2 harry.KeyDownEvent) and HP2's Shift+F7 (FEBook.KeyEvent) run as
 // shipped: the developer console and debug mode are the original's (author decision 2026-11-29, D-90, revises D-77).
@@ -63,6 +63,9 @@
 //
 // baseChar.impartInformation, for tut3Peeves in state patrol only (author decision 2026-12-26, NOT ORIGINAL; public issue
 // 39): Peeves stuck inside a wall in LEV_TUT3B is put on a free spot. Details at PeevesOutOfWall.
+//
+// Harry.UpdateRotation (author decision 2026-12-30, IMPROVEMENT, NOT ORIGINAL): the ceiling on the turn follows the mouse
+// speed setting, for the mouse's turn only; at the default 3 it is the original. Details at MouseTurnCeiling.
 using System;
 using System.Collections.Generic;
 using UELib;
@@ -84,6 +87,9 @@ namespace HP1.UEScript
             ("HPMenuOptionComboList", "BeforePaint", ComboListBeforePaint),
             ("UWindowVScrollBar", "Paint", ScrollBarPaint),
             ("killbean", "Tick", JellybeanFlyTick),
+            ("pickupSeed", "Tick", JellybeanFlyTick),
+            ("PickingUp", "Tick", JellybeanFlyTick),
+            ("KillDoxie", "Tick", JellybeanFlyTick),
             ("FEOptionsPage", "LoadAvailableSettings", OptionsLoadSettings),
             ("FEOptionsPage", "SettingsChanged", OptionsSettingsChanged),
             ("FEOptionsPage", "ObjectDetailChanged", OptionsInterfaceSizeChanged),
@@ -100,6 +106,7 @@ namespace HP1.UEScript
             ("FEBook", "KeyEvent", KeySkipsSplash),
             ("FEStoryBookPage", "KeyEvent", SpaceSkipsStoryPage),
             ("baseChar", "impartInformation", PeevesOutOfWall),
+            ("Harry", "UpdateRotation", MouseTurnCeiling),
         };
 
         // The overrides of HP2's scripts (hgame.u), by author decision 2026-11-16 (NOT ORIGINAL): FESoundVideoPage's
@@ -722,9 +729,13 @@ namespace HP1.UEScript
             ("US153", "FEOptionsPage.SensitivityChanged", "559d0e814283eb7b"),
             ("US153", "FEOptionsPage.ProcessKey", "c3c6be9e2d597dfe"),
             ("US153", "killbean.Tick", "7705e1c7b0f236c0"),
+            ("US153", "pickupSeed.Tick", "4267d0c2c79acf63"),
+            ("US153", "PickingUp.Tick", "a8f3d4057fb462d4"),
+            ("US153", "KillDoxie.Tick", "b4d1a0c3bc0e356d"),
             ("US153", "stateJump.HitWall", "2658214266400307"),
             ("US153", "UWindowVScrollBar.Paint", "81d8b2a37bc6ba69"),
             ("US153", "baseChar.impartInformation", "3b5136a46f556027"),
+            ("US153", "Harry.UpdateRotation", "c179f02f5bebab15"),
             ("UK11", "FEBook.ChangePage", "347c82b260c97a42"),
             ("UK11", "FEBook.KeyEvent", "96a7f23e710f65e8"),
             ("UK11", "FEStoryBookPage.KeyEvent", "85aa17df40b5f021"),
@@ -741,9 +752,13 @@ namespace HP1.UEScript
             ("UK11", "FEOptionsPage.ProcessKey", "c3c6be9e2d597dfe"),
             ("UK11", "HPMenuOptionCheckBox.BeforePaint", "640ad1d86e3e9c29"),
             ("UK11", "killbean.Tick", "7705e1c7b0f236c0"),
+            ("UK11", "pickupSeed.Tick", "a5182d3e8f0a4b7c"),
+            ("UK11", "PickingUp.Tick", "a8f3d4057fb462d4"),
+            ("UK11", "KillDoxie.Tick", "b4d1a0c3bc0e356d"),
             ("UK11", "stateJump.HitWall", "2658214266400307"),
             ("UK11", "UWindowVScrollBar.Paint", "81d8b2a37bc6ba69"),
             ("UK11", "baseChar.impartInformation", "3b5136a46f556027"),
+            ("UK11", "Harry.UpdateRotation", "c179f02f5bebab15"),
             ("RU_EA", "FEBook.ChangePage", "347c82b260c97a42"),
             ("RU_EA", "FEBook.KeyEvent", "96a7f23e710f65e8"),
             ("RU_EA", "FEStoryBookPage.KeyEvent", "85aa17df40b5f021"),
@@ -761,9 +776,13 @@ namespace HP1.UEScript
             ("RU_EA", "FEOptionsPage.SensitivityChanged", "559d0e814283eb7b"),
             ("RU_EA", "FEOptionsPage.ProcessKey", "c3c6be9e2d597dfe"),
             ("RU_EA", "killbean.Tick", "7705e1c7b0f236c0"),
+            ("RU_EA", "pickupSeed.Tick", "4267d0c2c79acf63"),
+            ("RU_EA", "PickingUp.Tick", "a8f3d4057fb462d4"),
+            ("RU_EA", "KillDoxie.Tick", "b4d1a0c3bc0e356d"),
             ("RU_EA", "stateJump.HitWall", "2658214266400307"),
             ("RU_EA", "UWindowVScrollBar.Paint", "81d8b2a37bc6ba69"),
             ("RU_EA", "baseChar.impartInformation", "3b5136a46f556027"),
+            ("RU_EA", "Harry.UpdateRotation", "c179f02f5bebab15"),
             ("ASIA_EA", "HPMenuOptionCheckBox.BeforePaint", "640ad1d86e3e9c29"),
             ("ASIA_EA", "FEStoryBookPage.KeyEvent", "85aa17df40b5f021"),
             ("ASIA_EA", "FEOptionsPage.LoadAvailableSettings", "6face598af5e3fab"),
@@ -783,6 +802,7 @@ namespace HP1.UEScript
             ("ASIA_EA", "stateJump.HitWall", "2658214266400307"),
             ("ASIA_EA", "UWindowVScrollBar.Paint", "81d8b2a37bc6ba69"),
             ("ASIA_EA", "baseChar.impartInformation", "3b5136a46f556027"),   // not measured (the disc is not here): its function equals EA's (DECISIONS, HP1 Asian build)
+            ("ASIA_EA", "Harry.UpdateRotation", "c179f02f5bebab15"),   // not measured, as the row above
             // R4 modded EN re-release (its v3 and v4 share the .u files): its bound functions are the US ones recompiled, so
             // the compared form gives the US153 hashes (its raw export bytes differed for 16 of them)
             ("MODDED_EN", "HPMenuOptionCheckBox.BeforePaint", "640ad1d86e3e9c29"),
@@ -802,9 +822,13 @@ namespace HP1.UEScript
             ("MODDED_EN", "FEOptionsPage.SensitivityChanged", "559d0e814283eb7b"),
             ("MODDED_EN", "FEOptionsPage.ProcessKey", "c3c6be9e2d597dfe"),
             ("MODDED_EN", "killbean.Tick", "7705e1c7b0f236c0"),
+            ("MODDED_EN", "pickupSeed.Tick", "4267d0c2c79acf63"),
+            ("MODDED_EN", "PickingUp.Tick", "a8f3d4057fb462d4"),
+            ("MODDED_EN", "KillDoxie.Tick", "b4d1a0c3bc0e356d"),
             ("MODDED_EN", "stateJump.HitWall", "2658214266400307"),
             ("MODDED_EN", "UWindowVScrollBar.Paint", "81d8b2a37bc6ba69"),
             ("MODDED_EN", "baseChar.impartInformation", "3b5136a46f556027"),
+            // no Harry.UpdateRotation row: that release's HarryPotter.u has no such function, so no ceiling to scale
             // R5 City disc: only HPBase.u of its scripts differs from US 1.53, and none of the bound functions in it
             ("CITY_PL", "FEBook.ChangePage", "347c82b260c97a42"),
             ("CITY_PL", "FEBook.KeyEvent", "96a7f23e710f65e8"),
@@ -822,9 +846,13 @@ namespace HP1.UEScript
             ("CITY_PL", "FEOptionsPage.TextureDetailChanged", "054250c24260da04"),
             ("CITY_PL", "FEOptionsPage.ProcessKey", "c3c6be9e2d597dfe"),
             ("CITY_PL", "killbean.Tick", "7705e1c7b0f236c0"),
+            ("CITY_PL", "pickupSeed.Tick", "4267d0c2c79acf63"),
+            ("CITY_PL", "PickingUp.Tick", "a8f3d4057fb462d4"),
+            ("CITY_PL", "KillDoxie.Tick", "b4d1a0c3bc0e356d"),
             ("CITY_PL", "stateJump.HitWall", "2658214266400307"),
             ("CITY_PL", "UWindowVScrollBar.Paint", "81d8b2a37bc6ba69"),
             ("CITY_PL", "baseChar.impartInformation", "3b5136a46f556027"),
+            ("CITY_PL", "Harry.UpdateRotation", "c179f02f5bebab15"),   // HarryPotter.u is the US one (only HPBase.u differs)
             // HP2 (the HP2Table targets; every HP2 release has the same functions: `override_hash` lines of
             // --hp2-improvements with HP2IMPR_OTHER_SYSTEM).
             ("HP2_EN", "FEInputPage.BeforePaint", "355070a3b24bc824"),
@@ -1207,7 +1235,16 @@ namespace HP1.UEScript
                             file.Seek(e.SerialOffset, System.IO.SeekOrigin.Begin);
                             file.ReadExactly(bytes);
                             byte[] form;
-                            try { form = System.Text.Encoding.UTF8.GetBytes(FunctionForm.Of(pkg, e, bytes, file)); }
+                            try
+                            {
+                                form = System.Text.Encoding.UTF8.GetBytes(UEScriptForm.OfFunction(pkg, e, bytes, x =>
+                            {
+                                var child = new byte[x.SerialSize];
+                                file.Seek(x.SerialOffset, System.IO.SeekOrigin.Begin);
+                                file.ReadExactly(child);
+                                return child;
+                            }));
+                            }
                             catch (Exception x) when (x is System.IO.InvalidDataException or IndexOutOfRangeException or ArgumentException)
                             { form = bytes; }   // not decodable: the raw bytes match no pinned row, so the function is reported
                             ulong h = 14695981039346656037UL;                 // FNV-1a 64: change detection, not identity
@@ -1221,122 +1258,6 @@ namespace HP1.UEScript
                 finally { own?.Dispose(); }
             }
             return hashes;
-        }
-
-        // The compared form of a function export (0.4.0, author 2026-11-15: a package recompiled with the function
-        // untouched is not reported). The export's bytes hold the package's own name and object indices and the source
-        // position, so the raw bytes differed for every recompiled function (9 of the Unofficial Widescreen Patch's 14
-        // HPMenu targets). The form: SuperField, ScriptSize, the bytecode token by token (UE1 token set, package version
-        // 64-99) with every object reference as its full path and every name as its text, the function's iNative /
-        // OperPrecedence / FunctionFlags (/ RepOffset), and each parameter and local in its Children/Next order (class,
-        // name, ArrayDim, PropertyFlags, Category (/ RepOffset), its type's references). Left out: the function's own
-        // Next, ScriptText, FriendlyName, Line, TextPos (not behaviour). Same rule, written separately, in
-        // audit/mod_compat_override_expect.py (the judge of audit/mod_compat_e2e.sh O). A token stream that does not end
-        // exactly at ScriptSize (references count 4 bytes in memory) throws: the caller hashes the raw bytes instead, which
-        // match no pinned row, so such a function is reported.
-        sealed class FunctionForm
-        {
-            readonly UnrealPackage _pkg; readonly byte[] _b; int _p, _mem; readonly System.Text.StringBuilder _s = new();
-            FunctionForm(UnrealPackage pkg, byte[] bytes) { _pkg = pkg; _b = bytes; }
-
-            int Index()
-            {
-                byte x = _b[_p++]; bool neg = (x & 0x80) != 0; int v = x & 0x3f;
-                if ((x & 0x40) != 0)
-                    for (int shift = 6; ; shift += 7) { x = _b[_p++]; v |= (x & 0x7f) << shift; if ((x & 0x80) == 0) break; }
-                return neg ? -v : v;
-            }
-            string Path(int r)
-            {
-                if (r == 0) return "none";
-                UObjectTableItem item = _pkg.IndexToObjectResource(r);
-                var parts = new List<string>();
-                for (UObjectTableItem t = item; t != null; t = t.Outer) parts.Add(t.ObjectName.ToString());
-                if (r > 0) parts.Add(_pkg.PackageName);
-                parts.Reverse();
-                string cls = item is UImportTableItem imp ? imp.ClassName.ToString() : ((UExportTableItem)item).Class?.ObjectName.ToString() ?? "Class";
-                return (cls + "'" + string.Join(".", parts) + "'").ToLowerInvariant();
-            }
-            void Put(object v) => _s.Append(v).Append('\n');
-            byte U8() { _mem += 1; return _b[_p++]; }
-            ushort U16() { _mem += 2; ushort v = BitConverter.ToUInt16(_b, _p); _p += 2; return v; }
-            uint U32() { _mem += 4; uint v = BitConverter.ToUInt32(_b, _p); _p += 4; return v; }
-            void Obj() { _mem += 4; Put(Path(Index())); }
-            string Name() { _mem += 4; string n = _pkg.Names[Index()].Name; Put("n:" + n.ToLowerInvariant()); return n; }
-            void Args() { while (Expr() != 0x16) { } }
-
-            int Expr()
-            {
-                int t = U8(); Put("t" + t.ToString("x2"));
-                switch (t)
-                {
-                    case 0x00: case 0x01: case 0x02: case 0x20: case 0x29: Obj(); break;          // variables, object const, native parm
-                    case 0x04: case 0x0D: case 0x0E: case 0x2D: case 0x37: Expr(); break;       // return, goto label, eat string, bool var, length
-                    case 0x05: Put(U8()); Expr(); break;                                       // switch
-                    case 0x06: Put(U16()); break;                                              // jump
-                    case 0x07: case 0x09: case 0x15: case 0x18: Put(U16()); Expr(); break;     // jump if not, assert, line number, skip
-                    case 0x08: case 0x0B: case 0x16: case 0x17: case 0x25: case 0x26: case 0x27: case 0x28: case 0x2A: case 0x30: case 0x31: break;
-                    case 0x0A: { ushort o = U16(); Put(o); if (o != 0xffff) Expr(); break; }    // case
-                    case 0x0C: while (true) { string n = Name(); Put(U32()); if (n.Equals("None", StringComparison.OrdinalIgnoreCase)) break; } break;
-                    case 0x0F: case 0x10: case 0x14: case 0x1A: Expr(); Expr(); break;         // let, array elements, let bool
-                    case 0x11: for (int i = 0; i < 4; i++) Expr(); break;                      // new
-                    case 0x12: case 0x19: Expr(); Put(U16()); Put(U8()); Expr(); break;        // (class) context
-                    case 0x13: case 0x2E: case 0x36: Obj(); Expr(); break;                     // meta cast, dynamic cast, struct member
-                    case 0x1B: case 0x38: Name(); Args(); break;                               // virtual / global function
-                    case 0x1C: Obj(); Args(); break;                                           // final function
-                    case 0x1D: case 0x1E: Put(U32()); break;                                   // int / float const
-                    case 0x1F: { int e = Array.IndexOf(_b, (byte)0, _p); Put(Convert.ToHexString(_b, _p, e - _p)); _mem += e + 1 - _p; _p = e + 1; break; }
-                    case 0x21: Name(); break;                                                  // name const
-                    case 0x22: case 0x23: Put(U32()); Put(U32()); Put(U32()); break;           // rotator / vector const
-                    case 0x24: case 0x2C: Put(U8()); break;                                    // byte consts
-                    case 0x2F: Expr(); Put(U16()); break;                                      // iterator
-                    case 0x32: case 0x33: Obj(); Expr(); Expr(); break;                        // struct compare
-                    case 0x34: { int q = _p; while (_b[q] != 0 || _b[q + 1] != 0) q += 2; Put(Convert.ToHexString(_b, _p, q - _p)); _mem += q + 2 - _p; _p = q + 2; break; }
-                    default:
-                        if (t >= 0x39 && t <= 0x5f) Expr();                                    // UE1 conversion tokens
-                        else if (t >= 0x60 && t <= 0x6f) { Put(U8()); Args(); }               // extended native
-                        else if (t >= 0x70) Args();                                            // native
-                        else throw new System.IO.InvalidDataException($"token 0x{t:x2}");
-                        break;
-                }
-                return t;
-            }
-
-            void NoneProps() { if (!_pkg.Names[Index()].Name.Equals("None", StringComparison.OrdinalIgnoreCase)) throw new System.IO.InvalidDataException("tagged properties on a script export"); }
-
-            public static string Of(UnrealPackage pkg, UExportTableItem fn, byte[] bytes, System.IO.Stream file)
-            {
-                var f = new FunctionForm(pkg, bytes);
-                f.NoneProps();
-                int super = f.Index(); f.Index(); f.Index(); int child = f.Index(); f.Index();   // SuperField; Next, ScriptText left out; Children; FriendlyName left out
-                f._p += 8;                                                              // Line, TextPos
-                int scriptSize = BitConverter.ToInt32(bytes, f._p); f._p += 4;
-                f.Put("super:" + f.Path(super)); f.Put("size:" + scriptSize);
-                while (f._mem < scriptSize) f.Expr();
-                if (f._mem != scriptSize) throw new System.IO.InvalidDataException("bytecode ran past ScriptSize");
-                ushort native = BitConverter.ToUInt16(bytes, f._p); byte prec = bytes[f._p + 2]; uint flags = BitConverter.ToUInt32(bytes, f._p + 3); f._p += 7;
-                f.Put($"fn:{native}:{prec}:{flags:x}");
-                if ((flags & 0x40) != 0) { f.Put("rep:" + BitConverter.ToUInt16(bytes, f._p)); f._p += 2; }   // FUNC_Net
-                if (f._p != bytes.Length) throw new System.IO.InvalidDataException($"function export has {bytes.Length - f._p} trailing bytes");
-                while (child != 0)                                                      // parameters and locals, Children/Next order
-                {
-                    if (child < 0) throw new System.IO.InvalidDataException("an imported function child");
-                    UExportTableItem e = pkg.Exports[child - 1];
-                    var b = new byte[e.SerialSize];
-                    file.Seek(e.SerialOffset, System.IO.SeekOrigin.Begin);
-                    file.ReadExactly(b);
-                    var p = new FunctionForm(pkg, b);
-                    p.NoneProps(); p.Index(); child = p.Index();                            // SuperField; Next: the following one
-                    ushort dim = BitConverter.ToUInt16(b, p._p); uint pflags = BitConverter.ToUInt32(b, p._p + 2); p._p += 6;
-                    string cat = pkg.Names[p.Index()].Name;
-                    f._s.Append($"prop|{e.Class?.ObjectName}|{e.ObjectName}|{dim}|{pflags:x}|{cat}".ToLowerInvariant());
-                    if ((pflags & 0x20) != 0) { f._s.Append('|').Append(BitConverter.ToUInt16(b, p._p)); p._p += 2; }   // CPF_Net
-                    while (p._p < b.Length) f._s.Append('|').Append(p.Path(p.Index()));    // the type's references
-                    if (p._p != b.Length) throw new System.IO.InvalidDataException($"property {e.ObjectName} ran past its export");
-                    f._s.Append('\n');
-                }
-                return f._s.ToString();
-            }
         }
 
         static bool Modified(string edition) => UEEdition.TierOf(Enum.Parse<UEEdition.DataSet>(edition)) == UEEdition.Support.Modified;
@@ -1784,16 +1705,23 @@ namespace HP1.UEScript
         // |T−L| and the pickup sound (Begin, after Tick) plays from the new point. Decision D-30 kept; the condition
         // is |divisor| < 1, not divisor < 1 (that would also catch the −1 and snap the bean to the camera at once).
         // Only this matches the Lev2_HogFront_2 journals (points 4, 5, 8) against the original.
+        // The same body, line for line but for the HUD point, is in FireSeeds.pickupSeed (FireSeeds.uc:106-107),
+        // ChocolateFrog.PickingUp (ChocolateFrog.uc:54-55) and Doxie1.KillDoxie (Doxie1.uc:598-599, fDestroyFlyTime): the
+        // whole set of shipped fly-to-camera divisors, each starting at 0.25, so all four are covered (report 2026-12-30:
+        // the fire seed's 1.25 s pickup sound was silent after 0.25 s, every time).
         static object JellybeanFlyTick(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
         {
-            if (!UEInterpreter.ClassIsA(self.Class, "Jellybean") || args is not { Length: > 0 }) return original();
+            string left = UEInterpreter.ClassIsA(self.Class, "Doxie1") ? "fDestroyFlyTime"
+                : UEInterpreter.ClassIsA(self.Class, "Jellybean") || UEInterpreter.ClassIsA(self.Class, "FireSeeds")
+                  || UEInterpreter.ClassIsA(self.Class, "ChocolateFrog") ? "fPickupFlyTime" : null;
+            if (left is null || args is not { Length: > 0 }) return original();
             float delta = UEInterpreter.AsFloat(args[0]);
-            float fly = self.GetF("fPickupFlyTime");
+            float fly = self.GetF(left);
             float after = fly - delta;
             if (!(delta > 0f) || Math.Abs(after / delta) >= 1f) return original();
-            self.Props.Put("fPickupFlyTime", 2f * delta);
+            self.Props.Put(left, 2f * delta);
             object r = original();
-            self.Props.Put("fPickupFlyTime", after);
+            self.Props.Put(left, after);
             return r;
         }
 
@@ -1868,6 +1796,28 @@ namespace HP1.UEScript
                 }
             }
             return original();
+        }
+
+        // HP1 Harry.UpdateRotation (NOT ORIGINAL, improvement; author 2026-12-30, option 3). The shipped body clamps aTurn to
+        // +-turnRate, so above about 1160 mouse counts a second at the default 3 neither the hand nor the Sensitivity slider
+        // changes the turn. The shipped body runs as it is, with turnRate (read nowhere else) put for its time at
+        //   turnRate x (1 + (MouseSensitivity / its class default - 1) x the mouse's part of aTurn).
+        // The mouse alone: turnRate x MouseSensitivity / 3, never under turnRate. The stick or the turn keys alone (part 0), or a setting up to the default:
+        // turnRate itself. Together: between the two, by how much of the turn each asks for, so neither lifts nor lowers the
+        // ceiling more than its part and it does not jump when one of them starts.
+        static object MouseTurnCeiling(UEInterpreter interp, UEObject self, object[] args, Func<object> original)
+        {
+            float share = (interp.Natives as UEGameEngineNatives)?.Runtime?.Input?.MouseTurnShare ?? 0f;
+            if (share == 0f) return original();
+            float turnRate = self.GetF("turnRate");
+            float def = UEInterpreter.AsFloat(UEObject.ClassDefaultScalar(self.Class, "MouseSensitivity")
+                ?? throw new InvalidOperationException($"{self.Class?.Name} has no MouseSensitivity default"));
+            // never under the original's (author 2026-12-30): a setting below the default keeps the shipped ceiling
+            float ceiling = turnRate * (1f + MathF.Max(0f, self.GetF("MouseSensitivity") / def - 1f) * share);
+            if (ceiling == turnRate) return original();
+            self.Props.Put("turnRate", ceiling);
+            try { return original(); }
+            finally { self.Props.Put("turnRate", turnRate); }
         }
 
         static object Tex(string path)

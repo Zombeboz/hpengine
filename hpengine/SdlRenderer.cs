@@ -471,6 +471,8 @@ namespace HPEngine
             string key = mip == 0 ? TexKey(path, variant) : TexKey(path, variant) + "#mip" + mip;
             if (!_textures.TryGetValue(key, out nint t))
             {
+                // NOT ORIGINAL (D-94): an enabled mod's .dds stands for every variant and mip of its texture.
+                if ((t = OverrideFor(path)) != 0) { _textures[key] = t; _texturePaths.Add(path); return t; }
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); _texGpuTicks = 0;
                 var pt = LoadProc(path, variant is TexDraw.Masked or TexDraw.OpacityMasked);
                 t = pt != null ? (nint)pt : (nint)LoadTexture(_src, path, variant, mip); _textures[key] = t;

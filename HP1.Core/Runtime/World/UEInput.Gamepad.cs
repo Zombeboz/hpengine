@@ -428,7 +428,9 @@ namespace HP1.UEScript
             float look = (menu ? _lookSpeed * MenuLookFraction * MenuCursorSensitivity(pawn) : _lookSpeed) * 60f * _pollDelta;
             float mx = JoystickAxis((uint)(g.RightX + 32768), look, true);
             float my = JoystickAxis((uint)(g.RightY + 32768), -look, true);   // mouse Y: up = +
-            if (mx != 0f) InputEvent(interp, console, pawn, names[0xe4], InputAction.Axis, mx);
+            _padAxis = true;
+            try { if (mx != 0f) InputEvent(interp, console, pawn, names[0xe4], InputAction.Axis, mx); }
+            finally { _padAxis = false; }
             if (my != 0f) InputEvent(interp, console, pawn, names[0xe5], InputAction.Axis, my);
             // D-pad in a menu: snap the cursor to a control (UEInput.MenuNav.cs); the POV below is reported unchanged.
             MenuListPoll(interp, console, pawn, menu);

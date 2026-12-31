@@ -10,6 +10,23 @@ using HPEngine.Launcher;
 
 static partial class T
 {
+    // The table launcher/Launcher.swift --hp2-folders prints from its mirror of InstallRoot.IsHp2 (test_update.sh compares).
+    static IEnumerable<string> Hp2FolderTable(string dir)
+    {
+        foreach (var (name, files) in new[]
+        {
+            ("int", new[] { "Engine.dll", "hgame.u", "Startup.int" }), ("rus", new[] { "Engine.dll", "hgame.u", "Startup.rus" }),
+            ("lower", new[] { "engine.dll", "HGAME.U" }), ("hp1", new[] { "Engine.dll", "HPBase.u", "Startup.int" }),
+            ("noengine", new[] { "hgame.u", "Startup.int" }), ("hp3", new[] { "Engine.dll", "hgame.u", "kwGame.u", "hppoa.exe" }),
+        })
+        {
+            var r = Path.Combine(dir, name);
+            foreach (var d in new[] { "System", "Maps" }) Directory.CreateDirectory(Path.Combine(r, d));
+            foreach (var f in files) File.WriteAllText(Path.Combine(r, "System", f), "x");
+            yield return $"hp2 folder {name} -> {(HPEngine.Packaging.InstallRoot.Hp2Valid(r) ? "ok" : "refused")}";
+        }
+    }
+
     // The table launcher/Launcher.swift --hp3-scope prints from its mirror (test_update.sh compares): folder checks of the
     // HP3 layouts under <dir>, the data / logs / console paths, the banner and its ×.
     static IEnumerable<string> Hp3ScopeTable(string dir)
@@ -31,10 +48,10 @@ static partial class T
         }
     }
     static readonly (string Name, string[] Dirs, string Exe)[] Hp3Layouts = {
-        ("lower", new[] { "system", "maps" }, "system/hppoa.exe"),
-        ("upper", new[] { "System", "Maps" }, "System/HPPOA.EXE"),
-        ("nomaps", new[] { "system" }, "system/hppoa.exe"),
-        ("noexe", new[] { "system", "maps" }, null),
+        ("lower", new[] { "system", "maps" }, "system/kwgame.u"),
+        ("upper", new[] { "System", "Maps" }, "System/KWGAME.U"),
+        ("nomaps", new[] { "system" }, "system/kwGame.u"),
+        ("noscripts", new[] { "system", "maps" }, "system/hppoa.exe"),
         ("hp1", new[] { "System", "Maps" }, "System/HP.exe") };
 
     static void Hp3Tab()
@@ -45,7 +62,7 @@ static partial class T
             var g = Path.Combine(tmp, "game"); Directory.CreateDirectory(Path.Combine(g, "System")); File.WriteAllText(Path.Combine(g, ".hp1-installed"), "edition=US 1.53: exact\n");
             var h3 = Path.Combine(tmp, "hp3");
             foreach (var d in new[] { "system", "maps" }) Directory.CreateDirectory(Path.Combine(h3, d));
-            File.WriteAllText(Path.Combine(h3, "system", "hppoa.exe"), "x");
+            File.WriteAllText(Path.Combine(h3, "system", "kwGame.u"), "x");
             Check("hp3 scope: an HP3 install with lowercase system/ maps/ is accepted (UEInstallPath), an HP1 one is not",
                 Hp3Scope.Why(h3) == null && Hp3Scope.Why(g) != null);
             fired.Add("hp3:folder");
@@ -218,7 +235,7 @@ static partial class T
 
             // Remove game: the installed copy goes (its Save and HPEngineData kept), a chosen folder is forgotten, HP3's saves kept
             var h3 = Path.Combine(tmp, "hp3"); foreach (var d in new[] { "system", "maps" }) Directory.CreateDirectory(Path.Combine(h3, d));
-            File.WriteAllText(Path.Combine(h3, "system", "hppoa.exe"), "x"); File.WriteAllText(Hp3Scope.RootFile(g), h3);
+            File.WriteAllText(Path.Combine(h3, "system", "kwGame.u"), "x"); File.WriteAllText(Hp3Scope.RootFile(g), h3);
             Directory.CreateDirectory(Hp3Scope.SaveDir(g)); File.WriteAllText(Path.Combine(Hp3Scope.SaveDir(g), "slot"), "s");
             Find<Button>(w, "SettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
             Item("RemoveGame").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
@@ -228,7 +245,7 @@ static partial class T
             Find<Button>(w, "SettingsBack").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
             Check("hp3 remove copy: the copy removed (Save kept), the chosen folder forgotten, HP3's saves kept, the setup view again",
                 dlg != null && !File.Exists(Path.Combine(chosen, ".hp1-installed")) && !Directory.Exists(Path.Combine(chosen, "System")) && File.Exists(Path.Combine(chosen, "Save", "mine"))
-                && !File.Exists(Hp3Scope.RootFile(g)) && File.Exists(Path.Combine(Hp3Scope.SaveDir(g), "slot")) && File.Exists(Path.Combine(h3, "system", "hppoa.exe"))
+                && !File.Exists(Hp3Scope.RootFile(g)) && File.Exists(Path.Combine(Hp3Scope.SaveDir(g), "slot")) && File.Exists(Path.Combine(h3, "system", "kwGame.u"))
                 && Find<StackPanel>(w, "SetupPanel").IsVisible);
             fired.Add("hp3:remove-copy");
             w.Close();

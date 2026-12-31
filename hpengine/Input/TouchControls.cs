@@ -13,7 +13,9 @@
 //                             finger): the mouse with Cast held is a drag that starts on the Cast button, and a drag
 //                             from Jump turns the camera too. In a spell lesson any touch draws, as on Linux.
 //   bottom right              Jump (South / A) and Cast (West / X); in menus A clicks
-//   top right                 Menu (Start / Escape), inside the device's safe area; in both hands (TouchLayout.cs)
+//   top right                 Menu (Start / Escape), inside the device's safe area; in both hands (TouchLayout.cs). A
+//                             phone does not show it over a menu that needs no Escape (WorldFrame.MenuExit; HP3:
+//                             UEHp3TouchState; author 2026-12-30): a finger there is the menu's.
 //
 //   below Menu                Skip, only while there is something to skip (WorldFrame.SkipButton; HP3: UEHp3TouchState):
 //                             a cut-scene of HP2 / HP3, HP1's story-book page and picked-up letter, HP3's creature (leave
@@ -52,7 +54,9 @@
 // play (KeyboardKey: not the system's Back, volume, media or other system keys; not a held key's repeats) puts the
 // on-screen controls away: no stick or button is drawn or sent, a finger taps menus and draws the spell lesson (the state
 // Linux has with a physical gamepad, VirtualControls). A finger that lands in play brings them back and already acts as
-// what it landed on, as a finger does with a gamepad connected to a phone. A gamepad changes none of this.
+// what it landed on, as a finger does with a gamepad connected to a phone. A gamepad changes none of this. A mouse's or
+// trackpad's motion or button in play does what the key does (author 2026-12-30); SDL's own mouse made from a finger or a
+// pen (SDL_TOUCH_MOUSEID, SDL_PEN_MOUSEID) does not.
 //
 // Linux (--touch-controls, or by itself when SDL reports a touch screen and a gamepad is connected at start — a Steam Deck):
 // with a physical gamepad no stick or button is drawn or sent; a finger taps menus and draws the spell lesson. In the lesson
@@ -65,6 +69,13 @@
 // pointer's position (PointerButton / FollowPointer): the wand under it in the lesson (the left button is the game's own
 // AltFire, which draws), a tap in a menu (also a menu opened during the lesson: the frame then says no tracing). A mouse's
 // motion comes from another device and is left alone.
+//
+// TouchPointer=Trackpad (NOT ORIGINAL, author 2026-12-30; the idea of FTello31, PR #32): a finger does not put the pointer
+// under itself. On a menu its travel moves the cursor from where it stands (nothing until it leaves HoldSlop, so a tap does
+// not move it), and a tap (lifted within HoldSeconds without leaving HoldSlop) clicks at the cursor. In HP1's spell lesson
+// the finger's travel moves the wand from where it is (no "under the finger" jump on Linux); a phone's lesson is that
+// already. Linux with a gamepad: a finger never clicks, the pad's buttons do (A on a menu, X or the right trigger in the
+// lesson: AltFire), and a drawing finger holds no Cast.
 //
 // All on the window thread: Feed from the event loop, Read through the pad read, AppendOverlay while building the frame.
 using System;
@@ -92,7 +103,7 @@ namespace HPEngine.Input
         internal enum Glyph { None = -1, Jump, Cast, Menu, Boost, Brake, Skip, Wing, ArrowUp, ArrowDown, ArrowLeft, ArrowRight }
         internal const int GlyphCount = 11;
 
-        enum Role { Move, Look, Draw, Jump, Cast, Menu, Skip, Spell, Arrow, Pointer, None }
+        enum Role { Move, Look, Draw, Jump, Cast, Menu, Skip, Spell, Arrow, Pointer, Trackpad, None }
         sealed class Finger { public Role Role; public float OX, OY, X, Y; public long Down; public bool Moved; public int Spell, Arrow; }
 
         // Draw: a right-side finger that stayed within HoldSlop of where it landed for HoldSeconds. Its motion is sent as
@@ -132,6 +143,12 @@ namespace HPEngine.Input
         // Without direct control (a menu, a cut-scene): a finger is the menu's mouse at that point (InputStage.OnMenuTouch ->
         // Core UEInput.MenuTap, which does nothing when no menu is open): down, moved (null), up. Window pixels.
         public static Action<float, float, bool?> MenuPointer;
+        // [HPEngine] TouchPointer=Trackpad, set by the entry point when the game starts (the comment at the top).
+        internal static bool Trackpad { get; set; }
+        // Trackpad's menu route (InputStage.OnMenuTrackpad -> Core UEInput.MenuTrackpad; HP3: its own cursor): the finger's
+        // travel in window pixels (down null), or a press / release where the cursor stands.
+        public static Action<float, float, bool?> MenuTrackpad;
+        static bool PadClicks => LinuxEnabled && _physicalPad;
         // Linux: the OS pointer in window pixels, read when asked (SDL_GetGlobalMouseState less the window's corner); null
         // when it cannot be read. Only for a screen that arrives as a mouse.
         public static Func<(float X, float Y)?> Pointer;
@@ -145,8 +162,12 @@ namespace HPEngine.Input
         // buttons are drawn over the lesson.
         static bool _tracing;
         // The frame's WorldFrame.PlayerControl: the sticks and Jump/Cast work only while the player directly controls Harry
-        // (not in a cut-scene, menu, pause or lesson). Menu stays usable everywhere: without a pad it is the only way to the menu.
+        // (not in a cut-scene, menu, pause or lesson). Menu stays usable everywhere but over a menu with a way out of its own
+        // (MenuHidden): without a pad it is the only way to the menu.
         static bool _control;
+        // The frame's WorldFrame.MenuExit (HP3: UEHp3TouchState.MenuExit): a menu that needs no Escape. A phone's only.
+        static bool _menuExit;
+        static bool MenuHidden => PhoneLook && _menuExit;
         // The frame's WorldFrame.PlayerOnBroom: Core says the player flies the broom. A phone's Jump and Cast are then
         // Boost and Brake (the comment at the top); Linux keeps its buttons.
         static bool _broom;
@@ -181,6 +202,11 @@ namespace HPEngine.Input
         static (float X, float Y)? _pointerIdle;
         static bool _leftDown, _pointerDraw, _pointerMenu, _loggedFinger, _pressLogged;
         static (float X, float Y) _pointerLast;
+        // Trackpad's followed press: where and when it went down, whether it has left HoldSlop, and whether its button was
+        // kept from the game.
+        static (float X, float Y) _pointerStart;
+        static long _pointerAt;
+        static bool _pointerMoved, _pointerEaten;
         static readonly Dictionary<uint, bool> _compositorPointer = new();
         // The run log's record of the first lesson presses that arrive as a mouse: every raw mouse event of the press and
         // the three before it.
@@ -194,9 +220,9 @@ namespace HPEngine.Input
         static bool _touchUsed;
         // Linux, turned on by itself (not by --touch-controls): never an on-screen gamepad, also if the gamepad goes away.
         internal static bool LinuxVirtualPad { get; set; } = true;
-        // A phone: the last input in play was a keyboard key (the comment at the top).
-        static bool _keyboard;
-        static bool VirtualControls => LinuxEnabled ? LinuxVirtualPad && !_physicalPad : !_keyboard;
+        // A phone: the last input in play was a keyboard key or a mouse (the comment at the top).
+        static bool _putAway;
+        static bool VirtualControls => LinuxEnabled ? LinuxVirtualPad && !_physicalPad : !_putAway;
 
         // Layout in pixels from the screen size; the unit is the screen height.
         static float Unit => _h;
@@ -260,24 +286,22 @@ namespace HPEngine.Input
         {
             if (!Enabled) return false;
             var type = (SDL_EventType)e.type;
+            if (type == SDL_EventType.SDL_EVENT_MOUSE_MOTION && (e.motion.xrel != 0f || e.motion.yrel != 0f)) PhoneMouse((uint)e.motion.which, "motion");
+            else if (type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN) PhoneMouse((uint)e.button.which, "button");
             if (type == SDL_EventType.SDL_EVENT_MOUSE_MOTION)
                 return LinuxEnabled && PointerMotion((uint)e.motion.which, e.motion.x, e.motion.y, e.motion.xrel, e.motion.yrel);
             if (type is SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN or SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP)
                 return LinuxEnabled && PointerButton((uint)e.button.which, e.button.button, type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN, e.button.x, e.button.y);
             if (type == SDL_EventType.SDL_EVENT_KEY_DOWN)
             {
-                if (PhoneLook && _control && !_keyboard && !e.key.repeat && KeyboardKey(e.key.scancode))
-                {
-                    _keyboard = true;
-                    ReleaseVirtual();
-                    Log($"[Touch] on-screen controls put away: keyboard key {e.key.scancode}");
-                }
+                if (!e.key.repeat && KeyboardKey(e.key.scancode)) PutAway($"keyboard key {e.key.scancode}");
                 return false;
             }
             if (type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST)
             {
                 foreach (var g in _fingers.Values) if (g.Role == Role.Pointer) MenuPointer?.Invoke(g.X, g.Y, false);   // no stuck click
                 _fingers.Clear();
+                _pointerEaten = false;
                 EndPointerPress();
                 return false;
             }
@@ -295,16 +319,16 @@ namespace HPEngine.Input
                         _touchUsed = true;
                         SetPhysicalPad(physicalPadConnected());
                     }
-                    else if (_keyboard && _control && !_tracing)
+                    else if (_putAway && _control && !_tracing)
                     {
-                        _keyboard = false;
+                        _putAway = false;
                         Log("[Touch] on-screen controls back: a finger in play");
                     }
                     Role role = _loading ? Role.None
-                        : VirtualControls && Inside(MenuButton, x, y) ? Role.Menu
+                        : VirtualControls && !MenuHidden && Inside(MenuButton, x, y) ? Role.Menu
                         : VirtualControls && _skip >= 0 && Inside(SkipButton, x, y) ? Role.Skip
                         : _tracing ? Role.Draw
-                        : !_control ? Role.Pointer
+                        : !_control ? (Trackpad ? Role.Trackpad : Role.Pointer)
                         : !VirtualControls ? Role.None
                         : Arrows ? ArrowAt(x, y) >= 0 ? Role.Arrow : Role.None
                         : Duel && SpellAt(x, y) >= 0 ? Role.Spell
@@ -312,7 +336,8 @@ namespace HPEngine.Input
                         : !Duel && !NoCast && Inside(CastButton, x, y) ? Role.Cast
                         : (PhoneLook ? Layout.IsMovement(x, y, _w, _h) : x < MoveZoneRight) ? Role.Move : Role.Look;
                     if (LinuxEnabled && (role == Role.None || _fingers.ContainsKey(id)
-                        || ((role is Role.Pointer or Role.Draw) && (Held(Role.Pointer) || Held(Role.Draw))))) break;
+                        || ((role is Role.Pointer or Role.Draw or Role.Trackpad) && (Held(Role.Pointer) || Held(Role.Draw) || Trackpad && Held(Role.Trackpad))))) break;
+                    if (role == Role.Trackpad && Held(Role.Trackpad)) role = Role.None;   // one finger owns the pointer
                     bool anchored = PhoneLook && role == Role.Move && !Layout.Floating;
                     _fingers[id] = new Finger { Role = role, OX = anchored ? MoveRest.X : x, OY = anchored ? MoveRest.Y : y, X = x, Y = y, Down = System.Diagnostics.Stopwatch.GetTimestamp(), Spell = role == Role.Spell ? SpellAt(x, y) : -1, Arrow = role == Role.Arrow ? ArrowAt(x, y) : -1 };
                     if (role == Role.Spell) _duel.Touch(_fingers[id].Spell);
@@ -323,14 +348,15 @@ namespace HPEngine.Input
                     {
                         if (!_loggedFinger) { _loggedFinger = true; Log($"[Touch] lesson: the first touch arrived as finger events (touch device {device}) at {x:F0},{y:F0}; wand {(_wandValid ? $"at {_wandX:F0},{_wandY:F0}" : "not placed yet")}"); }
                         LessonTouchKind = "finger";
-                        WandUnder(x, y);
+                        if (!Trackpad) WandUnder(x, y);
                     }
                     break;
                 case SDL_EventType.SDL_EVENT_FINGER_MOTION:
                     if (_fingers.TryGetValue(id, out var f))
                     {
                         if (Phone && f.Role == Role.Draw) StrokeFinger(e, f, x, y, down: false, cancel: false);
-                        if (!PhoneLook)
+                        if (f.Role == Role.Trackpad) TrackpadTravel(ref f.Moved, (f.OX, f.OY), (f.X, f.Y), (x, y));
+                        else if (!PhoneLook)
                         {
                             if (f.Role == Role.Look && !f.Moved && HeldStill(f) && !Held(Role.Draw)) f.Role = Role.Draw;
                             if (f.Role == Role.Draw) MouseMotion?.Invoke((x - f.X) * MousePerPixel, (y - f.Y) * MousePerPixel);
@@ -371,6 +397,7 @@ namespace HPEngine.Input
                     if (_fingers.TryGetValue(id, out var up) && up.Role == Role.Pointer) MenuPointer?.Invoke(x, y, false);
                     if (up is { Role: Role.Spell }) _duel.Lift(up.Spell);
                     bool cancel = type == SDL_EventType.SDL_EVENT_FINGER_CANCELED;
+                    if (up is { Role: Role.Trackpad } && !cancel) TrackpadTap(up.Moved, up.Down);
                     if (up is not null) Note(up.Role, cancel ? "cancel" : "up", x, y);
                     if (Phone && up is { Role: Role.Draw }) StrokeFinger(e, up, x, y, down: false, cancel);
                     _fingers.Remove(id);
@@ -387,6 +414,26 @@ namespace HPEngine.Input
         static void WandUnder(float x, float y)
         {
             if (_wandValid) MouseMotion?.Invoke((x - _wandX) * MousePerPixel, (y - _wandY) * MousePerPixel);
+        }
+
+        // Trackpad: the cursor's travel for a finger now at `to`, that landed at `landed` and was at `last`: nothing while it
+        // stays within HoldSlop of where it landed, then all of it.
+        static void TrackpadTravel(ref bool moved, (float X, float Y) landed, (float X, float Y) last, (float X, float Y) to)
+        {
+            if (!moved)
+            {
+                if (MathF.Abs(to.X - landed.X) <= HoldSlop && MathF.Abs(to.Y - landed.Y) <= HoldSlop) return;
+                moved = true; last = landed;
+            }
+            MenuTrackpad?.Invoke(to.X - last.X, to.Y - last.Y, null);
+        }
+
+        // Trackpad: a lifted finger that neither left HoldSlop nor rested for HoldSeconds is a click at the cursor.
+        static void TrackpadTap(bool moved, long down)
+        {
+            if (moved || PadClicks || HeldSince(down)) return;
+            MenuTrackpad?.Invoke(0f, 0f, true);
+            MenuTrackpad?.Invoke(0f, 0f, false);
         }
 
         // Xwayland's device of the pointer's absolute position (xserver hw/xwayland/xwayland-input.c: "xwayland-pointer", with
@@ -430,7 +477,9 @@ namespace HPEngine.Input
             _leftDown = down;
             if (!down)
             {
-                consumed = _pointerMenu;
+                consumed = _pointerMenu || _pointerEaten;
+                _pointerEaten = false;
+                if (Trackpad && _pointerMenu) TrackpadTap(_pointerMoved, _pointerAt);
                 if (_pressLogged)
                 {
                     if (_pressEventsUnprinted > 0) Log($"[Touch] lesson press {_lessonPresses}: {_pressEventsUnprinted} more events not printed");
@@ -448,7 +497,8 @@ namespace HPEngine.Input
                 if (_tracing)
                 {
                     LessonTouchKind = touch ? "pointer" : "mouse";
-                    verdict = touch ? "a touch handed over as a mouse: the wand goes under the pointer and follows it" : "a mouse, left to the game's mouse path";
+                    verdict = !touch ? "a mouse, left to the game's mouse path"
+                        : Trackpad ? "a touch handed over as a mouse: the wand moves by the pointer's travel (Trackpad)" : "a touch handed over as a mouse: the wand goes under the pointer and follows it";
                     if (_lessonPresses < LoggedPresses)
                     {
                         _lessonPresses++;
@@ -462,13 +512,24 @@ namespace HPEngine.Input
                     _menuPresses++;
                     Log($"[Touch] menu press {_menuPresses}: button down which={which} '{MouseName?.Invoke(which) ?? "?"}', last motion from {_lastMotion}, "
                         + $"pointer rested at {(_pointerIdle is { } q ? $"{q.X:F0},{q.Y:F0}" : "?")}, pointer {p.X:F0},{p.Y:F0} (window pixels): "
-                        + (touch ? "a touch handed over as a mouse: a tap there, the menu cursor goes under it ([MenuTap] has the menu's units)" : "a mouse, the game's own click"));
+                        + (!touch ? "a mouse, the game's own click"
+                            : Trackpad ? "a touch handed over as a mouse: its travel moves the menu cursor (Trackpad)" : "a touch handed over as a mouse: a tap there, the menu cursor goes under it ([MenuTap] has the menu's units)"));
                 }
                 if (touch)
                 {
                     _pointerLast = p;
-                    if (_tracing) { _pointerDraw = true; WandUnder(p.X, p.Y); }
-                    else if (!_control) { _pointerMenu = consumed = true; MenuPointer?.Invoke(p.X, p.Y, true); }
+                    if (Trackpad) { _pointerStart = p; _pointerAt = System.Diagnostics.Stopwatch.GetTimestamp(); _pointerMoved = false; }
+                    if (_tracing)
+                    {
+                        _pointerDraw = true;
+                        if (!Trackpad) WandUnder(p.X, p.Y);
+                        else if (PadClicks) _pointerEaten = consumed = true;
+                    }
+                    else if (!_control)
+                    {
+                        _pointerMenu = consumed = true;
+                        if (!Trackpad) MenuPointer?.Invoke(p.X, p.Y, true);
+                    }
                 }
             }
             if (!logged) Record(down ? "button down" : "button up", which, button, x, y, 0f, 0f, verdict);
@@ -477,7 +538,7 @@ namespace HPEngine.Input
 
         static void EndPointerPress()
         {
-            if (_pointerMenu) MenuPointer?.Invoke(_pointerLast.X, _pointerLast.Y, false);
+            if (_pointerMenu && !Trackpad) MenuPointer?.Invoke(_pointerLast.X, _pointerLast.Y, false);
             _pointerMenu = _pointerDraw = false;
         }
 
@@ -486,6 +547,7 @@ namespace HPEngine.Input
         {
             if (!(_pointerDraw || _pointerMenu) || Pointer?.Invoke() is not { } p || (p.X == _pointerLast.X && p.Y == _pointerLast.Y)) return;
             if (_pointerDraw) MouseMotion?.Invoke((p.X - _pointerLast.X) * MousePerPixel, (p.Y - _pointerLast.Y) * MousePerPixel);
+            else if (Trackpad) TrackpadTravel(ref _pointerMoved, _pointerStart, _pointerLast, p);
             else MenuPointer?.Invoke(p.X, p.Y, null);
             _pointerLast = p;
         }
@@ -513,8 +575,9 @@ namespace HPEngine.Input
             else { _recentEvents.Enqueue(line); if (_recentEvents.Count > 3) _recentEvents.Dequeue(); }
         }
 
-        static bool HeldStill(Finger f) =>
-            (System.Diagnostics.Stopwatch.GetTimestamp() - f.Down) >= HoldSeconds * System.Diagnostics.Stopwatch.Frequency;
+        static bool HeldSince(long down) =>
+            (System.Diagnostics.Stopwatch.GetTimestamp() - down) >= HoldSeconds * System.Diagnostics.Stopwatch.Frequency;
+        static bool HeldStill(Finger f) => HeldSince(f.Down);
 
         // Linux: a right-side finger that has not moved becomes a drawing finger once held long enough, also without a motion event.
         static void PromoteHeld()
@@ -562,6 +625,21 @@ namespace HPEngine.Input
             sc is (>= SDL_Scancode.SDL_SCANCODE_A and <= SDL_Scancode.SDL_SCANCODE_NONUSBACKSLASH)
                 or (>= SDL_Scancode.SDL_SCANCODE_LCTRL and <= SDL_Scancode.SDL_SCANCODE_RALT and not SDL_Scancode.SDL_SCANCODE_LGUI);
 
+        // The last input in play is a keyboard's or a mouse's: a phone's on-screen controls go away until a finger lands in play.
+        static void PutAway(string what)
+        {
+            if (!PhoneLook || !_control || _putAway) return;
+            _putAway = true;
+            ReleaseVirtual();
+            Log($"[Touch] on-screen controls put away: {what}");
+        }
+
+        const uint PenMouse = uint.MaxValue - 1;   // SDL_PEN_MOUSEID: SDL's own synthesis from a pen
+        static void PhoneMouse(uint which, string what)
+        {
+            if (which is not (TouchMouse or PenMouse)) PutAway("mouse " + what);
+        }
+
         // The on-screen controls went away under held fingers: the sticks and buttons let go.
         static void ReleaseVirtual()
         {
@@ -606,7 +684,7 @@ namespace HPEngine.Input
             }
             if (Held(Role.Jump)) s.Buttons |= 1u << UEInput.PadSouth | (Broom ? 1u << UEInput.PadRightShoulder : 0u);   // the broom: Boost too
             if (Held(Role.Cast)) s.Buttons |= 1u << (Broom ? UEInput.PadLeftShoulder : UEInput.PadWest);   // the broom: Brake
-            if (Held(Role.Draw)) s.Buttons |= 1u << UEInput.PadWest;   // drawing holds Cast
+            if (Held(Role.Draw) && !(Trackpad && PadClicks)) s.Buttons |= 1u << UEInput.PadWest;   // drawing holds Cast
             if (Held(Role.Menu)) s.Buttons |= 1u << UEInput.PadStart;
             if (_skip >= 0 && Held(Role.Skip)) s.Buttons |= 1u << _skip;
             foreach (var f in _fingers.Values) if (f.Role == Role.Arrow) s.Buttons |= 1u << ArrowPad[f.Arrow];
@@ -631,6 +709,11 @@ namespace HPEngine.Input
             discs.Add(new OverlayDisc(b.X, b.Y, b.R, red, green, blue, a * Fade(part), glyph, MathF.Min(1f, (held ? 1f : 0.9f) * Fade(part))));
         }
 
+        static void AddMenu(List<OverlayDisc> discs)
+        {
+            if (!MenuHidden) AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+        }
+
         static void AddSkip(List<OverlayDisc> discs)
         {
             if (_skip >= 0) AddButton(discs, TouchPart.Skip, 1f, 0.85f, 0.4f, Held(Role.Skip) ? 0.6f : 0.3f, Glyph.Skip, Held(Role.Skip));   // amber, chosen by eye (NOT ORIGINAL)
@@ -639,9 +722,12 @@ namespace HPEngine.Input
         // Linux updates this before polling events, while the Core thread is idle, so a release can be queued safely.
         internal static void UpdateContext(int w, int h, bool tracing, bool control, HP1.UEScript.TracePoint wand = default, float fovAngle = 0f, bool broom = false, int skip = -1,
             int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false, IReadOnlyList<string> duelIcons = null,
-            bool flying = false, bool canFire = false, bool arrows = false)
+            bool flying = false, bool canFire = false, bool arrows = false, bool menuExit = false)
         {
             Resize(w, h);
+            if (Phone && !loading && menuExit != _menuExit)
+                Log?.Invoke(menuExit ? "[Touch] Menu button hidden: the menu on the screen needs no Escape" : "[Touch] Menu button shown");
+            if (!loading) _menuExit = menuExit;
             _duelIcons = duelIcons ?? Array.Empty<string>();
             // A frame of a load (WorldFrame.Loading; HP3: UEHp3TouchState.Loading): no input is read until it ends. Every
             // finger lets go, and one that lands meanwhile is nothing (it must touch again when the level runs).
@@ -684,6 +770,7 @@ namespace HPEngine.Input
                         MenuPointer?.Invoke(f.X, f.Y, false);
                         f.Role = Role.None;
                     }
+                    else if (f.Role == Role.Trackpad && (tracing || control)) f.Role = Role.None;
                     else if (f.Role == Role.Draw && _tracing != tracing) f.Role = Role.None;
                 }
             _tracing = tracing; _control = control;
@@ -697,17 +784,17 @@ namespace HPEngine.Input
         // Shared overlay disc geometry for HP1/HP2 (HudQuad) and HP3 (iOS: UIKit views; Android: UE2GpuDevice.Touch.cs).
         internal static void CollectOverlay(List<OverlayDisc> discs, int w, int h, bool tracing, bool control, bool broom = false, int skip = -1,
             int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false, IReadOnlyList<string> duelIcons = null,
-            bool editing = false, bool flying = false, bool canFire = false, bool arrows = false)
+            bool editing = false, bool flying = false, bool canFire = false, bool arrows = false, bool menuExit = false)
         {
             discs.Clear();
-            if (!LinuxEnabled) UpdateContext(w, h, tracing, control, broom: broom, skip: skip, duelSpells: duelSpells, duelSpell: duelSpell, duelAiming: duelAiming, loading: loading, duelIcons: duelIcons, flying: flying, canFire: canFire, arrows: arrows);
+            if (!LinuxEnabled) UpdateContext(w, h, tracing, control, broom: broom, skip: skip, duelSpells: duelSpells, duelSpell: duelSpell, duelAiming: duelAiming, loading: loading, duelIcons: duelIcons, flying: flying, canFire: canFire, arrows: arrows, menuExit: menuExit);
             if (loading) return;
             if (!editing && (!Enabled || !VirtualControls || (LinuxEnabled ? !_touchUsed : _physicalPad && _fingers.Count == 0))) return;
             if (tracing || !control)
             {
                 foreach (var g in _fingers.Values)
                     if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
-                AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+                AddMenu(discs);
                 AddSkip(discs);
                 return;
             }
@@ -721,7 +808,7 @@ namespace HPEngine.Input
                     discs.Add(new OverlayDisc(b.X, b.Y, b.R, 1, 1, 1, (held ? 0.5f : 0.2f) * Fade(TouchPart.Lesson), ArrowGlyph[k],
                         MathF.Min(1f, (held ? 1f : 0.9f) * Fade(TouchPart.Lesson))));
                 }
-                AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+                AddMenu(discs);
                 AddSkip(discs);
                 return;
             }
@@ -762,7 +849,7 @@ namespace HPEngine.Input
                 if (!NoCast)
                     AddButton(discs, TouchPart.Cast, 0.45f, 0.6f, 1f, Held(Role.Cast) ? 0.6f : 0.3f, Broom ? Glyph.Brake : Glyph.Cast, Held(Role.Cast));    // blue
             }
-            AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+            AddMenu(discs);
             AddSkip(discs);
         }
 
@@ -970,9 +1057,9 @@ namespace HPEngine.Input
         // Drawn over the frame's 2D layer.
         public static void AppendOverlay(List<HudQuad> quads, int w, int h, bool tracing, bool control, bool broom = false, int skip = -1,
             int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false,
-            IReadOnlyList<string> duelIcons = null, IReadOnlyList<HudQuad> hud = null, bool arrows = false)
+            IReadOnlyList<string> duelIcons = null, IReadOnlyList<HudQuad> hud = null, bool arrows = false, bool menuExit = false)
         {
-            CollectOverlay(_overlayDiscs, w, h, tracing, control, broom, skip, duelSpells, duelSpell, duelAiming, loading, duelIcons, arrows: arrows);
+            CollectOverlay(_overlayDiscs, w, h, tracing, control, broom, skip, duelSpells, duelSpell, duelAiming, loading, duelIcons, arrows: arrows, menuExit: menuExit);
             foreach (var d in _overlayDiscs)
             {
                 quads.Add(new HudQuad(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R, 0, 0, 1, 1, d.Red, d.Green, d.Blue, d.Alpha,

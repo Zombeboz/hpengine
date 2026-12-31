@@ -46,7 +46,7 @@ namespace HPEngine.Input
         readonly Dictionary<string, int> _nameDown = new(StringComparer.OrdinalIgnoreCase);
         // ResetRelease: a key-up with the SDL_ResetKeyboard signature (see Feed); FocusRelease: such a key-up that the focus
         // loss right after it proved synthetic — it moves the device state (GetKeyState) but is not an input event.
-        enum Kind { Control, Mouse, Wheel, Char, Focus, ResetRelease, FocusRelease, Resized, AudioViewport, MenuTap }
+        enum Kind { Control, Mouse, Wheel, Char, Focus, ResetRelease, FocusRelease, Resized, AudioViewport, MenuTap, MenuTrackpad }
         // Control events keep the raw device transition: the device state (_ctlDown/_nameDown, i.e. GetKeyState) changes
         // when RunFrame handles the event, so a reset handled in the middle of the queue polls the state AT that point.
         readonly List<(Kind K, string Key, UEInput.InputAction Action, float Delta, SdlControl C, bool Repeat)> _evq = new();
@@ -249,6 +249,15 @@ namespace HPEngine.Input
             _evq.Add((Kind.MenuTap, null, default, _taps.Count - 1, default, false));
         }
 
+        // NOT ORIGINAL (TouchPointer=Trackpad): a trackpad finger's travel on a menu in window pixels (down null), or a press /
+        // release where the cursor stands; handed to Core in order (UEInput.MenuTrackpad). The travel is converted as ToCanvas
+        // converts two points (its offset drops out).
+        public void OnMenuTrackpad(float dx, float dy, bool? down)
+        {
+            _taps.Add((dx, dy, down));
+            _evq.Add((Kind.MenuTrackpad, null, default, _taps.Count - 1, default, false));
+        }
+
         // A WM_MOUSEMOVE batch: the frame's deltas are summed; the axis events go at the place of the first move.
         public void OnMouseMotion(float xrel, float yrel)
         {
@@ -296,6 +305,14 @@ namespace HPEngine.Input
                             var t = _taps[(int)delta];
                             var p = ToCanvas is null ? (t.X, t.Y) : ToCanvas((t.X, t.Y));
                             sink.MenuTap(p.Item1, p.Item2, t.Down);
+                            break;
+                        }
+                    case Kind.MenuTrackpad:
+                        {
+                            var t = _taps[(int)delta];
+                            var to = ToCanvas is null ? (t.X, t.Y) : ToCanvas((t.X, t.Y));
+                            var from = ToCanvas is null ? (0f, 0f) : ToCanvas((0f, 0f));
+                            sink.MenuTrackpad(to.Item1 - from.Item1, to.Item2 - from.Item2, t.Down);
                             break;
                         }
                     case Kind.Mouse:

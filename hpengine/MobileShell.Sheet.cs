@@ -1,5 +1,5 @@
 // NOT ORIGINAL (author 2026-12-29, DECISIONS "Phones: one Options button", mockup A's "sheet" frame): the sheet the start
-// screen's "Options" opens on the right, over the dimmed stage — "This game" (the language when the edition has several,
+// screen's "Settings" opens on the right, over the dimmed stage — "This game" (the language when the edition has several,
 // the mods of HP1 / HP2, the run journal,
 // Reset Settings) and "HPEngine" (the on-screen controls' editor, About). A row opens the same
 // page or dialog as before; Back from it returns here, on that row. "Done", B / Escape / the system's Back, the pad's
@@ -18,7 +18,7 @@ namespace HPEngine
 
         static void StartButton(string by)
         {
-            if (_page == Page.Main) Activate(Items.Find(i => i.Id == "options"), by);
+            if (_page == Page.Main || Hp2Page) Activate(Items.Find(i => i.Id == "options"), by);
             else if (_page == Page.Sheet) Back(by);
         }
 
@@ -58,14 +58,18 @@ namespace HPEngine
 
             float y = _safe.T + (at.Tablet ? 36 : 14) * k, h = 44 * k;
             int headPx = (int)MathF.Round(28 * k), donePx = (int)MathF.Round(15 * k);
-            Text(Tr.T("Options"), x, y + (h - Glyph(true, ' ', headPx).H) / 2, headPx, true, pal.Title);
+            Text(Tr.T("Settings"), x, y + (h - Glyph(true, ' ', headPx).H) / 2, headPx, true, pal.Title);
             string done = Tr.T("Done");
             float dw = Measure(done, donePx, false) + 36 * k;
             Items.Add(new Item { Id = "done", Label = done, X = x + content - dw, Y = y, W = dw, H = h, Kind = Kind.Small });
             y += h + 2 * k;
 
-            float rowH = (at.Tablet ? 56 : 45) * k;
             int secPx = (int)MathF.Round(12 * k), px = (int)MathF.Round((at.Tablet ? 18 : 16) * k), valuePx = (int)MathF.Round(15 * k);
+            bool mods = game.Ready && game.N < 3, language = info.Menu is { Visible: true }, saves = PlatformActions.Current.TransfersSaves;
+            // the rows share what is left of a phone's height under the two section heads
+            int rows = 4 + (language ? 1 : 0) + (mods ? 1 : 0) + (saves ? 1 : 0) + (TouchEditor ? 1 : 0);
+            float left = _h - _safe.B - 6 * k - y - 2 * (16 * k + secPx * 1.3f);
+            float rowH = MathF.Min((at.Tablet ? 56 : 45) * k, left / rows - k);
             void Section(string title)
             {
                 y += 9 * k;
@@ -81,7 +85,7 @@ namespace HPEngine
                 it.Draw = () =>
                 {
                     float r = 10 * k, a = it.Enabled ? 1f : 0.4f;
-                    if (it.Id == _focus) { Ring(it, r); Round(it.X, it.Y, it.W, it.H, r, pal.Mid, 1f); Round(it.X, it.Y, it.W, it.H, r, White, 0.07f); }
+                    if (Focused(it)) { Ring(it, r); Round(it.X, it.Y, it.W, it.H, r, pal.Mid, 1f); Round(it.X, it.Y, it.W, it.H, r, White, 0.07f); }
                     else Round(it.X, it.Y + it.H - MathF.Max(1, k), it.W, MathF.Max(1, k), 0, White, 0.08f);
                     Text(it.Label, it.X + 12 * k, it.Y + (it.H - Glyph(false, ' ', px).H) / 2, px, false, pal.Text, a);
                     float mark = opens ? 14 * k : 0, right = it.X + it.W - 12 * k;
@@ -95,12 +99,14 @@ namespace HPEngine
             }
             Section(Tr.T("This game").ToUpper(CultureInfo.InvariantCulture));
             if (info.Menu is { Visible: true } m) Row("language", Tr.T("Language"), LanguageLabel(m, m.Index));
-            if (game.Ready && game.N < 3)
+            if (mods)
                 Row("mods", Tr.T("Mods"), info.Mods == 0 ? Tr.T("None") : Tr.F("%@ of %@ on", info.ModsOn.ToString(CultureInfo.InvariantCulture), info.Mods.ToString(CultureInfo.InvariantCulture)));
             bool log = info.Log != null;
             Row("sharelog", Tr.T("Share log"), Tr.T(log ? "last run" : "Play once first"), log, log);
+            if (saves) Row("saves", Tr.T("Saved games"), null, game.Ready);
             Row("resetsettings", Tr.T("Reset Settings…"), null, game.Ready);   // the launchers' row
             Section("HPENGINE");
+            Row("uilanguage", Tr.T("Launcher language"), Tr.ChoiceLabel(UiChoice()));
             if (TouchEditor) Row("touch", Tr.T("Touch controls"), null);
             Row("about", Tr.T("About"), AppVersion.Current);
             Console.WriteLine($"[Shell] sheet: game {_sel + 1}: {string.Join("; ", said)}");

@@ -50,6 +50,63 @@ namespace HP1.UEScript
         public IReadOnlyDictionary<int, List<HP1.UEScript.UEVector[]>> LevelCoplanarNearBackPieces
             => LevelCoplanarPieces is null ? null : _coplanarNearBack;
 
+        // NOT ORIGINAL (author 2026-12-31, Enhanced only). A sky box wall the mapper left without the sky: every other wall and
+        // the ceiling of its brush is PF_FakeBackdrop, it has neither that flag nor their texture, no light reaches it (empty
+        // iLightActors list) and the ambient of its zone is black, so the original draws a solid black polygon in the sky
+        // (Lev2_fire1 surface 3891 over the hedge at Hagrid's hut). Core draws it as the sky window its neighbours are. A floor
+        // (normal Z above 0.7) is not a wall. The shipped maps have one such surface: that one in HP1, none in HP2
+        // (HeadlessSmoke --skywallcensus). Drawing only: the BSP model, its flags and collision are untouched. Read once per
+        // world from the map's own lists and zones.
+        HashSet<int> _skyWalls; StaticGeometry _skyWallsFor;
+        public HashSet<int> LevelSkyWalls
+        {
+            get
+            {
+                StaticGeometry g = LatestWorldStatic?.Geometry;
+                if (g is null || ReferenceEquals(g, _skyWallsFor)) return g is null ? null : _skyWalls;
+                HashSet<int> walls = SkyWallsOf(g, ZoneAmbientHSB);
+                if (walls.Count > 0)
+                    Console.WriteLine($"[Improved] sky box walls without the sky, drawn as sky in Enhanced (not original): surfaces {string.Join(", ", walls)}");
+                _skyWalls = walls; _skyWallsFor = g;
+                return walls;
+            }
+        }
+
+        public static HashSet<int> SkyWallsOf(StaticGeometry g, Func<int, (int h, int s, int b)> zoneAmbient)
+        {
+            var walls = new HashSet<int>();
+            var notSky = new Dictionary<int, int>();   // brush -> its one wall without the sky; -1: more than one
+            var skyTextures = new Dictionary<int, HashSet<string>>();   // brush -> textures of its sky surfaces
+            for (int s = 0; s < g.Surfaces.Length; s++)
+            {
+                StaticSurface sf = g.Surfaces[s];
+                if ((sf.PolyFlags & 0x80) != 0)
+                {
+                    if (!skyTextures.TryGetValue(sf.BrushActor, out HashSet<string> t))
+                        skyTextures[sf.BrushActor] = t = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    t.Add(sf.MaterialPath);
+                    continue;
+                }
+                if (g.Vectors[sf.VNormal].z > 0.7f) continue;
+                notSky[sf.BrushActor] = notSky.ContainsKey(sf.BrushActor) ? -1 : s;
+            }
+            foreach (var (brush, s) in notSky)
+            {
+                if (s < 0 || !skyTextures.TryGetValue(brush, out HashSet<string> sky)) continue;
+                StaticSurface sf = g.Surfaces[s];
+                if (sky.Contains(sf.MaterialPath)) continue;
+                // PF_Invisible, Masked, Translucent, Modulated, Unlit, Portal, Mirrored: not a plain lit wall.
+                if ((sf.PolyFlags & 0x0C400047) != 0 || (uint)sf.LightMap >= (uint)g.LightMaps.Length) continue;
+                int first = g.LightMaps[sf.LightMap].LightActors;
+                if (first >= 0 && first < g.LightExports.Length && g.LightExports[first] != 0) continue;
+                bool black = true;
+                foreach (StaticNode n in g.Nodes)
+                    if (n.Surf == s && zoneAmbient(n.Zone1).b != 0) { black = false; break; }
+                if (black) walls.Add(s);
+            }
+            return walls;
+        }
+
         // Surf->Texture->PolyFlags (+0x80) of a level or tracker surface; no texture — 0.
         internal int SurfTexturePolyFlags(int surf)
         {
@@ -84,6 +141,7 @@ namespace HP1.UEScript
             w.Shiny = ReadShinySurfaces;
             // Surf->Texture->PolyFlags (+0x80) — the surface texture word (for the tracker, the brush FPoly texture).
             w.TexturePolyFlags = SurfTexturePolyFlags;
+            w.SkyWalls = FrameProducer?.EnhancedVisuals == true ? LevelSkyWalls : null;
             w.SourceOf = surf =>
             {
                 if (bsp is null || !bsp.SurfIsDynamic(surf)) return new ViewSource(surf, 0, 0);

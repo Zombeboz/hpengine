@@ -1027,10 +1027,13 @@ namespace HP1.UEScript
 
         // NOT ORIGINAL (a phone, from PR #49; DECISIONS 2026-12-29 "PR #49"): sync the fullscreen viewport to the updated
         // drawable pixel size (the frontend's DesktopSize) without touching saved ini keys. Called by the iOS window only.
+        // The asked mode stays: only the viewport changed, and ViewportSizeFor gives the drawable's size for it. Passing the
+        // drawable as the asked mode made the movie surface the device's size, the movie unscaled in its middle.
         public void ResizeToDesktop()
         {
             if (UEHp3ActorNatives.DesktopSize?.Invoke() is not (int dw, int dh) || dw <= 0 || dh <= 0) return;
-            ResizeViewport(true, dw, dh, false);
+            var (x, y) = Boot.AskedViewport ?? (Viewport.GetI(UE2GuiViewport.SizeX), Viewport.GetI(UE2GuiViewport.SizeY));
+            ResizeViewport(true, x, y, false);
         }
 
         // NOT ORIGINAL, PHONE ONLY (from PR #49; DECISIONS 2026-12-29 "PR #49"): a touch menu tap. Place the GUI cursor at
@@ -1046,8 +1049,27 @@ namespace HP1.UEScript
             if (ctl is null) return;
             int sx = Viewport.GetI(UE2GuiViewport.SizeX), sy = Viewport.GetI(UE2GuiViewport.SizeY);
             var r = UE2GuiRegion.Of(Master, sx, sy, UE2Gui.InterfaceScale(sy));
-            float gx = (clientX - r.OffsetX) / (float)r.Scale;
-            float gy = clientY / (float)r.Scale;
+            PlaceTouchCursor(ctl, script, (clientX - r.OffsetX) / (float)r.Scale, clientY / (float)r.Scale);
+        }
+
+        // NOT ORIGINAL, PHONE ONLY (author 2026-12-30, [HPEngine] TouchPointer=Trackpad): the GUI cursor moves by a finger's
+        // travel (client pixels) from where it stands, kept on the client rect as ClipCursor keeps the OS cursor. The cursor's
+        // fraction stays in the controller's MouseX / MouseY, so slow travel adds up.
+        public void TouchMenuCursorBy(float dx, float dy)
+        {
+            var (ctl, script) = PadGui();
+            if (ctl is null) return;
+            int sx = Viewport.GetI(UE2GuiViewport.SizeX), sy = Viewport.GetI(UE2GuiViewport.SizeY);
+            var r = UE2GuiRegion.Of(Master, sx, sy, UE2Gui.InterfaceScale(sy));
+            float x = Math.Clamp(ctl.GetF("MouseX") * r.Scale + r.OffsetX + dx, 0f, sx - 1);
+            float y = Math.Clamp(ctl.GetF("MouseY") * r.Scale + dy, 0f, sy - 1);
+            WindowMouseMove((int)x, (int)y);
+            PlaceTouchCursor(ctl, script, (x - r.OffsetX) / (float)r.Scale, y / (float)r.Scale);
+        }
+
+        // The controller's cursor at a point of its region, hit-tested there.
+        void PlaceTouchCursor(UEObject ctl, IUE2GuiScript script, float gx, float gy)
+        {
             float ox = ctl.GetF("MouseX"), oy = ctl.GetF("MouseY");
             ctl.SetProp("LastMouseX", ox);
             ctl.SetProp("LastMouseY", oy);

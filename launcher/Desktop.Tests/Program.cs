@@ -112,6 +112,7 @@ static partial class T
             foreach (var b in DataBranches) if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
             Console.WriteLine("all passed"); return 0;
         }
+        if (args.Length == 2 && args[0] == "--hp2-folders") { foreach (var l in Hp2FolderTable(args[1])) Console.WriteLine(l); return 0; }
         if (args.Length == 2 && args[0] == "--hp3-scope") { foreach (var l in Hp3ScopeTable(args[1])) Console.WriteLine(l); return 0; }
         if (args.Length == 2 && args[0] == "--game-scope") { foreach (var l in ScopeTable(args[1])) Console.WriteLine(l); return 0; }
         if (args.Length == 1 && args[0] == "--pad-map") { foreach (var l in PadTable()) Console.WriteLine(l); return 0; }
@@ -142,7 +143,7 @@ static partial class T
             if (!OperatingSystem.IsWindows() && !fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
         foreach (var b in new[] { "banner:run-log", "banner:console", "banner:dismiss" })
             if (!OperatingSystem.IsWindows() && !fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
-        foreach (var b in new[] { "redesign:shots", "redesign:settings", "redesign:ru", "redesign:uilanguage", "redesign:languages", "redesign:slideshow", "settings:toggle" })
+        foreach (var b in new[] { "redesign:shots", "redesign:settings", "redesign:ru", "redesign:uilanguage", "redesign:languages", "redesign:slideshow", "redesign:shot-missing", "settings:toggle" })
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
         foreach (var b in new[] { "hp3:teaser", "looks:tabs", "hp3:not-own", "readonly:repair", "readonly:remove" })
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
@@ -280,18 +281,19 @@ static partial class T
             Check("reader: truncated -> unknown", ModsNotice.ReadSlot(full[..12]) == null && ModsNotice.ReadSlot(Array.Empty<byte>()) == null);
             Check("reader: not a save -> unknown", ModsNotice.ReadSlot(System.Text.Encoding.ASCII.GetBytes("garbage file")) == null);
             Check("reader: v6 (actor slots) reads like v5", ModsNotice.ReadSlot(SaveHead(6, "A")) is { Mods.Count: 1, Legacy: false });
-            Check("reader: newer version -> unknown", ModsNotice.ReadSlot(SaveHead(7)) == null);
+            Check("reader: v7 (map hash) reads like v5", ModsNotice.ReadSlot(SaveHead(7, "A")) is { Mods.Count: 1, Legacy: false });
+            Check("reader: newer version -> unknown", ModsNotice.ReadSlot(SaveHead(8)) == null);
             var bad = (byte[])full.Clone(); bad[11] = 0xff; bad[12] = 0xff; bad[13] = 0xff; bad[14] = 0x7f;
             Check("reader: absurd mod count -> unknown", ModsNotice.ReadSlot(bad) == null);
             (int, ModsNotice.SlotMods) S(int n, int v, params string[] m) => (n, ModsNotice.ReadSlot(SaveHead(v, m)));
             Check("lines: every slot like the enabled mods: none", ModsNotice.Lines(A, new[] { S(1, 5, "a"), S(2, 5, "A") }).Count == 0);
             Check("lines: no mods, no-mod and legacy slots: none", ModsNotice.Lines(Array.Empty<string>(), new[] { S(1, 5), S(2, 4) }).Count == 0);
-            Seq("lines: one slot", new[] { "Slot 2 was saved with other mods: loading it restarts its level with the progress you had when you entered it." },
+            Seq("lines: one slot", new[] { "Slot 2 was saved with other mods: loading it may restart its level with the progress you had when you entered it." },
                 ModsNotice.Lines(A, new[] { S(1, 5, "A"), S(2, 5) }));
-            Seq("lines: two slots", new[] { "Slots 1 and 3 were saved with other mods: loading them restarts their level with the progress you had when you entered it." },
+            Seq("lines: two slots", new[] { "Slots 1 and 3 were saved with other mods: loading them may restart their level with the progress you had when you entered it." },
                 ModsNotice.Lines(Array.Empty<string>(), new[] { S(3, 5, "A"), S(1, 5, "B"), S(2, 5) }));
             Seq("lines: many slots, order counts, legacy with mods on, unknown skipped", new[] {
-                    "Slots 1, 2 and 5 were saved with other mods: loading them restarts their level with the progress you had when you entered it.",
+                    "Slots 1, 2 and 5 were saved with other mods: loading them may restart their level with the progress you had when you entered it.",
                     "Slot 4 was saved by an older version: it does not load while mods are on." },
                 ModsNotice.Lines(new[] { "A", "B" }, new[] { S(1, 5, "B", "A"), S(2, 5, "A"), S(3, 5, "a", "b"), S(4, 4), S(5, 5), (6, null) }));
 
@@ -302,7 +304,7 @@ static partial class T
             File.WriteAllBytes(Path.Combine(g, "Save", "save6.hp1sav"), SaveHead(5));
             File.WriteAllBytes(Path.Combine(g, "Save", "save4.hp1sav"), new byte[] { 1, 2, 3 });
             Seq("files: slots 0..5 as Slot N+1, autosave 99 and save6 not slots, damaged skipped",
-                new[] { "Slot 3 was saved with other mods: loading it restarts its level with the progress you had when you entered it." },
+                new[] { "Slot 3 was saved with other mods: loading it may restart its level with the progress you had when you entered it." },
                 ModsNotice.Lines(g, new[] { new ModEntry("Beta", true, true), new ModEntry("Alpha", false, true) }));
             fired.Add("notice:cases");
 
@@ -311,16 +313,62 @@ static partial class T
             File.WriteAllText(ModsIni.IniPath(g), "[Mods]\nEnabled=Beta\nEnabled=Alpha\n");
             var w = new MainWindow(g, tmp, "0.1.0-beta", false); w.Show(); Dispatcher.UIThread.RunJobs();
             Check("window: the slot lines shown", Find<StackPanel>(w, "ModsNotice").IsVisible && Find<TextBlock>(w, "ModsNoticeText").Text ==
-                "Slots 1 and 3 were saved with other mods: loading them restarts their level with the progress you had when you entered it.");
+                "Slots 1 and 3 were saved with other mods: loading them may restart their level with the progress you had when you entered it.");
             Find<ToggleSwitch>(w, "Mod_Alpha").IsChecked = false; Dispatcher.UIThread.RunJobs();
             Check("window: only the slot that differs from the new list", Find<StackPanel>(w, "ModsNotice").IsVisible && Find<TextBlock>(w, "ModsNoticeText").Text ==
-                "Slot 3 was saved with other mods: loading it restarts its level with the progress you had when you entered it.");
+                "Slot 3 was saved with other mods: loading it may restart its level with the progress you had when you entered it.");
             File.WriteAllBytes(Path.Combine(g, "Save", "save2.hp1sav"), SaveHead(5, "Beta")); Find<Button>(w, "RefreshMods").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
             Check("window: no line when every slot matches", !Find<StackPanel>(w, "ModsNotice").IsVisible);
             w.Close();
             fired.Add("notice:window");
+            NoticeScripts(Path.Combine(tmp, "scripts"));
+            fired.Add("notice:scripts");
         }
         finally { Directory.Delete(tmp, true); }
+    }
+
+    // A package head with one export: class index, super index, outer, name, flags, serial size 0 (FCompactIndex below 64).
+    static byte[] Package(byte classIndex, byte super)
+    {
+        var ms = new MemoryStream(); var w = new BinaryWriter(ms);
+        w.Write(0x9E2A83C1u); w.Write(76); w.Write(0); w.Write(0); w.Write(0); w.Write(1); w.Write(36); w.Write(0); w.Write(0);
+        w.Write(classIndex); w.Write(super); w.Write(0); w.Write((byte)1); w.Write(0); w.Write((byte)0); w.Flush();
+        return ms.ToArray();
+    }
+
+    // Only the mods that can change the scripts count: a script package, or a map that defines a class.
+    static void NoticeScripts(string g)
+    {
+        Directory.CreateDirectory(Path.Combine(g, "System")); Directory.CreateDirectory(Path.Combine(g, "Save"));
+        File.WriteAllText(Path.Combine(g, "System", "Default.ini"), "[Core.System]\nPaths=../System/*.u\nPaths=../Maps/*.unr\nPaths=../Textures/*.utx\n");
+        void Mod(string name, string rel, byte[] data)
+        {
+            var f = Path.Combine(g, "Mods", name, rel); Directory.CreateDirectory(Path.GetDirectoryName(f));
+            File.WriteAllBytes(f, data);
+        }
+        var plain = Package(0x81, 0); var cls = Package(0, 0x81);   // a texture's export; a class export
+        Mod("Tex", "Textures/T.utx", plain); Mod("Flat", "F.utx", plain); Mod("Map", "Maps/M.unr", plain);
+        Mod("Code", "System/C.u", cls); Mod("FlatCode", "C.u", cls); Mod("ClassMap", "Maps/K.unr", cls); Mod("Broken", "B.unr", new byte[] { 1 });
+        Mod("Deep", "Deep-v1/System/D.u", cls);
+        List<string> Lines(int slotVersion, string[] saved, params string[] on)
+        {
+            File.WriteAllBytes(Path.Combine(g, "Save", "save0.hp1sav"), SaveHead(slotVersion, saved));
+            return ModsNotice.Lines(g, on.Select(n => new ModEntry(n, true, true)).ToList());
+        }
+        var none = Array.Empty<string>();
+        var one = new[] { "Slot 1 was saved with other mods: loading it may restart its level with the progress you had when you entered it." };
+        foreach (var m in new[] { "Tex", "Flat", "Map", "Deep" })
+        {
+            Seq($"scripts: {m} switched on: none", none, Lines(5, none, m));
+            Seq($"scripts: {m} switched off: none", none, Lines(5, new[] { m }));
+        }
+        foreach (var m in new[] { "Code", "FlatCode", "ClassMap", "Broken", "Gone" })
+            Seq($"scripts: {m} counts", one, Lines(5, new[] { m }));
+        Seq("scripts: a script mod among others differs", one, Lines(5, new[] { "Tex" }, "Tex", "Code"));
+        Seq("scripts: only the others differ: none", none, Lines(5, new[] { "Code", "Map" }, "Tex", "Code"));
+        Seq("scripts: the order of script mods still counts", one, Lines(5, new[] { "Code", "FlatCode" }, "FlatCode", "Code"));
+        Seq("scripts: an older save is refused with a texture mod too",
+            new[] { "Slot 1 was saved by an older version: it does not load while mods are on." }, Lines(4, none, "Tex"));
     }
 
     // The engine's own error line for the banner (lines as the engine prints them: HPEngineProgram, InstallRoot, ModOverlay).
@@ -568,9 +616,9 @@ static partial class T
             var data = D("data"); var own = D("own", "System", "Maps"); var bare = D("bare", "HPEngine"); var half = D("half", "System");
             File.WriteAllText(Path.Combine(own, "System", "HPBase.u"), "");
             var hp2 = D("hp2", "system", "Maps"); Directory.Move(Path.Combine(hp2, "system"), Path.Combine(hp2, "System"));
-            File.WriteAllText(Path.Combine(hp2, "System", "HGame.u"), "");
+            File.WriteAllText(Path.Combine(hp2, "System", "HGame.u"), ""); File.WriteAllText(Path.Combine(hp2, "System", "Engine.dll"), "");
             Check("rule: a game next to the Launcher", DataDir.OwnGame(own, data));
-            // issue #17 (2026-12-13): an HP2 folder is not HP1's own game; it is HP2's (any case of hgame.u)
+            // issue #17 (2026-12-13): an HP2 folder is not HP1's own game; it is HP2's (any case of hgame.u; with its Engine.dll)
             Check("rule: an HP2 folder is not HP1's own game", !DataDir.OwnGame(hp2, data));
             Check("rule: an HP2 folder is HP2's own game", DataDir.OwnHp2(hp2) && !DataDir.OwnHp2(own));
             Check("rule: no game next to the Launcher", !DataDir.OwnGame(bare, data));
@@ -653,6 +701,7 @@ static partial class T
             var old = Path.Combine(logs, "run_20000101_000000.log"); File.WriteAllText(old, "an earlier run");
             var h2 = Path.Combine(tmp, "hp2"); Directory.CreateDirectory(Path.Combine(h2, "System"));
             File.WriteAllText(Path.Combine(h2, "System", "Engine.dll"), "x");
+            File.WriteAllText(Path.Combine(h2, "System", "hgame.u"), "x"); Directory.CreateDirectory(Path.Combine(h2, "Maps"));
             File.WriteAllText(Path.Combine(h2, "System", "Startup.int"), "[IDDIALOG_FrontEndPageMainMenu]\nIDC_NewGame=New Game\nIDC_LoadGame=Load Game\n[IDDIALOG_FrontEndPageNewGame]\nIDC_SlotEmpty=Empty\nIDC_SlotUsed=Used\n");
             File.WriteAllText(Path.Combine(tmp, "hp2-root.txt"), h2);
             var exe = Path.Combine(tmp, "HPEngine", "HPEngine"); Directory.CreateDirectory(Path.GetDirectoryName(exe));
@@ -713,6 +762,7 @@ static partial class T
             File.WriteAllText(Path.Combine(game, ".hp1-installed"), "data=x\nedition=US 1.53: exact\n");
             var h2 = Path.Combine(tmp, "hp2"); Directory.CreateDirectory(Path.Combine(h2, "System"));
             File.WriteAllText(Path.Combine(h2, "System", "Engine.dll"), "x"); File.WriteAllText(Path.Combine(h2, "System", "Startup.int"), "[IDDIALOG_FrontEndPageMainMenu]\n");
+            File.WriteAllText(Path.Combine(h2, "System", "hgame.u"), "x"); Directory.CreateDirectory(Path.Combine(h2, "Maps"));
             File.WriteAllText(Path.Combine(tmp, "hp2-root.txt"), h2);   // a saved HP2 folder: ignored while off
             var w = new MainWindow(game, tmp, "0.4.0", false); w.Show(); Dispatcher.UIThread.RunJobs();
             var tab = Find<Button>(w, "TabHp2");
@@ -973,9 +1023,13 @@ static partial class T
         Directory.CreateDirectory(dir);
         var tmp = Path.Combine(Path.GetTempPath(), "hp1-shots-" + Guid.NewGuid().ToString("N"));
         void Frame() { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+        // HPENGINE_RENDER_SIZE (<w>x<h>): a window manager that ignores the fixed size
+        var size = Environment.GetEnvironmentVariable("HPENGINE_RENDER_SIZE")?.Split('x').Select(double.Parse).ToArray();
+        // the shots fixed (HPENGINE_LAUNCHER_SHOT: the index in each tab's set, default the first), as Launcher.swift --render-states
+        _ = int.TryParse(Environment.GetEnvironmentVariable("HPENGINE_LAUNCHER_SHOT"), out int shot);
         void Save(MainWindow w, string name, bool close = true)
         {
-            Frame();
+            w.ShowShot(shot); Frame();
             using var f = w.CaptureRenderedFrame();
             // An open popup (the Menu) lives in its own top level: drawn over the window frame where it sits.
             var popup = OpenPopup(w)?.Host as TopLevel;
@@ -995,7 +1049,7 @@ static partial class T
             Console.WriteLine(name);
             if (close) w.Close();
         }
-        MainWindow Show(MainWindow w) { w.Show(); Frame(); return w; }
+        MainWindow Show(MainWindow w) { if (size != null) { w.Width = size[0]; w.Height = size[1]; } w.Show(); Frame(); return w; }
         void Click(MainWindow w, string n) { Find<Button>(w, n).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Frame(); }
         try
         {
@@ -1100,6 +1154,7 @@ static partial class T
             Save(w, "desktop_hp2_files_chosen.png");
             var h2 = Path.Combine(tmp, "hp2"); Directory.CreateDirectory(Path.Combine(h2, "System"));
             File.WriteAllText(Path.Combine(h2, "System", "Engine.dll"), "x");
+            File.WriteAllText(Path.Combine(h2, "System", "hgame.u"), "x"); Directory.CreateDirectory(Path.Combine(h2, "Maps"));
             File.WriteAllText(Path.Combine(h2, "System", "Startup.int"), "[IDDIALOG_FrontEndPageMainMenu]\nIDC_Title=Main Menu\nIDC_NewGame=New Game\nIDC_LoadGame=Load Game\nIDC_Options=Options\n"
                 + "[IDDIALOG_FrontEndPageLoadGame]\nIDC_Title=Load Game\nIDC_Instructions=Choose a saved game to continue.\nIDC_SlotEmpty=Empty\nIDC_SlotUsed=Saved game\n");
             File.WriteAllText(Path.Combine(tmp, "hp2-root.txt"), h2);
@@ -1153,7 +1208,7 @@ static partial class T
             Save(w, "desktop_hp3_install_failed.png");
             var h3 = Path.Combine(tmp, "Harry Potter and the Prisoner of Azkaban");
             foreach (var d in new[] { "System", "Maps" }) Directory.CreateDirectory(Path.Combine(h3, d));
-            File.WriteAllText(Path.Combine(h3, "System", "hppoa.exe"), "x"); File.WriteAllText(Hp3Scope.RootFile(game), h3);
+            File.WriteAllText(Path.Combine(h3, "System", "kwGame.u"), "x"); File.WriteAllText(Hp3Scope.RootFile(game), h3);
             w = Show(new MainWindow(game, tmp, "0.4.0", false));
             Click(w, "TabHp3");
             Save(w, "desktop_hp3_ready.png", false);

@@ -97,7 +97,7 @@ namespace HP1.UEScript
         public static UEGameEngine Boot(string gameRoot, string mapName, NativesFactory createNatives = null,
             bool selectHardwareRenderDevice = false, UEConfig.IStore configStore = null,
             bool forceSurfaceLightmapsInFrame = true, BootStops stops = null, string saveDir = null,
-            IReadOnlyList<string> mods = null, int? saveSlot = null)
+            IReadOnlyList<string> mods = null, int? saveSlot = null, IUEInstalledFiles savedFiles = null)
         {
             string systemDir = Path.Combine(gameRoot, "System");
             UEClassRegistry.Shared = new UEClassRegistry();
@@ -125,6 +125,7 @@ namespace HP1.UEScript
             n.SetGameRoot(gameRoot);
             if (saveDir is not null) n.SaveDirOverride = saveDir;   // gameRoot is the mod working copy (hpengine ModOverlay)
             if (mods is not null) n.ActiveMods = mods;               // the enabled mods: recorded in saves, compared on load
+            n.SavedFiles = savedFiles;                                // read-only: where a save's own packages can be found (D-95)
             n.SaveSlot = saveSlot;                                    // HP2 appInit's SAVESLOT= (GSys+0x40)
             n.AppInitSaveSlot();
             stops?.NativesCreated?.Invoke(n);

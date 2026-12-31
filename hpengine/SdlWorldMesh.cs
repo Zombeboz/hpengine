@@ -63,6 +63,8 @@ namespace HPEngine
         // Reflagged runs (DrawnWorld.Reflagged): slot 2·NodeCount + front/back slot, built with the flags Core's rule
         // UEOcclusion.MirrorWithoutShine gives a PF_Mirrored|PF_Translucent surface; ReflagFlags[n] = those flags, 0 = none.
         public int[] ReflagFlags = System.Array.Empty<int>();
+        // The run of a sky window: the node's own, or the backdrop run of a wall Core draws as sky (UELevelRuntime.LevelSkyWalls).
+        int SkySlot(int node) => (uint)node < (uint)NodeCount && (ReflagFlags[node] & PF_FakeBackdrop) != 0 ? 2 * NodeCount + node : node;
         public int UnknownReflag;   // reflagged nodes without a run for Core's flags (see Select), cumulative
         public int LumosUnported;   // HP2 Lumos carriers left in their static run (unlit batch, see Select), cumulative
         public int SlotCount => NodeCount * 4;
@@ -80,7 +82,7 @@ namespace HPEngine
 
         public delegate bool ZonePan(int zone, out float u, out float v);
 
-        public static WorldMesh Build(StaticGeometry g, TextureInfo tex, Placement place, int atlasW, int atlasH, IReadOnlyDictionary<int, List<UEVector[]>> coplanarPieces = null, ZonePan zonePan = null, Func<int, int, int, int> fogOf = null, string defaultTexture = null, HashSet<int> warpZones = null, string carrier = "bsp", bool backZones = false, IReadOnlyDictionary<int, List<UEVector[]>> coplanarBackPieces = null, IReadOnlyDictionary<int, List<UEVector[]>> coplanarNearBackPieces = null)
+        public static WorldMesh Build(StaticGeometry g, TextureInfo tex, Placement place, int atlasW, int atlasH, IReadOnlyDictionary<int, List<UEVector[]>> coplanarPieces = null, ZonePan zonePan = null, Func<int, int, int, int> fogOf = null, string defaultTexture = null, HashSet<int> warpZones = null, string carrier = "bsp", bool backZones = false, IReadOnlyDictionary<int, List<UEVector[]>> coplanarBackPieces = null, IReadOnlyDictionary<int, List<UEVector[]>> coplanarNearBackPieces = null, HashSet<int> skyWalls = null)
         {
             var m = new WorldMesh { SurfGroup = new int[g.Surfaces.Length], NodeCount = g.Nodes.Length, BackSlot = new int[g.Nodes.Length], ReflagFlags = new int[g.Nodes.Length] };
             System.Array.Fill(m.BackSlot, -1);
@@ -141,6 +143,10 @@ namespace HPEngine
                 // (UEOcclusion.MirrorWithoutShine: no reflection, opaque pass 1); Core's DrawnWorld.Reflagged selects them.
                 bool reflag = !backdrop && UEOcclusion.MirrorFallsBack(eff);
                 if (reflag) m.ReflagFlags[n] = UEOcclusion.MirrorWithoutShine(eff);
+                // NOT ORIGINAL: a wall Core may draw as a sky window (UELevelRuntime.LevelSkyWalls) gets a backdrop run in the same
+                // slot (LevelSkyWalls holds no mirror); Core's DrawnWorld.SkyWindows selects it, DrawnWorld.Nodes the textured one.
+                bool skyWall = !backdrop && skyWalls != null && skyWalls.Contains(node.Surf);
+                if (skyWall) m.ReflagFlags[n] = eff | PF_FakeBackdrop;
                 m.SurfGroup[node.Surf] = RenderRules.SurfaceGroup(eff, !backdrop && (s.PolyFlags & PF_Mirrored) != 0);
                 // OccludeBsp lights a node with the zone of the side the eye is on (iZone[side], Render.dll.c:5872-5874): a node
                 // it may draw from behind (LevelSurfLightmap.BackDrawable) whose sides are different zones gets a second run in
@@ -148,7 +154,7 @@ namespace HPEngine
                 bool backVariant = (backDrawable || nearBack) && backPieces.Length > 0
                     && (node.Zone0 != node.Zone1 || coplanarCut.ContainsKey(n) || backCut.ContainsKey(n));
                 if (backVariant) m.BackSlot[n] = m.NodeCount + n;
-                for (int alt = 0; alt < (reflag ? 2 : 1); alt++)
+                for (int alt = 0; alt < (reflag || skyWall ? 2 : 1); alt++)
                     for (int variant = 0; variant < (backVariant ? 2 : 1); variant++)
                     {
                         int zone = variant == 0 ? node.Zone1 : node.Zone0, slot = (variant == 0 ? n : m.NodeCount + n) + alt * 2 * m.NodeCount;
@@ -171,7 +177,7 @@ namespace HPEngine
                             throw new InvalidOperationException($"surface {node.Surf} pans with the clock, but the speed of zone {zone} is not resolved");
                         // Two-sidedness is no culling here (Core chose the side); it stays in the key so a batch carries one PolyFlags
                         // word (the flags the device gets, compared by the draw log).
-                        var key = (mat, blend, !haveLm, (pf & PF_NoSmooth) != 0, (s.PolyFlags & (PF_TwoSided | PF_Portal)) != 0, backdrop, panFlags, psu, psv, mirrorOf, (s.PolyFlags & 0x100000) != 0, RenderRules.AlphaTest(pf), alt);
+                        var key = (mat, blend, !haveLm, (pf & PF_NoSmooth) != 0, (s.PolyFlags & (PF_TwoSided | PF_Portal)) != 0, backdrop || (skyWall && alt == 1), panFlags, psu, psv, mirrorOf, (s.PolyFlags & 0x100000) != 0, RenderRules.AlphaTest(pf), alt);
                         if (!byKey.TryGetValue(key, out Batch b))
                         {
                             b = new Batch
@@ -180,7 +186,7 @@ namespace HPEngine
                                 Blend = blend,
                                 Unlit = !haveLm,
                                 NoSmooth = key.Item4,
-                                Backdrop = backdrop,
+                                Backdrop = key.Item6,
                                 PanFlags = panFlags,
                                 PanSpeedU = psu,
                                 PanSpeedV = psv,
@@ -299,7 +305,7 @@ namespace HPEngine
                     if (side < 0 || !mask[side]) continue;
                     mask[side] = false; mask[2 * mesh.NodeCount + side] = true;
                 }
-            foreach (int n in drawn.SkyWindows) if ((uint)n < (uint)mask.Length) mask[n] = true; else unknown++;
+            foreach (int n in drawn.SkyWindows) if ((uint)n < (uint)mask.Length) mask[mesh is null ? n : mesh.SkySlot(n)] = true; else unknown++;
             for (int b = 0; b < batches.Count; b++)
             {
                 Batch batch = batches[b];
@@ -329,7 +335,7 @@ namespace HPEngine
                 }
             }
             foreach (int n in drawn.Nodes) if ((uint)n < (uint)bound) mask[n] = false;
-            foreach (int n in drawn.SkyWindows) if ((uint)n < (uint)mask.Length) mask[n] = false;
+            foreach (int n in drawn.SkyWindows) if ((uint)n < (uint)mask.Length) mask[mesh is null ? n : mesh.SkySlot(n)] = false;
             if (mesh is not null) foreach (int n in drawn.BackNodes) if ((uint)n < (uint)mesh.NodeCount && mesh.BackSlot[n] >= 0) mask[mesh.BackSlot[n]] = false;
             if (mesh is not null)
                 foreach (var (n, _, _) in drawn.Reflagged)

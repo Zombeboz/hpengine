@@ -1,9 +1,10 @@
 // NOT ORIGINAL (author 2026-12-29, DECISIONS "Phones: one editor of the on-screen controls, drawn by the app"): the editor
 // of the touch layout (Input/TouchLayout.cs), a page of the phone's start screen (MobileShell.cs), one for iOS and Android.
 // It replaces the iOS-only UIKit editor of PR #49. Built after mockup B of 2026-12-29 ("a card beside the control"):
-// the controls in place over a plain black screen (author 2026-12-29); a tap on one opens a card beside it (size, opacity, for the
-// stick also where it appears); a drag moves it; a row at the bottom: On foot / On the broom (/ Duel / Lesson, HP2) or HP3's On foot
-// / In flight, Settings (a sheet: camera speed, hand, stick, reset), Done. The controls are TouchControls' own overlay (CollectLayout: the discs,
+// the controls in place over a picture of the game, one for each set of each game, dimmed (author 2026-12-30; it was a plain
+// black screen, author 2026-12-29); a tap on one opens a card beside it (size, opacity, for the stick also where it
+// appears); a drag moves it; a row at the bottom: On foot / On the broom (/ Duel / Lesson, HP2) or HP3's On foot
+// / In flight, Settings (a sheet: camera speed, hand, stick, pointer, reset), Done. The controls are TouchControls' own overlay (CollectLayout: the discs,
 // colours, opacity and symbols the game draws), only composed on the CPU as the rest of the start screen.
 //
 // Gamepad and keyboard: a direction moves the cursor over the controls and the row (to the nearest one that way); A opens
@@ -11,10 +12,13 @@
 // the directions move the control until A or B; B / Escape goes back, at last out of the editor; LB/RB change the set.
 // The cursor is drawn once a pad or a key was used.
 //
-// Frontend only: it reads and writes the touch layout, never Core.
+// Frontend only: it reads and writes the touch layout and, for the Pointer row, [HPEngine] TouchPointer in the three games'
+// settings files (the sheet's rows are one for all games), never Core.
 using System.Globalization;
+using HP1.UEScript;
 using HPEngine.Input;
 using HPEngine.Launcher;
+using HPEngine.Packaging;
 using SDL;
 
 namespace HPEngine
@@ -79,8 +83,10 @@ namespace HPEngine
         static void LeaveEditor(string by)
         {
             Controls.Save();
-            _page = Page.Sheet; _focus = "touch"; _part = null; _press = null; _finger = null; _mouseDown = null; _dirty = true;
+            _page = Page.Sheet; _focus = "touch"; _part = null; _press = null; LetGo(); _dirty = true;
             _glyphs = null;
+            _under = null;
+            foreach (var set in Sets()) Pictures.Remove(PictureOf(set));
             Say("editor done by " + by, $"editor: done, by {by}");
         }
 
@@ -131,8 +137,11 @@ namespace HPEngine
                 case "underfinger": Stick(true); break;
                 case "right": Hand(false); break;
                 case "left": Hand(true); break;
+                case "direct": Pointer(false); break;
+                case "trackpad": Pointer(true); break;
                 case "reset":
                     Controls.Reset(Controls.LeftHanded);
+                    Pointer(false);
                     Changed("reset", "reset to the defaults");
                     break;
                 case "position":
@@ -157,6 +166,32 @@ namespace HPEngine
             Changed("opacity", string.Create(CultureInfo.InvariantCulture, $"{IdOf(p)} opacity {Controls.OpacityOf(p):0.00}"));
         }
 
+        // The Pointer row is the settings key [HPEngine] TouchPointer (UEConfig.TouchPointerKey), not the layout: written to
+        // all three games' settings (a game not imported yet reads it once it is), shown from the game on the stage.
+        static bool Trackpad
+        {
+            get
+            {
+                try { return string.Equals(GameLanguage.LoadKey(PhoneFolders.DataDir(_documents, _games[_sel].N), UEConfig.HPEngineSection, UEConfig.TouchPointerKey), UEConfig.TouchPointerTrackpadValue, StringComparison.OrdinalIgnoreCase); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+            }
+        }
+
+        static void Pointer(bool trackpad)
+        {
+            for (int game = 1; game <= 3; game++)
+            {
+                try
+                {
+                    if (!GameLanguage.SaveKey(PhoneFolders.DataDir(_documents, game), UEConfig.HPEngineSection, UEConfig.TouchPointerKey, trackpad ? UEConfig.TouchPointerTrackpadValue : null))
+                        Console.Error.WriteLine($"[Editor] game {game}: the pointer is not saved: its Default.ini is not writable");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"[Editor] game {game}: the pointer is not saved: {e.Message}"); }
+            }
+            _dirty = true;
+            Say("editor pointer", $"editor: pointer {(trackpad ? "trackpad" : "under the finger")}");
+        }
+
         static void Stick(bool floating) { Controls.Floating = floating; Changed("stick", $"stick {(floating ? "under the finger" : "in place")}"); }
 
         static void Hand(bool left)
@@ -176,7 +211,7 @@ namespace HPEngine
             Controls.Move(part, Math.Clamp(x, _safe.L, Math.Max(_safe.L, _w - _safe.R)), Math.Clamp(y, _safe.T, Math.Max(_safe.T, _h - _safe.B)), _w, _h);
 
         // ── the cursor (pad, keyboard) ────────────────────────────────────────────────────────────────────────────
-        static string[] RowsNow() => _sheet ? ["camera", "hand", "stick", "reset"]
+        static string[] RowsNow() => _sheet ? ["camera", "hand", "stick", "pointer", "reset"]
             : _part is TouchPart.Move ? ["position", "size", "opacity", "stick"] : ["position", "size", "opacity"];
 
         // Returns false for the first press that only shows the cursor's place in an open card (opened by touch).
@@ -213,6 +248,7 @@ namespace HPEngine
                     case "camera": Camera(Controls.Sensitivity + step * CameraStep); break;
                     case "hand": Hand(step > 0); break;              // the segments: Right-handed | Left-handed, as drawn
                     case "stick": Stick(step > 0); break;            // In place | Under the finger
+                    case "pointer": Pointer(step > 0); break;        // Under the finger | Trackpad
                 }
                 return;
             }
@@ -243,6 +279,7 @@ namespace HPEngine
             {
                 if (_cursor == "hand") Hand(!Controls.LeftHanded);
                 else if (_cursor == "stick") Stick(!Controls.Floating);
+                else if (_cursor == "pointer") Pointer(!Trackpad);
                 else if (_cursor == "reset") EditorActivate("reset", by);
             }
             else if (_part is not null)
@@ -517,12 +554,13 @@ namespace HPEngine
         static void Sheet(Palette pal)
         {
             float pad = 16 * _k, rowH = 38 * _k, gap = 8 * _k;
-            string[] labels = [Tr.T("Camera speed"), Tr.T("Hand"), Tr.T("Stick")];
+            string[] labels = [Tr.T("Camera speed"), Tr.T("Hand"), Tr.T("Stick"), Tr.T("Pointer")];
             string[] hand = [Tr.T("Right-handed"), Tr.T("Left-handed")], stick = [Tr.T("In place"), Tr.T("Under the finger")];
+            string[] pointer = [Tr.T("Under the finger"), Tr.T("Trackpad")];
             float labelW = MathF.Max(120 * _k, labels.Max(l => Measure(l, Px(14), false)) + 16 * _k);
-            float segW = 2 * hand.Concat(stick).Max(l => Measure(l, Px(14), false) + 24 * _k);
+            float segW = 2 * hand.Concat(stick).Concat(pointer).Max(l => Measure(l, Px(14), false) + 24 * _k);
             float cw = MathF.Min(_w - _safe.L - _safe.R - 16 * _k, MathF.Max(440 * _k, labelW + segW + 2 * pad));
-            float ch = pad + LineHeight(Px(22), true) + gap + 3 * (rowH + gap) + rowH + pad;
+            float ch = pad + LineHeight(Px(22), true) + gap + 4 * (rowH + gap) + rowH + pad;
             float x = (_safe.L + _w - _safe.R - cw) / 2, y = _safe.T + 12 * _k;
             Panel(x, y, cw, ch, pal);
             float inner = x + pad, iw = cw - 2 * pad, at = y + pad, cx = inner + labelW, ww = iw - labelW;
@@ -548,6 +586,9 @@ namespace HPEngine
             at += rowH + gap;
             Row("stick", labels[2]);
             Segments(cx, at, ww, rowH, 11 * _k, pal, [("inplace", stick[0], ww / 2), ("underfinger", stick[1], ww / 2)], Controls.Floating ? "underfinger" : "inplace", 1f);
+            at += rowH + gap;
+            Row("pointer", labels[3]);
+            Segments(cx, at, ww, rowH, 11 * _k, pal, [("direct", pointer[0], ww / 2), ("trackpad", pointer[1], ww / 2)], Trackpad ? "trackpad" : "direct", 1f);
             at += rowH + gap;
             string reset = Tr.T("Reset");
             float bw = MathF.Max(110 * _k, Measure(reset, Px(14), false) + 32 * _k), bx = inner + iw - bw;
@@ -633,9 +674,42 @@ namespace HPEngine
 
         static readonly List<TouchControls.OverlayDisc> EdDiscs = new();
 
+        // NOT ORIGINAL (author 2026-12-30): the picture behind the controls is an illustration of the set, not a preview: a
+        // 16:9 frame of the game (launcher/shots/editor, RECIPES.md) cut to the screen's shape around its centre.
+        const float PictureBrightness = 0.45f;   // as the start screen's pages
+        static byte[] _under; static (int Game, ControlSet Set, int W, int H) _underFor;   // the picture as drawn: scaled, dimmed
+        static string PictureOf(ControlSet set) => $"editor.hp{_sel + 1}_{SetId(set)}";
+
+        // Scaled once for a set and a screen size; a frame only copies it (a drag composes one at every move).
         static void EditorBackground()
         {
-            for (int o = 0; o < _px.Length; o += 4) { _px[o] = 0; _px[o + 1] = 0; _px[o + 2] = 0; }
+            var key = (_sel, _set, _w, _h);   // no allocation here: the name is built only when the picture changes
+            if (_under == null || _underFor != key)
+            {
+                var im = Picture(PictureOf(_set));
+                if (_under?.Length != _px.Length) _under = new byte[_px.Length];
+                _underFor = key;
+                float scale = MathF.Max((float)_w / im.W, (float)_h / im.H), ox = (_w - im.W * scale) / 2, oy = (_h - im.H * scale) / 2;
+                byte[] to = _under;
+                Parallel.For(0, _h, j =>
+                {
+                    float sy = Math.Clamp((j + 0.5f - oy) / scale - 0.5f, 0, im.H - 1);
+                    int y0 = (int)sy, r0 = y0 * im.W, r1 = Math.Min(y0 + 1, im.H - 1) * im.W;
+                    for (int i = 0, o = j * _w * 4; i < _w; i++, o += 4)
+                    {
+                        float sx = Math.Clamp((i + 0.5f - ox) / scale - 0.5f, 0, im.W - 1);
+                        int x0 = (int)sx, x1 = Math.Min(x0 + 1, im.W - 1);
+                        float fx = sx - x0, fy = sy - y0;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            float u = im.Rgba[(r0 + x0) * 4 + c] + (im.Rgba[(r0 + x1) * 4 + c] - im.Rgba[(r0 + x0) * 4 + c]) * fx;
+                            float v = im.Rgba[(r1 + x0) * 4 + c] + (im.Rgba[(r1 + x1) * 4 + c] - im.Rgba[(r1 + x0) * 4 + c]) * fx;
+                            to[o + c] = (byte)((u + (v - u) * fy) * PictureBrightness + 0.5f);
+                        }
+                    }
+                });
+            }
+            Buffer.BlockCopy(_under, 0, _px, 0, _px.Length);
         }
 
         static void ComposeEditor()
@@ -644,7 +718,6 @@ namespace HPEngine
             float k = _k = at.K;
             var pal = Palettes[_sel];
             Items.Clear(); Rows.Clear();
-            // plain black behind the controls (author 2026-12-29: the stretched game picture "looks strange")
             EditorBackground();
 
             TouchControls.CollectLayout(EdDiscs, _w, _h, _set == ControlSet.Broom, _set == ControlSet.Duel, _set == ControlSet.Flight, _set == ControlSet.Lesson);
@@ -681,7 +754,7 @@ namespace HPEngine
             }
             Fired.Add("editor drawn " + (at.Tablet ? "tablet" : "phone"));
             Console.WriteLine($"[Editor] set {_set}, open {(_sheet ? "settings" : _part is { } o ? IdOf(o) : "-")}, moving {_moving}, cursor {(_padMode ? _cursor : "-")}, "
-                + string.Create(CultureInfo.InvariantCulture, $"{(Controls.LeftHanded ? "left" : "right")}-handed, stick {(Controls.Floating ? "under the finger" : "in place")}, camera {Controls.Sensitivity:0.00}, ")
+                + string.Create(CultureInfo.InvariantCulture, $"{(Controls.LeftHanded ? "left" : "right")}-handed, stick {(Controls.Floating ? "under the finger" : "in place")}, camera {Controls.Sensitivity:0.00}, pointer {(Trackpad ? "trackpad" : "under the finger")}, ")
                 + $"crowded {(crowded.Count == 0 ? "-" : string.Join("+", crowded))}; controls "
                 + string.Join(" ", shown.Select(s => { var c = Controls.Circle(s.Part, _w, _h); return string.Create(CultureInfo.InvariantCulture, $"{s.Id}({c.X:0.#},{c.Y:0.#},{c.R:0.#},{Controls.Scale(s.Part):0.00},{Controls.OpacityOf(s.Part):0.00})"); })));
         }

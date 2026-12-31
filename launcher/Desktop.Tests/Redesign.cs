@@ -1,4 +1,4 @@
-// The launcher redesign, direction A (DECISIONS 2026-12-17), on a real headless window per tab: the framed shot (from the tab's
+// The launcher redesign, direction A (DECISIONS 2026-12-17), on a real headless window per tab: the shot behind the page (from the tab's
 // set, another one on every switch to the tab), the Settings page (its four cards on every tab, no Mods row for HP3) and the
 // Russian UI (Tr) on each tab; the UI language choice written to launcher-language.txt; the six more UI languages (DECISIONS
 // 2026-12-18) on each tab, the system language's code.
@@ -20,10 +20,11 @@ static partial class T
             File.WriteAllText(Path.Combine(g, ".hp1-installed"), "data=x\nedition=US 1.53: exact\n");
             var h2 = Path.Combine(tmp, "hp2"); Directory.CreateDirectory(Path.Combine(h2, "System"));
             File.WriteAllText(Path.Combine(h2, "System", "Engine.dll"), "x");
+            File.WriteAllText(Path.Combine(h2, "System", "hgame.u"), "x"); Directory.CreateDirectory(Path.Combine(h2, "Maps"));
             File.WriteAllText(Path.Combine(h2, "System", "Startup.int"), "[IDDIALOG_FrontEndPageMainMenu]\nIDC_NewGame=New Game\nIDC_LoadGame=Load Game\n");
             File.WriteAllText(Path.Combine(tmp, "hp2-root.txt"), h2);
             var h3 = Path.Combine(tmp, "hp3"); foreach (var d in new[] { "system", "maps" }) Directory.CreateDirectory(Path.Combine(h3, d));
-            File.WriteAllText(Path.Combine(h3, "system", "hppoa.exe"), "x"); File.WriteAllText(Hp3Scope.RootFile(g), h3);
+            File.WriteAllText(Path.Combine(h3, "system", "kwGame.u"), "x"); File.WriteAllText(Hp3Scope.RootFile(g), h3);
             // HP2 / HP3 installs with a kept disc language each (setup's Languages/<code>, DECISIONS 2026-12-17 option (a))
             void Lang(string root, string sys, string top, string other)
             {
@@ -37,6 +38,17 @@ static partial class T
             void Click(string n) { Find<Button>(w, n)?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
             string[] tabs = { "TabHp1", "TabHp2", "TabHp3" };
 
+            // the shown picture: its light (the dim layer over it), and whether it is the colour picture (this headless platform
+            // has no pixels: the grey itself is checked on bytes below)
+            bool Lit(MainWindow of, double light, bool grey)
+            {
+                var img = Find<Image>(of, "ShotImage"); double at = 1 - Find<Border>(of, "ShotDim").Opacity;
+                bool g1 = !ReferenceEquals(img.Source, MainWindow.ShotImage((string)img.Tag, false));
+                Console.WriteLine($"branch shot-light: {at:0.00} grey={g1}");
+                return Find<Panel>(of, "ShotStage").IsVisible && Math.Abs(at - light) < 1e-9 && g1 == grey;
+            }
+            var px = new byte[] { 0, 0, 255, 9, 0, 255, 0, 9, 255, 0, 0, 9, 200, 200, 200, 9 }; MainWindow.GreyRow(px);   // B G R A: red, green, blue, grey
+            Check("shot: the grey is .2126 R + .7152 G + .0722 B", px.SequenceEqual(new byte[] { 54, 54, 54, 9, 182, 182, 182, 9, 18, 18, 18, 9, 200, 200, 200, 9 }), string.Join(",", px));
             // the shot: one of the tab's set, its picture loaded; a switch to the tab shows another one
             bool loaded = true, inSet = true, changed = true;
             for (int round = 0; round < 3; round++)
@@ -46,15 +58,35 @@ static partial class T
                     Click(tabs[t]);
                     var now = w.TabShots[t];
                     inSet &= Shots.Sets[t].Contains(now);
-                    loaded &= Find<Image>(w, "ShotImage").Source != null && Find<Border>(w, "ShotFrame").IsVisible && ReferenceEquals(Find<Image>(w, "ShotImage").Source, MainWindow.ShotImage(now));
+                    loaded &= Find<Image>(w, "ShotImage").Source != null && Find<Panel>(w, "ShotStage").IsVisible && ReferenceEquals(Find<Image>(w, "ShotImage").Source, MainWindow.ShotImage(now, false));
                     if (round > 0 || t > 0) changed &= now != before;   // the first click on HP1 does not switch (HP1 is selected)
                     Console.WriteLine($"branch shot:{t + 1} {before} -> {now}");
                 }
             Check("shot: each tab's shot is from its set, its bundled picture shown", inSet && loaded);
             Check("shot: every switch to a tab shows another of its shots", changed);
             Click("TabHp1"); Click("ModsRow");
-            Check("shot: a sub-page (Mods) takes the whole width, no shot", Find<StackPanel>(w, "ModsPage").IsVisible && !Find<Border>(w, "ShotFrame").IsVisible);
+            Check("shot: a sub-page (Mods) lies over the shot at 0.45 (as the phones' pages)", Find<StackPanel>(w, "ModsPage").IsVisible && Lit(w, 0.45, false));
             Click("ModsBack");
+            // no frame (author 2026-12-30): the stage is the whole window, behind the page and under no control of its own; the
+            // picture covers it from where the left fade is solid at the latest, to the right edge, top to bottom
+            {
+                bool covers = true; var stage = Find<Panel>(w, "ShotStage"); var img = Find<Image>(w, "ShotImage");
+                for (int t = 0; t < 3; t++)
+                {
+                    Click(tabs[t]);
+                    foreach (var n in Shots.Sets[t])
+                        foreach (var (sw, sh) in new[] { (960d, 600d), (1280d, 800d) })
+                        {
+                            var p = Shots.Place(n, sw, sh, 3840, 1620);
+                            covers &= p.X <= Shots.SideSolid && p.X + p.W >= sw - 0.01 && p.Y <= 0 && p.Y + p.H >= sh - 0.01;
+                        }
+                    var b = img.Bounds;
+                    covers &= b.X <= Shots.SideSolid + 1 && b.Right >= stage.Bounds.Width - 1 && b.Y <= 0 && b.Bottom >= stage.Bounds.Height - 1;
+                    Console.WriteLine($"branch stage:{t + 1} {stage.Bounds} picture {b}");
+                }
+                Check("shot: no frame, the stage fills the window and the picture covers it", covers && stage.Bounds.Width == 960 && stage.Bounds.Height == 600 && !stage.IsHitTestVisible);
+                Click("TabHp1");
+            }
             fired.Add("redesign:shots");
 
             // the slideshow (author 2026-12-18): on the game page every Shots.Interval the next shot of the set, in order, cycling
@@ -66,7 +98,7 @@ static partial class T
                 var seq = new List<string> { start };
                 for (int i = 1; i <= 4; i++) { w.ShotTick(t0.AddSeconds(3.6 * i)); seq.Add(w.TabShots[0]); }
                 var set = Shots.Sets[0]; int k = Array.IndexOf(set, start);
-                bool inOrder = Enumerable.Range(0, 5).All(i => seq[i] == set[(k + i) % set.Length]) && ReferenceEquals(shown.Source, MainWindow.ShotImage(seq[4]));
+                bool inOrder = Enumerable.Range(0, 5).All(i => seq[i] == set[(k + i) % set.Length]) && ReferenceEquals(shown.Source, MainWindow.ShotImage(seq[4], false));
                 Console.WriteLine("branch slideshow: " + string.Join(" -> ", seq));
                 Check("slideshow: the first due tick advances, an early one does not", first && early);
                 Check("slideshow: the set in order, cycling, the picture follows", inOrder, string.Join(",", seq));
@@ -110,7 +142,7 @@ static partial class T
                     && Find<Button>(w, "ResetPad") is { IsEffectivelyVisible: true, IsEnabled: true } && Find<Button>(w, "RemoveGame").IsEffectivelyVisible;
                 bool rows = Find<Grid>(w, "GameLanguageRow").IsEffectivelyVisible == lang && Find<Button>(w, "ModsRow").IsEffectivelyVisible == mods;
                 Console.WriteLine($"branch settings:{t} cards={cards} rows={rows}");
-                Check($"settings {t}: the four cards (Game, Launcher, Files, Reset and remove), Reset rows enabled", cards && !Find<Border>(w, "ShotFrame").IsVisible);
+                Check($"settings {t}: the four cards (Game, Launcher, Files, Reset and remove), Reset rows enabled", cards && Lit(w, 0.45, false));
                 Check($"settings {t}: the Game card's rows ({(lang ? "Language" : "no Language without a choice")}{(mods ? ", Mods" : ", no Mods")})", rows);
                 Click("SettingsBack");
                 Check($"settings {t}: Back gives the page back with the game card under the primary", !w.SettingsOpen && Find<StackPanel>(w, "ReadyPanel").IsVisible && Find<Grid>(w, "GameLanguageRow").IsEffectivelyVisible == lang && Find<StackPanel>(w, "GameRows").IsEffectivelyVisible);
@@ -123,6 +155,22 @@ static partial class T
             Click("ModsBack");
             fired.Add("redesign:settings");
             w.Close();
+
+            // no game on any tab: grey, 0.70 on the game page and 0.35 under Settings (as the phones)
+            {
+                var none = Path.Combine(tmp, "none"); Directory.CreateDirectory(none);
+                var e = new MainWindow(Path.Combine(none, "game"), none, "1.4.0", false); e.Show(); Dispatcher.UIThread.RunJobs();
+                foreach (var t in tabs)
+                {
+                    Find<Button>(e, t).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+                    bool main = Lit(e, 0.70, true);
+                    Find<Button>(e, "SettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+                    bool page = Lit(e, 0.35, true);
+                    Find<Button>(e, "SettingsBack").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+                    Check($"shot {t}: a game that is not installed has a grey, dimmed picture", main && page);
+                }
+                e.Close(); fired.Add("redesign:shot-missing");
+            }
 
             // Russian (Tr): every tab's own words
             Tr.Fixed = "ru";

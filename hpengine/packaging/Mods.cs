@@ -223,7 +223,9 @@ public static partial class StartMap
 // save99 is not a slot. The mod names are read from the save itself, without the engine (HP1.Core UELevelRuntime.SaveGame.cs,
 // format 5): string "HP1SAV" (BinaryWriter: 7-bit length + UTF-8), int32 version, int32 count, count strings, in order.
 // Versions 1..4 carry none: saved without mods, and the game refuses such a save while mods are on (it has no level-entry
-// progress to restart with). A file that does not read (damaged, newer version) is unknown: no line. Same rules in
+// progress to restart with). A file that does not read (damaged, newer version) is unknown: no line. A level can restart only
+// when script packages differ (whether it does is Core's comparison of both, D-95, not known here: "may"), so of both mod lists only the mods that can change them are compared (in order;
+// ModOverlay.ChangesScripts, of the mod folder as it is now); an older save is refused with any mod on. Same rules in
 // Launcher.swift.
 public static class ModsNotice
 {
@@ -252,7 +254,7 @@ public static class ModsNotice
             p += n; return true;
         }
         bool I32(out int v) { v = 0; if (b.Length - p < 4) return false; v = BitConverter.ToInt32(b, p); p += 4; return true; }
-        if (b == null || !Str(out var magic) || magic != "HP1SAV" || !I32(out int ver) || ver < 1 || ver > 6) return null;
+        if (b == null || !Str(out var magic) || magic != "HP1SAV" || !I32(out int ver) || ver < 1 || ver > 7) return null;
         if (ver < 5) return new SlotMods(Array.Empty<string>(), true);
         if (!I32(out int count) || count < 0 || count > 256) return null;
         var mods = new List<string>(count);
@@ -261,21 +263,25 @@ public static class ModsNotice
     }
 
     // The notice lines for these slots (Slot number as shown in the game) and the enabled mods; none: nothing to say.
-    public static List<string> Lines(IReadOnlyList<string> enabled, IEnumerable<(int Slot, SlotMods Mods)> slots)
+    // changesScripts: ModOverlay.ChangesScripts by mod name; null: every mod can.
+    public static List<string> Lines(IReadOnlyList<string> enabled, IEnumerable<(int Slot, SlotMods Mods)> slots,
+        Func<string, bool> changesScripts = null)
     {
+        List<string> Scripts(IEnumerable<string> names) => names.Where(n => changesScripts == null || changesScripts(n)).ToList();
+        var on = Scripts(enabled);
         var restart = new List<int>(); var legacy = new List<int>();
         foreach (var (slot, m) in slots.OrderBy(s => s.Slot))
         {
             if (m == null) continue;
-            bool same = m.Mods.Count == enabled.Count && m.Mods.Zip(enabled).All(x => string.Equals(x.First, x.Second, StringComparison.OrdinalIgnoreCase));
+            bool same = m.Legacy ? enabled.Count == 0 : Scripts(m.Mods).SequenceEqual(on, StringComparer.OrdinalIgnoreCase);
             if (same) continue;
             (m.Legacy ? legacy : restart).Add(slot);
         }
         var lines = new List<string>();
         if (restart.Count > 0)
             lines.Add(restart.Count == 1
-                ? $"Slot {restart[0]} was saved with other mods: loading it restarts its level with the progress you had when you entered it."
-                : $"Slots {Numbers(restart)} were saved with other mods: loading them restarts their level with the progress you had when you entered it.");
+                ? $"Slot {restart[0]} was saved with other mods: loading it may restart its level with the progress you had when you entered it."
+                : $"Slots {Numbers(restart)} were saved with other mods: loading them may restart their level with the progress you had when you entered it.");
         if (legacy.Count > 0)
             lines.Add(legacy.Count == 1
                 ? $"Slot {legacy[0]} was saved by an older version: it does not load while mods are on."
@@ -299,6 +305,8 @@ public static class ModsNotice
             catch (UnauthorizedAccessException) { continue; }
             slots.Add((n + 1, ReadSlot(head)));
         }
-        return Lines(mods.Where(m => m.Enabled).Select(m => m.Name).ToList(), slots);
+        var scripts = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        return Lines(mods.Where(m => m.Enabled).Select(m => m.Name).ToList(), slots, n => scripts.TryGetValue(n, out bool v) ? v
+            : scripts[n] = HPEngine.Packaging.ModOverlay.ChangesScripts(game, Path.Combine(game, "HPEngineData"), n));
     }
 }

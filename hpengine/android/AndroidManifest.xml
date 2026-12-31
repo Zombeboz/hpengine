@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HPEngineActivity (AndroidEntry.cs) is declared whole here: an entry of this file replaces the one the .NET build would
+     generate from [Activity], it does not merge with it. It is here because the generator silently drops the ConfigChanges
+     values it has no name for (colorMode, fontWeightAdjustment, grammaticalGender and assetsPaths were set in the
+     attribute and never reached the APK; seen with Microsoft.Android.Sdk 36.1.118).
+     configChanges is SDL's own list (android-project/app/src/main/AndroidManifest.xml, SDL 3.4.16; SDL's onDestroy quits
+     the engine, so a recreated activity ends the game) and, beyond it, the display's density and colour mode and
+     assetsPaths (0x80000000: the system's overlays changed, which a new theme or new wallpaper colours do; public from API
+     36, older systems read the same number). tools/mobile/android_check.py reads the declaration back from the built APK. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <activity android:name="org.hpengine.android.HPEngineActivity" android:exported="true"
+              android:screenOrientation="sensorLandscape" android:launchMode="singleInstance"
+              android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+              android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|assetsPaths">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

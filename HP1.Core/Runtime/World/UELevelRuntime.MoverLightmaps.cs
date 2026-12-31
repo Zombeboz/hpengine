@@ -176,35 +176,52 @@ namespace HP1.UEScript
                            IReadOnlyDictionary<int, int[]> surfDyn, UESceneNode master)
         {
             ClearTiles();
-            if (frame is not null && fx is not null && master is not null) LevelBranch(frame, fx, zoneAmbient, surfDyn, master);
-            Tiles.AddRange(Mode3.Update(frame, fx, surfDyn));
+            CollectDrawn(master);
+            if (frame is not null && fx is not null) LevelBranch(frame, fx, zoneAmbient, surfDyn);
+            Tiles.AddRange(Mode3.Update(frame, fx, surfDyn, _mode3Zones));
         }
 
         readonly SortedDictionary<int, (int Surf, List<int> Zones)> _drawn = new();
+        readonly Dictionary<int, List<int>> _mode3Zones = new();   // tracker surface of a bDynamicLightMover -> zones drawn this frame (lists kept, empty = not drawn)
         readonly Dictionary<int, MoverMode3.LightIn> _byExport = new(), _byId = new();
         readonly List<MoverMode3.LightIn?> _records = new();
 
-        // Original: Render.dll not exported: FUN_10b077f0 FLightManager::SetupForSurf [HP1 0x10B077F0] — slot 3 of the FLightManager vtable 0x10b386d4 (unwind string "FLightManager::SetupForSurf") (one call per drawn tracker fragment's record)
-        void LevelBranch(WorldFrame frame, SurfLightmap.FrameFx fx, Func<int, (int h, int s, int b)> zoneAmbient,
-                         IReadOnlyDictionary<int, int[]> surfDyn, UESceneNode master)
+        // The mover fragments of the frame's tree (null: no OccludeBsp this frame, nothing drawn) with the zone each draw record
+        // names (+0x34), in draw order: per level-branch lightmap and per tracker surface of a mode-3 mover.
+        void CollectDrawn(UESceneNode master)
         {
-            HeadlessBspModel m = _rt.Bsp;
-            if (m?.Tracker is null) return;
             _drawn.Clear();
+            foreach (List<int> l in _mode3Zones.Values) l.Clear();
+            HeadlessBspModel m = _rt.Bsp;
+            if (master is null || m?.Tracker is null) return;
             void Walk(UESceneNode f)
             {
                 foreach (var (surf, node, _, back) in f.DrawnPolys)
                 {
                     if (node < m.LoadedNodeCount || m.Tracker.NodeOwner(node) is not UEObject mover) continue;
-                    if (!_lmOf.TryGetValue((mover.ObjectId, m.Surf(surf).BrushPoly), out int li)) continue;
+                    bool level = _lmOf.TryGetValue((mover.ObjectId, m.Surf(surf).BrushPoly), out int li);
+                    if (!level && !mover.GetZ("bDynamicLightMover")) continue;
                     m.LiveNode(node, out _, out _, out _, out _, out _, out _, out _, out _, out int z0, out int z1, out _, out _, out _, out _, out _, out _, out _);
-                    if (!_drawn.TryGetValue(li, out var d)) _drawn[li] = d = (surf, new List<int>());
                     int zone = back ? z0 : z1;
-                    if (!d.Zones.Contains(zone)) d.Zones.Add(zone);
+                    List<int> zones;
+                    if (level)
+                    {
+                        if (!_drawn.TryGetValue(li, out var d)) _drawn[li] = d = (surf, new List<int>());
+                        zones = d.Zones;
+                    }
+                    else if (!_mode3Zones.TryGetValue(surf, out zones)) _mode3Zones[surf] = zones = new List<int>();
+                    if (!zones.Contains(zone)) zones.Add(zone);
                 }
                 foreach (UESceneNode c in f.Children) Walk(c);
             }
             Walk(master);
+        }
+
+        // Original: Render.dll not exported: FUN_10b077f0 FLightManager::SetupForSurf [HP1 0x10B077F0] — slot 3 of the FLightManager vtable 0x10b386d4 (unwind string "FLightManager::SetupForSurf") (one call per drawn tracker fragment's record)
+        void LevelBranch(WorldFrame frame, SurfLightmap.FrameFx fx, Func<int, (int h, int s, int b)> zoneAmbient,
+                         IReadOnlyDictionary<int, int[]> surfDyn)
+        {
+            HeadlessBspModel m = _rt.Bsp;
             if (_drawn.Count == 0) return;
             _byExport.Clear(); _byId.Clear();
             var want = new HashSet<int>();

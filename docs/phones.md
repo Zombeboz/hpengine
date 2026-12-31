@@ -18,10 +18,19 @@ character; in cut-scenes, menus, pauses and loading screens they are gone.
 | below the menu button | **Skip**, shown only when there is something to skip |
 
 In a menu, tap what you want to click; drag to move a slider.
+A menu that has its own way out (a back arrow, **Resume**, **Exit**, yes / no) shows no menu button; it stays on the few
+screens only the Escape key leaves, such as the credits.
+
+**Trackpad pointer.** Set **Pointer** to **Trackpad** (**Options → Touch controls → Settings**, the same for all three
+games) and a finger no longer puts the menu pointer under itself: dragging moves the pointer from where it stands, and a
+short tap clicks where the pointer is, wherever you tap. A second finger does nothing. A slider cannot be dragged this
+way on a phone, only tapped. The spell lesson is the same with either setting.
 
 **Skip** appears for a cut-scene in Chamber of Secrets and in Prisoner of Azkaban (not every cut-scene can be skipped),
 for a story-book page in Harry Potter 1, and in Prisoner of Azkaban to leave a creature you are playing. Harry Potter 1
 has no way to skip a cut-scene, as in the original.
+
+Prisoner of Azkaban's logo films at the start show no controls; a tap anywhere skips one.
 
 Leaving a creature with Skip has not been tried in play.
 
@@ -64,7 +73,8 @@ layout of the on-screen controls (the editor has its own **Reset**). The old set
 - At the bottom choose what you are arranging: **On foot**, **On the broom** or, for Chamber of Secrets, **Duel**
   and **Lesson** (Prisoner of Azkaban has **On foot** and **In flight**).
   Prisoner of Azkaban has one set only.
-- **Settings** has camera speed, **Right-handed** / **Left-handed**, the stick and **Reset**. Left-handed mirrors the
+- **Settings** has camera speed, **Right-handed** / **Left-handed**, the stick, **Pointer** (**Under the finger** or
+  **Trackpad**, see above) and **Reset**. Left-handed mirrors the
   stick and the action buttons; Menu and Skip stay at the top right.
 - **Done** leaves the editor. The layout is saved.
 - With a gamepad or a keyboard: move with the directions, A to open or press, B or Escape to go back, LB / RB to change
@@ -78,9 +88,10 @@ controls are hidden until you touch the screen.
 With a physical keyboard the keys are the computer's defaults, and the last input wins: press a key while playing and the
 on-screen controls go away; touch the screen while playing and they come back, and that touch already acts on whatever
 is under it. While they are away, touch still taps menus and draws the Harry Potter 1 spell lesson, and the menu button
-is hidden too: use Escape.
+is hidden too: use Escape. A mouse or trackpad does the same: move it or press its button while playing and the controls
+go away.
 
-The keyboard rule has not been tried on a device, and nothing is known about a mouse or trackpad.
+Neither rule has been tried on a device.
 
 ## Settings that exist only on phones
 
@@ -114,9 +125,14 @@ and removes them. **Add .zip…** and **Add Folder…** take a mod through the s
 first, and a mod's installer (`.exe`) is never run. Harry Potter 1 has a **Start map** choice while an enabled mod adds
 maps. Mods are experimental; see [Mods](mods.md).
 
+## Saved games
+
+On Android **Options → Saved games** on the start screen exports the saves of the game on the screen into a `.zip` and
+imports one back; see [Android](install-android.md#saves-and-settings). On iOS the save folders are in the Files app:
+see [iPhone and iPad](install-ios.md#saves-and-settings).
+
 ## Not done yet
 
-- Copying saves off an Android device.
 - Removing or replacing an imported game from inside the app.
 
 ## Known limits
@@ -124,10 +140,10 @@ maps. Mods are experimental; see [Mods](mods.md).
 - A beta on both systems. On iOS I have tested one iPhone (16 Pro Max); I have not seen the iPad arrangement of the
   start screen on an iPad.
 - Android has been run only in the emulator. Switching to another app while a level loads ended the game in some runs
-  there; I added a fix but could not reproduce the fault on demand, so it may still happen.
+  there; I added a fix but could not reproduce the fault on demand. In a later round of 40 tries in the emulator across the
+  three games, 24 of them with the app already paused before the load ended, the game survived every time. It may still
+  happen on a real device.
 - The system can close a game in the background to free memory. Only what you saved survives.
-- Android: when the system changes its theme or wallpaper colours while HPEngine is open, the app closes (in the
-  emulator this happened once, on the first start right after the device booted). Start it again.
 - The games need a lot of memory. I have no minimum device to quote: devices with less memory than my iPhone 16 Pro Max
   may close the app, most likely in Prisoner of Azkaban.
 - Rounded screen corners cut off parts of the games' own on-screen display, for example the health bar of Harry Potter 1.

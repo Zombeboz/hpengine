@@ -9,6 +9,13 @@ namespace HPEngine
     {
         // f-down | f-move | f-up | f-cancel =<finger id>,<x>,<y> in pixels: one finger's events as a phone sends them, so
         // that a check can hold, move, cancel and overlap fingers. false: not one of these.
+        static void CheckReduceMotion()
+        {
+#if !IOS && !ANDROID
+            DesktopActions.LessMotion = true;
+#endif
+        }
+
         static void DesktopPick(string path)
         {
 #if !IOS && !ANDROID
@@ -29,6 +36,16 @@ namespace HPEngine
             if (what is "background" or "foreground")
             {
                 Push(what == "background" ? SDL_EventType.SDL_EVENT_DID_ENTER_BACKGROUND : SDL_EventType.SDL_EVENT_DID_ENTER_FOREGROUND);
+                return true;
+            }
+            if (what is "m-down" or "m-move" or "m-up")
+            {
+                var m = arg.Split(',');
+                int ww, wh; SDL3.SDL_GetWindowSize(_window, &ww, &wh);
+                float mx = float.Parse(m[0], CultureInfo.InvariantCulture) * ww / _w, my = float.Parse(m[1], CultureInfo.InvariantCulture) * wh / _h;
+                if (what == "m-move") Push(SDL_EventType.SDL_EVENT_MOUSE_MOTION, ptr => { var e = (SDL_Event*)ptr; e->motion.x = mx; e->motion.y = my; });
+                else Push(what == "m-down" ? SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP,
+                    ptr => { var e = (SDL_Event*)ptr; e->button.button = 1; e->button.down = what == "m-down"; e->button.x = mx; e->button.y = my; });
                 return true;
             }
             if (type is null) return false;

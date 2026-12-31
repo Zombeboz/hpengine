@@ -33,6 +33,19 @@ namespace HP1.UEScript
         public static List<(UEObject C, float X, float Y)> PadTargets(UEObject ctl, IUE2GuiScript script)
             => PadWalk(ctl, script, c => DelegateBound(c, "__OnClick__Delegate") || DelegateBound(c, "__OnMousePressed__Delegate"));
 
+        // NOT ORIGINAL (phone touch controls, author 2026-12-30): the page holds a shown, enabled component that takes a
+        // click (PadTargets' test without its hit test, which runs script delegates). Read only; no allocation.
+        public static bool HasClickTarget(UEObject page, int depth = 0)
+        {
+            if (page.GetProp("Controls") is not List<object> kids || depth > 32) return false;
+            foreach (object k in kids)
+                if (k is UEObject c && B(c, "bVisible")
+                    && (B(c, "bAcceptsInput") && Byte(c, "MenuState") != 4 && (DelegateBound(c, "__OnClick__Delegate") || DelegateBound(c, "__OnMousePressed__Delegate"))
+                        || HasClickTarget(c, depth + 1)))
+                    return true;
+            return false;
+        }
+
         // A check's aid (tools/hp3/pad_menu_check.py, read only): the same walk with every mouse handler a component may bind
         // (OnClick, OnMousePressed, OnMouseRelease, OnDblClick), so a control the pad cannot reach shows as one missing from
         // PadLayout's stops, tabs and parts.

@@ -26,7 +26,7 @@
 // case-insensitive one (Windows, default APFS) it works for both. If the exact name is missing but a
 // different-case variant exists, the error names it explicitly instead of accepting it silently.
 // HP3 (D-93): its installs ship lowercase `system/` and `maps/`, and Core's HP3 loader opens install paths through
-// UEInstallPath (any case, as Windows does). An install whose System/ holds hppoa.exe (IsHp3, found the same way) is
+// UEInstallPath (any case, as Windows does). An install whose System/ holds kwGame.u (IsHp3, found the same way) is
 // checked through UEInstallPath too, so the answer is again what Core sees; HP1/HP2 keep the exact-case check.
 using System;
 using System.Collections.Generic;
@@ -118,18 +118,23 @@ namespace HPEngine.Packaging
             return problems.Count == 0 ? null : string.Join("; ", problems);
         }
 
-        // HP3's game executable in its System/ (any case: UEInstallPath), the HP3 install's marker for the check above and for
-        // the launcher's HP3 tab (Logic.cs Hp3Scope.Why).
-        public const string Hp3Exe = "hppoa.exe";
-        public static bool IsHp3(string dir) => UEInstallPath.File(Path.Combine(dir, "System", Hp3Exe)) is not null;
+        // HP3's own script package in its System/ (any case: UEInstallPath), the HP3 install's marker for the check above and
+        // for the launcher's HP3 tab (LauncherPlay.cs Hp3Scope.Why). No HP1 or HP2 release has it, and the game cannot run
+        // without it. Not the game executable: the engine does not run it and starts without it (UEEdition knows the
+        // release by Engine.dll and kwGame.u).
+        public const string Hp3Marker = "kwGame.u";
+        public static bool IsHp3(string dir) => UEInstallPath.File(Path.Combine(dir, "System", Hp3Marker)) is not null;
 
         // Which game an install folder holds, as the launcher's tabs tell them (Logic.cs DataDir.OwnGame / OwnHp2, Hp3Scope.Why)
         // and the phone's start screen (MobileShell.cs): an HP1 install has System/HPBase.u (an HP2 folder is never HP1's:
-        // issue #17, 2026-12-13); an HP2 install System/hgame.u, and is not an HP3 folder (HP3 ships System/HGame.u too).
+        // issue #17, 2026-12-13); an HP2 install System/hgame.u (the game's scripts) and System/Engine.dll (Core knows the
+        // release by it, UEEdition), and is not an HP3 folder (HP3 ships System/HGame.u too). No localisation file is asked
+        // for: which Startup.<language> a release has depends on the edition (the Russian EA disc: Startup.rus only), and
+        // the engine does not need one to start.
         public static bool IsHp1(string dir) => Missing(dir) is null && HasSystemFile(dir, "HPBase.u");
-        public static bool IsHp2(string dir) => Missing(dir) is null && HasSystemFile(dir, "hgame.u") && !IsHp3(dir);
+        public static bool IsHp2(string dir) => Missing(dir) is null && HasSystemFile(dir, "hgame.u") && HasSystemFile(dir, "Engine.dll") && !IsHp3(dir);
         // An HP2 game folder the player names (the launcher's "Change Game Folder…", the phone's game2): an installed HP2.
-        public static bool Hp2Valid(string r) => r != null && File.Exists(Path.Combine(r, "System", "Engine.dll")) && File.Exists(Path.Combine(r, "System", "Startup.int"));
+        public static bool Hp2Valid(string r) => r != null && IsHp2(r);
 
         // A file of the game's System folder, any case (some HP2 copies ship system/hgame.u in lower case).
         public static bool HasSystemFile(string dir, string file)

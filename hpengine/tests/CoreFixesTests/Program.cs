@@ -388,12 +388,14 @@ static class Program
             : "     case fallback NOT EXECUTED (case-insensitive file system): verdict only on the exact branch here");
     }
     // ── 8. Interface Size offers only steps that change the scale (author decision 2026-11-12, D-44, not original): the
-    //    scale is an integer >= 1 = max(1, H/480 + step), so below 960 px Smaller equals Standard and is hidden.
+    //    scale is an integer >= 1 = max(1, H/480 + step), so below 960 px Smaller equals Standard and is hidden. Larger
+    //    never makes a canvas under 360 rows where H >= 720 (DECISIONS 2026-12-13): at 960..1079 the next whole scale after
+    //    Standard's 2 makes 320..359 rows, so Larger is Standard there and is hidden.
     //    Expectations from that formula by hand, not from InterfaceSizeSteps.
     static void InterfaceSizeSteps()
     {
-        foreach (var (h, want) in new[] { (480, "0 1"), (720, "0 1"), (800, "0 1"), (959, "0 1"), (960, "-1 0 1"),
-                                          (1080, "-1 0 1"), (1440, "-1 0 1"), (2160, "-1 0 1") })
+        foreach (var (h, want) in new[] { (480, "0 1"), (720, "0 1"), (800, "0 1"), (959, "0 1"), (960, "-1 0"),
+                                          (1079, "-1 0"), (1080, "-1 0 1"), (1440, "-1 0 1"), (2160, "-1 0 1") })
         {
             string got = string.Join(" ", HP1.UEScript.UEPortScriptOverrides.InterfaceSizeSteps(h));
             Check($"8 steps at {h} px", got == want, $"got [{got}], want [{want}]");

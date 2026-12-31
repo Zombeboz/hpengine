@@ -19,29 +19,8 @@ namespace HPEngine
 
         static bool Fading => !double.IsNaN(_fadeSince);
 
-        // Each picture's subject: a share of its width (the pictures keep their whole height on every landscape screen, so
-        // only the horizontal place is chosen). The phone's stage puts it right of the middle, clear of the title and of
-        // the fade from the left.
-        const float PhoneAnchor = 0.6f;
-        static float FocusX(string name) => name switch
-        {
-            "hp1-mirror-of-erised" => 0.52f,
-            "hp1-library" => 0.55f,
-            "hp1-great-staircase-hall" => 0.62f,
-            "hp1-norbert-charlie-moon" => 0.68f,
-            "hp2-dueling-club" => 0.50f,
-            "hp2-tom-riddle" => 0.47f,
-            "hp2-lockhart-corridor" => 0.60f,
-            "hp2-great-hall-students" => 0.58f,
-            "hp3-hagrid-buckbeak" => 0.62f,
-            "hp3-express-viaduct" => 0.74f,
-            "hp3-boggart-dementor" => 0.56f,
-            "hp3-castle-facade" => 0.52f,
-            _ => 0.5f,
-        };
-
-        // The chosen game's picture now; the first is the arrangement's own (StageShot / TabletShot).
-        static string Shot(bool tablet) => _shot[_sel] ??= (tablet ? TabletShot : StageShot)[_sel];
+        // The chosen game's picture now; the first is StageShot's.
+        static string Shot() => _shot[_sel] ??= StageShot[_sel];
 
         static void SlideshowEvent(SDL_EventType type)
         {
@@ -56,10 +35,12 @@ namespace HPEngine
             _shotNow = now;
             if (Fading && (_shotGame != _sel || _page != Page.Main || _away)) _fadeSince = double.NaN;   // what changed composes anew
             if (!Shots.Advances(!_away, false, _page != Page.Main) || _shotGame != _sel || _shot[_sel] is null) { _shotGame = _sel; _shotSince = now; return; }
+            if (Moving) { _shotSince = now; return; }
             if (now - _shotSince < Shots.Interval.TotalSeconds) return;
             _shotSince = now;
             // one stage picture per game stays decoded (6 MB each), not the whole set: it is composed, the fade is the GPU's
-            if (!CardShot.Contains(_shot[_sel])) Pictures.Remove(_shot[_sel]);
+            Pictures.Remove(_shot[_sel]);
+            _fadeFrom = _shot[_sel];
             _shot[_sel] = Shots.Next(_sel, _shot[_sel]);
             _fadeNext = true; _dirty = true;
             Say("slideshow", $"slideshow: game {_sel + 1} shows {_shot[_sel]}");
@@ -75,12 +56,17 @@ namespace HPEngine
             _fadeSince = _shotNow;
         }
 
+        static float FadeWeight()
+        {
+            float t = Math.Clamp((float)((_shotNow - _fadeSince) / Shots.Fade.TotalSeconds), 0f, 1f);
+            return t < 0.5f ? 4 * t * t * t : 1 - MathF.Pow(-2 * t + 2, 3) / 2;
+        }
+
         // The new frame over the old one at the fade's weight (the launcher's cubic ease in and out); at weight 1, the new
         // frame alone, the fade ends.
         static void FadeOver(SDL_GPURenderPass* pass, SDL_GPUTextureSamplerBinding* sb)
         {
-            float t = Math.Clamp((float)((_shotNow - _fadeSince) / Shots.Fade.TotalSeconds), 0f, 1f);
-            t = t < 0.5f ? 4 * t * t * t : 1 - MathF.Pow(-2 * t + 2, 3) / 2;
+            float t = FadeWeight();
             for (int i = 0; i < 4; i++) sb[i] = new SDL_GPUTextureSamplerBinding { texture = _frameTex, sampler = _sampler };
             SDL_BindGPUGraphicsPipeline(pass, _fadePipe);
             SDL_SetGPUBlendConstants(pass, new SDL_FColor { r = t, g = t, b = t, a = t });

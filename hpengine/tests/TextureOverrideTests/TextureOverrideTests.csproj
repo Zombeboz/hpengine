@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Texture overrides (NOT ORIGINAL, D-94): the .dds reader, the name -> object path index, the mod overlay's file list
+       and the class check. The files are make_dds.py's (python3). The class check needs a game: HP1_US=<root>. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../DdsImage.cs" Link="DdsImage.cs" />
+    <Compile Include="../../TextureOverrides.cs" Link="TextureOverrides.cs" />
+    <Compile Include="../../packaging/ModOverlay.cs" Link="packaging/ModOverlay.cs" />
+    <Compile Include="../../packaging/ModInstall.cs" Link="packaging/ModInstall.cs" />
+    <Compile Include="../../packaging/GameLanguage.cs" Link="packaging/GameLanguage.cs" />
+    <Compile Include="../../packaging/InstallRoot.cs" Link="packaging/InstallRoot.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../HP1.Core/HP1.Core.csproj" />
+    <Reference Include="Eliot.UELib">
+      <HintPath>../../../HP1.Core/ThirdParty/Eliot.UELib.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

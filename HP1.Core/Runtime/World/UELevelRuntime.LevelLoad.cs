@@ -377,6 +377,7 @@ namespace HP1.UEScript
                 Path.GetFullPath(Path.Combine(Path.GetDirectoryName(mapPath) ?? ".", "..")),
                 mapPath);
             PrecacheCarried = TextureFacts.CarryPrecacheBits(PrecacheSurvivors(mapPath));
+            MapHashOf(mapPath);   // for this level's saves (SerializeWorld), while the map's bytes are in memory
             // Texture objects belong to the LOADED world: they must not survive a map change,
             // just like its collision hash or actor list.
             _traceTextureObjects.Clear();

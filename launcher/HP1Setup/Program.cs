@@ -55,7 +55,7 @@
 // --game hp3: Harry Potter and the Prisoner of Azkaban (2004) instead (the launcher's HP3 tab): recognised by its
 // System/Engine.dll + System/kwGame.u (UEEdition.Identify: Game HP3, data set by kwGame.u); manifests hp3_en.sha1 /
 // hp3_ru_ea.sha1 (DECISIONS "HP3 setup in the launcher"); a known Engine.dll with an unknown kwGame.u is installed as an
-// unknown release (Unverified, WARNING + REPORT). A copy with System/hppoa.exe (HP3's game exe, InstallRoot.Hp3Exe) whose
+// unknown release (Unverified, WARNING + REPORT). A copy with System/kwGame.u (HP3's scripts, InstallRoot.Hp3Marker) whose
 // Engine.dll is not HP3's is refused (unknown_release): Core would not run it as HP3. Copied: HP1's folders and HP3's
 // StaticMeshes, Animations, Movies. The other games refuse an HP3 copy, HP3 refuses theirs (other_game). The RU EA CD keeps
 // the game in 0compressed.zip and a few files beside it, listed in common_filelist.txt (<n>,<n>,<path>; EA's installer
@@ -988,8 +988,8 @@ static class Program
         var id = UEEdition.Identify(root);
         string here = _hp3 ? Hp3Name + " (PC, 2004)" : _hp2 ? Hp2Name + " (PC, 2002)" : Hp1Name + " (PC, 2001)";
         Reject Other(string name, int tab) => new("other_game", $"This is {name}. Install it on the launcher's Harry Potter {tab} tab; here {here} is installed.");
-        // An HP3 copy: its Engine.dll, or its game exe (InstallRoot.Hp3Exe) beside an Engine.dll Core does not know as HP3's.
-        bool hp3Copy = id.Game == UEEdition.Game.HP3 || files.ContainsKey("System/" + HPEngine.Packaging.InstallRoot.Hp3Exe);
+        // An HP3 copy: its Engine.dll, or its scripts (InstallRoot.Hp3Marker) beside an Engine.dll Core does not know as HP3's.
+        bool hp3Copy = id.Game == UEEdition.Game.HP3 || files.ContainsKey("System/" + HPEngine.Packaging.InstallRoot.Hp3Marker);
         if (!_hp3 && hp3Copy) throw Other(Hp3Name + " (2004)", 3);
         if (_hp3 && !hp3Copy && id.Game == UEEdition.Game.HP2) throw Other(Hp2Name + " (2002)", 2);
         if (_hp3 && !hp3Copy && files.ContainsKey("System/HPBase.u")) throw Other(Hp1Name + " (2001)", 1);

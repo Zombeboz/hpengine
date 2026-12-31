@@ -55,6 +55,7 @@ namespace HPEngine.Input
         public void CharInput(int ch) => _rt.ViewportCharInput(_interp, ch);
 
         public void MenuTap(float x, float y, bool? down) => _rt.Input.MenuTap(_interp, Console, Player, x, y, down);
+        public void MenuTrackpad(float dx, float dy, bool? down) => _rt.Input.MenuTrackpad(_interp, Console, Player, dx, dy, down);
 
         public void Focus(bool focused)
         {

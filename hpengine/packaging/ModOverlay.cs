@@ -18,7 +18,7 @@
 // Windows file system (a mod's "system/engine.u" replaces "System/Engine.u"). Core boots from the working copy and
 // gets only the enabled names (UEGameEngine.Boot mods), a label for its saves: a save records them with the GUIDs of the
 // script packages it depends on, and a save that does not fit the current scripts is refused before the old level is
-// torn down (UELevelRuntime.SaveScriptMismatch). Saves are written and read in <install>/Save (Boot saveDir), settings and
+// torn down (UELevelRuntime.SaveScriptMismatch; D-95: Core reads the save's own packages through SavedFiles.cs). Saves are written and read in <install>/Save (Boot saveDir), settings and
 // logs stay in <data>. Save/ is still linked into the working copy like game data: the slot pictures the installer put
 // there ("..\Save\SGS <level>.bmp", DefaultGameSnap.bmp) are opened relative to System/ (native 321, UETextureImport).
 // Only the windowed game uses mods: snapshots, probes and judges always run on the install (HPEngineProgram).
@@ -50,7 +50,8 @@ namespace HPEngine.Packaging
         static readonly string[] NotGameData = ModInstall.NotGameData;
 
         public sealed record Result(string GameRoot, IReadOnlyList<string> Active, int Replaced, int Added,
-            IReadOnlyList<string> Ignored, IReadOnlyList<string> Misplaced, IReadOnlyList<string> Newer = null);
+            IReadOnlyList<string> Ignored, IReadOnlyList<string> Misplaced, IReadOnlyList<string> Newer = null,
+            IReadOnlyList<(string Rel, string Source)> Textures = null);
 
         // The enabled mod names from <data>/Mods.ini, in order; none when the file is missing.
         public static List<string> Enabled(string dataDir)
@@ -99,6 +100,8 @@ namespace HPEngine.Packaging
                 placed[Key(rel)] = dest;
             }
             int replaced = 0, added = 0;
+            // added files' folders, by Key: looked up once each (a texture pack adds thousands of files to some dozens of them)
+            var folders = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int m = 0; m < mods.Count; m++)
                 foreach (var (file, rel) in mods[m])
                 {
@@ -109,14 +112,23 @@ namespace HPEngine.Packaging
                     }
                     else
                     {
-                        dest = Path.Combine(DirIn(work, Path.GetDirectoryName(rel)), Path.GetFileName(rel));
+                        string folder = Path.GetDirectoryName(rel);
+                        if (!folders.TryGetValue(Key(folder), out string at)) folders[Key(folder)] = at = DirIn(work, folder);
+                        dest = Path.Combine(at, Path.GetFileName(rel));
                         placed[Key(rel)] = dest;
                         if (m > 0) added++;
                     }
                     Link(dest, file);
                 }
-            return new Result(work, enabled, replaced, added, ignored, misplaced, Newer(install, mods.Skip(1)));
+            return new Result(work, enabled, replaced, added, ignored, misplaced, Newer(install, mods.Skip(1)), Textures(mods.Skip(1)));
         }
+
+        // The enabled mods' .dds files under Textures/ (the override candidates, TextureOverrides.cs; NOT ORIGINAL,
+        // D-94), in mod order: a later mod's file of the same path comes after. Only the mods' own files: a .dds unpacked
+        // into the install is not here. No file is opened.
+        static List<(string Rel, string Source)> Textures(IEnumerable<List<(string Source, string Rel)>> mods) =>
+            mods.SelectMany(m => m).Where(f => Key(f.Rel).StartsWith("textures/", StringComparison.Ordinal) && Key(f.Rel).EndsWith(".dds", StringComparison.Ordinal))
+                .Select(f => (f.Rel, f.Source)).ToList();
 
         // The enabled mods' Unreal packages saved with a newer package version than the install's System/Engine.u (e.g. HP2
         // maps made with a later community engine: versions 93..110 against the retail 79), as "<rel> (<version>)". Only
@@ -179,6 +191,54 @@ namespace HPEngine.Packaging
             return pairs;
         }
 
+        // Whether the mod can change what a save's script check compares (HP1.Core UELevelRuntime.SaveScriptMismatch: the
+        // GUIDs of the packages the saved objects' classes come from): it places a script package System/<name>.u
+        // (<name>.<lang>_u), or a map Maps/<name>.unr that defines a class itself (no shipped HP1 map does, so replacing a
+        // shipped map with one without classes changes nothing). Unknown (no folder, cannot be placed, unreadable): true.
+        // Reads only (the Launchers' Mods notice; mirrored in launcher/Launcher.swift changesScripts).
+        public static bool ChangesScripts(string install, string dataDir, string mod)
+        {
+            try
+            {
+                return Collect(install, dataDir, new List<string> { mod }, new List<string>(), new List<string>())[0].Any(f =>
+                {
+                    string[] p = Key(f.Rel).Split('/');
+                    if (p.Length != 2) return false;
+                    string ext = Path.GetExtension(p[1]);
+                    if (p[0] == "system") return ext == ".u" || ext.EndsWith("_u", StringComparison.Ordinal);
+                    return p[0] == "maps" && (ext == ".unr" || ext.EndsWith("_unr", StringComparison.Ordinal)) && DefinesClass(f.Source);
+                });
+            }
+            catch (Exception e) when (e is ModOverlayException or IOException or UnauthorizedAccessException) { return true; }
+        }
+
+        // Whether the package's export table has a class (class index 0, with a super class). Not a package or cut short:
+        // IOException.
+        static bool DefinesClass(string file)
+        {
+            using var r = new BinaryReader(File.OpenRead(file));
+            if (r.ReadUInt32() != 0x9E2A83C1u) throw new IOException($"not a package: {file}");
+            r.BaseStream.Position = 20;
+            int count = r.ReadInt32(), offset = r.ReadInt32();
+            if (offset < 0) throw new IOException($"damaged package: {file}");
+            r.BaseStream.Position = offset;
+            int Index()   // FCompactIndex
+            {
+                int b = r.ReadByte(), v = b & 0x3f;
+                if ((b & 0x40) != 0)
+                    for (int shift = 6, c = 0x80; (c & 0x80) != 0 && shift < 32; shift += 7) { c = r.ReadByte(); v |= (c & 0x7f) << shift; }
+                return (b & 0x80) != 0 ? -v : v;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                int cls = Index(), super = Index();
+                r.ReadInt32(); Index(); r.ReadInt32();   // outer, name, flags
+                if (Index() > 0) Index();                // serial size, offset
+                if (cls == 0 && super != 0) return true;
+            }
+            return false;
+        }
+
         // Every file of the install's game directories.
         static IEnumerable<string> GameFiles(string install) =>
             Directory.GetDirectories(install).Where(d => !NotGameData.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
@@ -214,6 +274,27 @@ namespace HPEngine.Packaging
                 mods.Add(files);
             }
             return mods;
+        }
+
+        // For SavedFiles (D-95): the names of every mod folder, on or off, and the files one of them places directly in a game
+        // directory (mod null: the install's own, then the selected language's); null: no such mod, or nothing usable in it.
+        public static IEnumerable<string> InstalledMods(string install)
+        {
+            string mods = ModInstall.ModsDir(install);
+            return !Directory.Exists(mods) ? Enumerable.Empty<string>()
+                : Directory.GetDirectories(mods).Select(Path.GetFileName).Where(n => !n.StartsWith('.')).OrderBy(n => n, StringComparer.Ordinal);
+        }
+        public static List<string> DirFiles(string install, string dataDir, string mod, string dir)
+        {
+            bool Here(string rel) => Key(Path.GetDirectoryName(rel)) == Key(dir) && !Path.GetFileName(rel).StartsWith('.');
+            try
+            {
+                if (mod == null)
+                    return (FindDir(install, dir) is string own ? Directory.GetFiles(own).Where(f => !Path.GetFileName(f).StartsWith('.')) : Enumerable.Empty<string>())
+                        .Concat(GameLanguage.Files(install, dataDir).Where(f => Here(f.Rel)).Select(f => f.Source)).ToList();
+                return Collect(install, dataDir, new List<string> { mod }, new List<string>(), new List<string>())[0].Where(f => Here(f.Rel)).Select(f => f.Source).ToList();
+            }
+            catch (ModOverlayException) { return null; }
         }
 
         // Extension -> game directory from the install's Default.ini [Core.System] Paths=../<Dir>/*.<ext> (the first line

@@ -42,8 +42,9 @@
     <!-- The .NET for Android minimum; Vulkan 1.0 exists from this level. -->
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ApplicationId>org.hpengine.android</ApplicationId>
-    <ApplicationTitle>Harry Potter</ApplicationTitle>
+    <ApplicationTitle>HPEngine</ApplicationTitle>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidManifest>android/AndroidManifest.xml</AndroidManifest>
   </PropertyGroup>
   <!-- A phone's CFBundleShortVersionString / versionName: the same version without its "-" suffix; CFBundleVersion /
        versionCode, which must be a number that grows: major * 10000 + minor * 100 + patch of it. -->
@@ -107,6 +108,10 @@
     <!-- The touch buttons' icons: game-icons.net, CC BY 3.0 (TouchIcons/LICENSE.md), rasterised by tools/touch_icons.py -->
     <EmbeddedResource Include="TouchIcons/touch_icons.sdf.z" LogicalName="HPEngine.TouchIcons.touch_icons.sdf.z" />
     <EmbeddedResource Include="../launcher/shots/wide/*.jpg" LogicalName="HPEngine.shots.%(Filename)%(Extension)" />
+    <!-- The same pictures 1920 wide for a phone (author 2026-12-30: phones 1920, tablets 4K; a 4K picture decodes 3.5x longer). -->
+    <EmbeddedResource Include="../launcher/shots/wide/1920/*.jpg" LogicalName="HPEngine.shots1920.%(Filename)%(Extension)" />
+    <!-- ...and the pictures behind the phones' touch controls editor, one per game and control set (TouchEditor.cs). -->
+    <EmbeddedResource Include="../launcher/shots/editor/*.jpg" LogicalName="HPEngine.editor.%(Filename)%(Extension)" />
     <!-- "All licences" (MobileShell.About.cs): the repository's own texts. The public export moves public/* to its root. -->
     <EmbeddedResource Include="../public/LICENSE" Condition="Exists('../public/LICENSE')" LogicalName="HPEngine.licences.LICENSE" />
     <EmbeddedResource Include="../LICENSE" Condition="!Exists('../public/LICENSE')" LogicalName="HPEngine.licences.LICENSE" />

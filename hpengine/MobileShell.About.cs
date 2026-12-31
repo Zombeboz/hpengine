@@ -60,8 +60,8 @@ namespace HPEngine
                     _updates.Automatic = !_updates.Automatic; _known = _updates.Known; _dirty = true;
                     Say("update switch", $"update: automatic {(_updates.Automatic ? "on" : "off")}");
                     break;
-                case "release": case "releasepage": PlatformActions.Current.OpenUrl((id == "release" ? _known : _manualResult?.Release)?.Page); _finger = null; _mouseDown = null; break;
-                case "source": PlatformActions.Current.OpenUrl(SourceUrl); _finger = null; _mouseDown = null; break;
+                case "release": case "releasepage": PlatformActions.Current.OpenUrl((id == "release" ? _known : _manualResult?.Release)?.Page); LetGo(); break;
+                case "source": PlatformActions.Current.OpenUrl(SourceUrl); LetGo(); break;
                 case "licences": _page = Page.Licences; _focus = null; _scroll = 0; _dirty = true; break;
             }
         }
@@ -189,7 +189,8 @@ namespace HPEngine
                     if (_finger is not { } f || f.Id != (ulong)e.tfinger.fingerID) return false;
                     float before = _scroll;
                     Scroll(_dragY - e.tfinger.y * _h, "finger"); _dragY = e.tfinger.y * _h;
-                    if (_scroll != before) _finger = f with { Item = null };   // a drag, not a tap on what is under it
+                    f.NowX = e.tfinger.x * _w; f.NowY = e.tfinger.y * _h;
+                    if (_scroll != before) f.Item = null;   // a drag, not a tap on what is under it
                     return true;
                 case SDL_EventType.SDL_EVENT_MOUSE_WHEEL: Scroll(-e.wheel.y * _scrollStep, "wheel"); return true;
                 default: return false;

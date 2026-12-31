@@ -36,9 +36,9 @@ public sealed partial class MainWindow
         get { if (!Hp2Release.Available) return null;   // the release switch off: the saved folder is ignored
               if (OwnHp2) return _appDir;   // unpacked into the player's HP2 folder: that copy, as HP1's _own
               if (Hp2Installed) return Hp2Game;
-              try { var r = File.Exists(Hp2RootFile) ? File.ReadAllText(Hp2RootFile).Trim() : null; return Hp2Valid(r) ? r : null; } catch (IOException) { return null; } }
+              try { var r = File.Exists(Hp2RootFile) ? File.ReadAllText(Hp2RootFile).Trim() : null; return Hp2Valid(r) ? r : null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } }
     }
-    bool OwnHp2 => DataDir.OwnHp2(_appDir) && Hp2Valid(_appDir);
+    bool OwnHp2 => DataDir.OwnHp2(_appDir);
     static bool Hp2Valid(string r) => HPEngine.Packaging.InstallRoot.Hp2Valid(r);
 
     // The game tabs (text, the selected one underlined: MainWindow.Tab).
@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         foreach (var f in await StorageProvider.OpenFolderPickerAsync(new() { Title = Tr.T("Installed Harry Potter and the Chamber of Secrets") }))
             if (f.TryGetLocalPath() is { } p)
             {
-                if (!Hp2Valid(p)) { _hp2Error = $"Not an installed HP2 game folder (no System/Engine.dll and System/Startup.int): {p}"; break; }
+                if (!Hp2Valid(p)) { _hp2Error = $"Not an installed HP2 game folder (it needs Maps/, System/hgame.u and System/Engine.dll): {p}"; break; }
                 try { File.WriteAllText(Hp2RootFile, p); _hp2Error = null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _hp2Error = e.Message; }
             }
         _hp2Page = "Main"; Hp2Scan(); Refresh();

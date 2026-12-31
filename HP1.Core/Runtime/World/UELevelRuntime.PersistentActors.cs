@@ -69,8 +69,9 @@ namespace HP1.UEScript
 
         // NOT ORIGINAL (the original: the +0x18 timestamp, _stat st_mtime): SHA-256 of MapPath's content, 32 zero bytes when
         // absent (the original's timestamp is 0 then). SHA-256: in the BCL (no dependency), hardware-accelerated on x64 and
-        // ARM64, and no two maps of the same size can pass for each other. Each map is read once per session: cached by
-        // (path, size, mtime) — the mtime only invalidates the cache, it decides nothing.
+        // ARM64, and no two maps of the same size can pass for each other. Each map is hashed once per session: cached by
+        // (path, size, mtime) — the mtime only invalidates the cache, it decides nothing. A level load does it from the map's
+        // bytes in memory (LoadWorldGeometry's owner, SetBrushSource), so a save (format 7) finds it here and reads no file.
         static readonly Dictionary<(string, long, long), byte[]> _mapHashes = new();
         internal static byte[] MapHashOf(string mapPath)
         {
@@ -78,8 +79,7 @@ namespace HP1.UEScript
             var fi = new FileInfo(f);
             var key = (fi.FullName, fi.Length, fi.LastWriteTimeUtc.Ticks);
             lock (_mapHashes) if (_mapHashes.TryGetValue(key, out byte[] hit)) return hit;
-            byte[] h;
-            using (var s = File.OpenRead(f)) h = System.Security.Cryptography.SHA256.HashData(s);
+            byte[] h = System.Security.Cryptography.SHA256.HashData(UEPackageBytes.Read(f));
             lock (_mapHashes) _mapHashes[key] = h;
             return h;
         }

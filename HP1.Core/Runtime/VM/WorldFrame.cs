@@ -1006,6 +1006,18 @@ namespace HP1.UEScript
         // SkipButton -1 and DuelSpells 0 in such a frame.
         public readonly bool Loading;
 
+        // NOT ORIGINAL (phone touch controls, author 2026-12-30): the game's menu is up and needs no Escape key: the screen
+        // shows its own way out, or Escape has nothing to leave. The phones' Menu button is then not shown. False outside
+        // a menu, and on a screen only Escape leaves (the credits, HP1's sound browser, HP1's folio after the end of the
+        // game, a screen not named here). True:
+        //   both: a modal window (HPMessageBox, a combo list) is up: it has its own items;
+        //   HP1: FEBook's splash, FEMainPage (its Exit button is what Escape does there), FEStoryBookPage (it swallows
+        //        Escape), FEQuidMatchPage (Back or Forward in every one of its screens), any page while FEBook's
+        //        BackPageButton is shown (not the folio with bInEndGame: there only Escape goes to the credits);
+        //   HP2: FEMainPage when its window is shown (Exit button), any page with its own shown baseFEPage.BackPageButton.
+        // Read only.
+        public readonly bool MenuExit;
+
         // Full-screen flash/fade of the viewport actor - see ViewFlashState.
         public readonly ViewFlashState ViewFlash;
 
@@ -1118,8 +1130,9 @@ namespace HP1.UEScript
             IReadOnlyDictionary<string, int> precacheBits = null,
             float canvasFovAngle = 0f, (int X, int Y) canvasFrameSize = default, TracePoint pointerTracePoint = default,
             bool playerOnBroom = false, int skipButton = -1, int duelSpells = 0, int duelSpell = -1, bool duelAiming = false,
-            bool loading = false, IReadOnlyList<string> duelIcons = null, bool lessonArrows = false)
+            bool loading = false, IReadOnlyList<string> duelIcons = null, bool lessonArrows = false, bool menuExit = false)
         {
+            MenuExit = menuExit;
             CanvasFovAngle = canvasFovAngle; CanvasFrameSize = canvasFrameSize;
             PointerTracing = pointerTracing; PlayerControl = playerControl; LessonArrows = lessonArrows; PointerTracePoint = pointerTracePoint;
             PlayerOnBroom = playerOnBroom; SkipButton = skipButton;
@@ -2332,7 +2345,27 @@ namespace HP1.UEScript
                 duelAiming: duelSpells != 0 && player.GetZ("bIsAiming") && player.GetProp("HarryAnimChannel") is UEObject channel
                     && string.Equals(channel.CurrentStateName, "stateCasting", System.StringComparison.OrdinalIgnoreCase),
                 loading: loadMap, duelIcons: duelSpells != 0 ? duelIcons : null,
-                lessonArrows: control && lesson && UEGameProfile.Current.Game == UEEdition.Game.HP2);
+                lessonArrows: control && lesson && UEGameProfile.Current.Game == UEEdition.Game.HP2,
+                menuExit: !loadMap && menu && ProjectMenuExit(player));
+        }
+
+        // WorldFrame.MenuExit (its comment has the rule). player: the viewport actor, with the console's UWindow up.
+        static bool ProjectMenuExit(UEObject player)
+        {
+            UEObject console = (player?.GetProp(PK.Player) as UEObject)?.GetProp(PK.Console) as UEObject;
+            if ((console?.GetProp("Root") as UEObject)?.GetProp("ModalWindow") is UEObject modal && modal.GetZ("bWindowVisible")) return true;
+            if (console?.GetProp("menuBook") is not UEObject book || !book.GetZ("bIsOpen")) return false;
+            var page = book.GetProp("curPage") as UEObject;
+            bool Is(string field) => page is not null && ReferenceEquals(page, book.GetProp(field));
+            bool Shown(UEObject owner) => owner?.GetProp("BackPageButton") is UEObject button && button.GetZ("bWindowVisible");
+            bool main = Is("MainPage") && page.GetZ("bWindowVisible");   // HP2's is shown by OnLevelLoadDone only: until then it is empty
+            return UEGameProfile.Current.Game switch
+            {
+                UEEdition.Game.HP1 => book.GetZ("bShowSplash") || main || Is("StoryBookPage") || Is("QuidMatchPage")
+                    || Shown(book) && !(book.GetZ("bInEndGame") && Is("FolioPage")),
+                UEEdition.Game.HP2 => main || Shown(page),
+                _ => false,
+            };
         }
 
         // WorldFrame.DuelSpells (its comment has the rule).

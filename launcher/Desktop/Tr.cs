@@ -106,6 +106,7 @@ public static class Tr
         ["Jump"] = "Прыжок", ["Cast"] = "Заклинание", ["Menu"] = "Меню", ["Skip"] = "Пропуск", ["Boost"] = "Ускорение", ["Brake"] = "Тормоз",
         ["Size"] = "Размер", ["Opacity"] = "Непрозрачность", ["Position"] = "Положение", ["On foot: %@"] = "Пешком: %@", ["In place"] = "На месте", ["Under the finger"] = "Под пальцем",
         ["Camera speed"] = "Скорость камеры", ["Hand"] = "Рука", ["Stick"] = "Стик", ["Right-handed"] = "Правша", ["Left-handed"] = "Левша",
+        ["Pointer"] = "Указатель", ["Trackpad"] = "Трекпад",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Параметры", ["This game"] = "Эта игра", ["last run"] = "последний запуск", ["Unpack it first, then add the folder or a .zip"] = "Сначала распакуйте, затем добавьте папку или .zip",
         ["Share log"] = "Отправить журнал", ["Play once first"] = "Сначала сыграйте", ["About"] = "О программе",
@@ -115,14 +116,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Свободная программа по лицензии GNU GPL v3. Без каких-либо гарантий.", ["swipe, stick or arrows to scroll"] = "листайте пальцем, стиком или стрелками", ["Add .zip…"] = "Добавить .zip…",
         ["No mods yet."] = "Модов пока нет.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Добавьте .zip или папку мода или скопируйте папку мода в", ["Add a mod's .zip or folder."] = "Добавьте .zip или папку мода.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Архивы .7z и .rar сначала распакуйте. Установщик мода (.exe) никогда не запускается.", ["Mods are experimental: a mod may not work."] = "Моды — экспериментальная функция: мод может не работать.", ["Adding %@"] = "Добавляется %@",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "Графический чип этого устройства не читает сжатые текстуры игры, поэтому игра здесь не запустится.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "Мод %@: 1 файл лежит не в папке игры (System, Maps, ...). Распакуйте мод так, чтобы эти папки были прямо в Mods/%@",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "Файлов не в папке игры (System, Maps, ...): %@, мод %@. Распакуйте мод так, чтобы эти папки были прямо в Mods/%@",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "В модах %@ и %@ есть одно и то же: %@. Игра берёт файл мода %@ (он позже по порядку)",
         ["%@ and 1 more file"] = "%@ и ещё 1 файл",
         ["%@ and %@ more files"] = "%@ и ещё файлов: %@",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "Ячейка %@ сохранена с другими модами: при загрузке уровень начнётся заново с тем прогрессом, что был при входе в него.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Ячейки %@ сохранены с другими модами: при загрузке уровень начнётся заново с тем прогрессом, что был при входе в него.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "Ячейка %@ сохранена с другими модами: при загрузке уровень может начаться заново с тем прогрессом, что был при входе в него.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Ячейки %@ сохранены с другими модами: при загрузке уровень может начаться заново с тем прогрессом, что был при входе в него.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "Ячейка %@ сохранена старой версией: с включёнными модами она не загружается.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Ячейки %@ сохранены старой версией: с включёнными модами они не загружаются.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ сделан для более нового движка HP2 и не работает в HPEngine",
@@ -168,6 +168,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Гарри Поттер и узник Азкабана",
         ["Ready to play"] = "Готово к игре", ["Playing"] = "Идёт игра", ["Playing…"] = "Идёт игра…", ["Play"] = "Играть", ["New Game"] = "Новая игра", ["Load Game"] = "Загрузить игру",
         ["Loading Game"] = "Загрузить игру", ["Start a NEW game by clicking on the slot you wish to use."] = "Чтобы начать НОВУЮ игру, выберите ячейку для сохранения.", ["Load a game by clicking on a previously used slot."] = "Чтобы загрузить игру, выберите занятую ячейку.", ["Empty"] = "Пусто", ["Used"] = "Занято", ["Are you sure you want to replace this game?"] = "Заменить эту игру?", ["Replace Game"] = "Замена игры", ["Yes"] = "Да", ["No"] = "Нет", ["Not installed"] = "Не установлена",
+        ["One language in this edition"] = "В этом издании один язык", ["Not for this game"] = "Не для этой игры",
         ["Not in this build"] = "Нет в этой сборке",
         ["Language"] = "Язык игры", ["Game default"] = "Как в игре", ["Mods"] = "Моды", ["None"] = "Нет", ["%@ of %@ on"] = "включено %@ из %@", ["Notes"] = "Замечания",
         ["Start map"] = "Стартовая карта", ["Game (normal start)"] = "Игра (обычный старт)", ["Unavailable (%@)"] = "Недоступен (%@)",
@@ -201,6 +202,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Открыть папку сохранений", ["Open Logs Folder"] = "Открыть папку журналов",
         ["Install Again from Other Files…"] = "Установить заново из других файлов…", ["Change Game Folder…"] = "Сменить папку игры…",
         ["Reset Settings…"] = "Сбросить настройки…", ["Reset Gamepad Bindings…"] = "Сбросить привязки геймпада…", ["Remove Game…"] = "Удалить игру…",
+        ["Saved games"] = "Сохранения", ["Export saves…"] = "Экспортировать сохранения…", ["Import saves…"] = "Импортировать сохранения…", ["No saved games yet"] = "Сохранений пока нет", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "Экспорт складывает сохранения этой игры в один файл .zip. Импорт возвращает их или переносит сохранения из HPEngine на компьютере.", ["Saved games exported."] = "Сохранения экспортированы.", ["Saved games imported."] = "Сохранения импортированы.", ["This file has no saved games of this game."] = "В этом файле нет сохранений этой игры.", ["This file was refused. Nothing was changed."] = "Этот файл отклонён. Ничего не изменено.", ["The saved games could not be exported: %@"] = "Не удалось экспортировать сохранения: %@", ["The saved games could not be imported: %@"] = "Не удалось импортировать сохранения: %@", ["Replace saved games?"] = "Заменить сохранения?", ["Saved games on this device in the same places will be replaced."] = "Сохранения на этом устройстве в тех же местах будут заменены.", ["Replace"] = "Заменить",
         ["Check for Updates"] = "Проверить обновления", ["About HPEngine Launcher"] = "О лаунчере HPEngine",
         ["Reset settings?"] = "Сбросить настройки?", ["Reset"] = "Сбросить", ["Remove"] = "Удалить",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "Настройки видео, звука и управления вернутся к стандартным. Сохранения останутся. Старые файлы будут перемещены в HPEngineData/settings-backup.",
@@ -298,6 +300,7 @@ public static class Tr
         ["Jump"] = "Saut", ["Cast"] = "Sort", ["Menu"] = "Menu", ["Skip"] = "Passer", ["Boost"] = "Accélérer", ["Brake"] = "Freiner",
         ["Size"] = "Taille", ["Opacity"] = "Opacité", ["Position"] = "Position", ["On foot: %@"] = "À pied : %@", ["In place"] = "Sur place", ["Under the finger"] = "Sous le doigt",
         ["Camera speed"] = "Vitesse caméra", ["Hand"] = "Main", ["Stick"] = "Stick", ["Right-handed"] = "Droitier", ["Left-handed"] = "Gaucher",
+        ["Pointer"] = "Pointeur", ["Trackpad"] = "Pavé tactile",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Options", ["This game"] = "Ce jeu", ["last run"] = "dernier lancement", ["Unpack it first, then add the folder or a .zip"] = "Décompressez-le d'abord, puis ajoutez le dossier ou un .zip",
         ["Share log"] = "Partager le journal", ["Play once first"] = "Jouez d'abord une fois", ["About"] = "À propos",
@@ -307,14 +310,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Logiciel libre sous GNU GPL v3. Il est fourni sans aucune garantie.", ["swipe, stick or arrows to scroll"] = "balayage, stick ou flèches pour défiler", ["Add .zip…"] = "Ajouter un .zip…",
         ["No mods yet."] = "Aucun mod pour l'instant.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Ajoutez le .zip ou le dossier d'un mod, ou copiez le dossier du mod dans", ["Add a mod's .zip or folder."] = "Ajoutez le .zip ou le dossier d'un mod.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Décompressez d'abord les .7z et .rar. L'installateur d'un mod (.exe) n'est jamais lancé.", ["Mods are experimental: a mod may not work."] = "Les mods sont expérimentaux : un mod peut ne pas fonctionner.", ["Adding %@"] = "Ajout de %@",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "La puce graphique de cet appareil ne lit pas les textures compressées du jeu : le jeu ne peut donc pas fonctionner ici.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "1 fichier de %@ n'est pas dans un dossier du jeu (System, Maps, ...) : décompressez le mod pour que ces dossiers soient directement dans Mods/%@",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "%@ fichiers de %@ ne sont pas dans un dossier du jeu (System, Maps, ...) : décompressez le mod pour que ces dossiers soient directement dans Mods/%@",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "%@ et %@ contiennent tous les deux %@ : le jeu utilise celui de %@ (plus loin dans l'ordre)",
         ["%@ and 1 more file"] = "%@ et 1 autre fichier",
         ["%@ and %@ more files"] = "%@ et %@ autres fichiers",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "L'emplacement %@ a été sauvegardé avec d'autres mods : le charger recommence son niveau avec la progression que vous aviez en y entrant.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Les emplacements %@ ont été sauvegardés avec d'autres mods : les charger recommence leur niveau avec la progression que vous aviez en y entrant.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "L'emplacement %@ a été sauvegardé avec d'autres mods : le charger peut recommencer son niveau avec la progression que vous aviez en y entrant.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Les emplacements %@ ont été sauvegardés avec d'autres mods : les charger peut recommencer leur niveau avec la progression que vous aviez en y entrant.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "L'emplacement %@ a été sauvegardé par une ancienne version : il ne se charge pas tant que des mods sont activés.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Les emplacements %@ ont été sauvegardés par une ancienne version : ils ne se chargent pas tant que des mods sont activés.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ a été conçu pour un moteur HP2 plus récent et ne fonctionne pas dans HPEngine",
@@ -360,6 +362,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Harry Potter et le Prisonnier d'Azkaban",
         ["Ready to play"] = "Prêt à jouer", ["Playing"] = "Partie en cours", ["Playing…"] = "Partie en cours…", ["Play"] = "Jouer", ["New Game"] = "Nouvelle partie", ["Load Game"] = "Charger une partie",
         ["Loading Game"] = "Charger une partie", ["Start a NEW game by clicking on the slot you wish to use."] = "Pour commencer une NOUVELLE partie, cliquez sur l'emplacement de votre choix.", ["Load a game by clicking on a previously used slot."] = "Pour charger une partie, cliquez sur un emplacement déjà utilisé.", ["Empty"] = "Vide", ["Used"] = "Utilisé", ["Are you sure you want to replace this game?"] = "Voulez-vous vraiment remplacer cette partie ?", ["Replace Game"] = "Remplacer la partie", ["Yes"] = "Oui", ["No"] = "Non", ["Not installed"] = "Non installé",
+        ["One language in this edition"] = "Une seule langue dans cette édition", ["Not for this game"] = "Pas pour ce jeu",
         ["Not in this build"] = "Absent de cette version",
         ["Language"] = "Langue du jeu", ["Game default"] = "Par défaut", ["Mods"] = "Mods", ["None"] = "Aucun", ["%@ of %@ on"] = "%@ sur %@ activés", ["Notes"] = "Remarques",
         ["Start map"] = "Carte de départ", ["Game (normal start)"] = "Jeu (démarrage normal)", ["Unavailable (%@)"] = "Indisponible (%@)",
@@ -393,6 +396,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Ouvrir le dossier des sauvegardes", ["Open Logs Folder"] = "Ouvrir le dossier des journaux",
         ["Install Again from Other Files…"] = "Réinstaller depuis d'autres fichiers…", ["Change Game Folder…"] = "Changer le dossier du jeu…",
         ["Reset Settings…"] = "Réinitialiser les paramètres…", ["Reset Gamepad Bindings…"] = "Réinitialiser les touches de la manette…", ["Remove Game…"] = "Supprimer le jeu…",
+        ["Saved games"] = "Sauvegardes", ["Export saves…"] = "Exporter les sauvegardes…", ["Import saves…"] = "Importer des sauvegardes…", ["No saved games yet"] = "Aucune sauvegarde pour l'instant", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "L'exportation place les sauvegardes de ce jeu dans un fichier .zip. L'importation les rétablit, ou apporte des sauvegardes de HPEngine sur un ordinateur.", ["Saved games exported."] = "Sauvegardes exportées.", ["Saved games imported."] = "Sauvegardes importées.", ["This file has no saved games of this game."] = "Ce fichier ne contient aucune sauvegarde de ce jeu.", ["This file was refused. Nothing was changed."] = "Ce fichier a été refusé. Rien n'a été modifié.", ["The saved games could not be exported: %@"] = "Impossible d'exporter les sauvegardes : %@", ["The saved games could not be imported: %@"] = "Impossible d'importer les sauvegardes : %@", ["Replace saved games?"] = "Remplacer les sauvegardes ?", ["Saved games on this device in the same places will be replaced."] = "Les sauvegardes de cet appareil situées aux mêmes emplacements seront remplacées.", ["Replace"] = "Remplacer",
         ["Check for Updates"] = "Rechercher des mises à jour", ["About HPEngine Launcher"] = "À propos de HPEngine Launcher",
         ["Reset settings?"] = "Réinitialiser les paramètres ?", ["Reset"] = "Réinitialiser", ["Remove"] = "Supprimer",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "Les paramètres vidéo, son et commandes reviennent aux valeurs par défaut du jeu. Les sauvegardes sont conservées. Les anciens fichiers sont déplacés dans HPEngineData/settings-backup.",
@@ -490,6 +494,7 @@ public static class Tr
         ["Jump"] = "Springen", ["Cast"] = "Zaubern", ["Menu"] = "Menü", ["Skip"] = "Überspringen", ["Boost"] = "Schub", ["Brake"] = "Bremsen",
         ["Size"] = "Größe", ["Opacity"] = "Deckkraft", ["Position"] = "Position", ["On foot: %@"] = "Zu Fuß: %@", ["In place"] = "An Ort und Stelle", ["Under the finger"] = "Unter dem Finger",
         ["Camera speed"] = "Kameratempo", ["Hand"] = "Hand", ["Stick"] = "Stick", ["Right-handed"] = "Rechtshänder", ["Left-handed"] = "Linkshänder",
+        ["Pointer"] = "Zeiger", ["Trackpad"] = "Trackpad",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Optionen", ["This game"] = "Dieses Spiel", ["last run"] = "letzter Start", ["Unpack it first, then add the folder or a .zip"] = "Erst entpacken, dann den Ordner oder eine .zip hinzufügen",
         ["Share log"] = "Protokoll teilen", ["Play once first"] = "Erst einmal spielen", ["About"] = "Über",
@@ -499,14 +504,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Freie Software unter der GNU GPL v3. Ohne jede Gewährleistung.", ["swipe, stick or arrows to scroll"] = "Wischen, Stick oder Pfeile zum Blättern", ["Add .zip…"] = "ZIP hinzufügen…",
         ["No mods yet."] = "Noch keine Mods.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Füge die ZIP-Datei oder den Ordner eines Mods hinzu oder kopiere den Mod-Ordner nach", ["Add a mod's .zip or folder."] = "Füge die ZIP-Datei oder den Ordner eines Mods hinzu.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Entpacke .7z und .rar vorher. Das Installationsprogramm eines Mods (.exe) wird nie ausgeführt.", ["Mods are experimental: a mod may not work."] = "Mods sind experimentell: Ein Mod funktioniert vielleicht nicht.", ["Adding %@"] = "%@ wird hinzugefügt",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "Der Grafikchip dieses Geräts kann die komprimierten Texturen des Spiels nicht lesen, deshalb läuft das Spiel hier nicht.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "1 Datei von %@ liegt in keinem Spielordner (System, Maps, ...): Entpacke den Mod so, dass diese Ordner direkt in Mods/%@ liegen",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "%@ Dateien von %@ liegen in keinem Spielordner (System, Maps, ...): Entpacke den Mod so, dass diese Ordner direkt in Mods/%@ liegen",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "%@ und %@ enthalten beide %@: Das Spiel verwendet die von %@ (später in der Reihenfolge)",
         ["%@ and 1 more file"] = "%@ und 1 weitere Datei",
         ["%@ and %@ more files"] = "%@ und %@ weitere Dateien",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "Spielstand %@ wurde mit anderen Mods gespeichert: Beim Laden beginnt sein Level neu, mit dem Fortschritt, den du beim Betreten hattest.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Die Spielstände %@ wurden mit anderen Mods gespeichert: Beim Laden beginnt ihr Level neu, mit dem Fortschritt, den du beim Betreten hattest.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "Spielstand %@ wurde mit anderen Mods gespeichert: Beim Laden beginnt sein Level eventuell neu, mit dem Fortschritt, den du beim Betreten hattest.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Die Spielstände %@ wurden mit anderen Mods gespeichert: Beim Laden beginnt ihr Level eventuell neu, mit dem Fortschritt, den du beim Betreten hattest.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "Spielstand %@ wurde von einer älteren Version gespeichert: Er lädt nicht, solange Mods aktiv sind.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Die Spielstände %@ wurden von einer älteren Version gespeichert: Sie laden nicht, solange Mods aktiv sind.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ wurde für eine neuere HP2-Engine gemacht und läuft nicht in HPEngine",
@@ -552,6 +556,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Harry Potter und der Gefangene von Askaban",
         ["Ready to play"] = "Spielbereit", ["Playing"] = "Spiel läuft", ["Playing…"] = "Spiel läuft…", ["Play"] = "Spielen", ["New Game"] = "Neues Spiel", ["Load Game"] = "Spiel laden",
         ["Loading Game"] = "Spiel laden", ["Start a NEW game by clicking on the slot you wish to use."] = "Klicke auf einen Speicherplatz, um ein NEUES Spiel zu beginnen.", ["Load a game by clicking on a previously used slot."] = "Klicke auf einen belegten Speicherplatz, um ein Spiel zu laden.", ["Empty"] = "Leer", ["Used"] = "Belegt", ["Are you sure you want to replace this game?"] = "Möchtest du dieses Spiel wirklich ersetzen?", ["Replace Game"] = "Spiel ersetzen", ["Yes"] = "Ja", ["No"] = "Nein", ["Not installed"] = "Nicht installiert",
+        ["One language in this edition"] = "Nur eine Sprache in dieser Ausgabe", ["Not for this game"] = "Nicht für dieses Spiel",
         ["Not in this build"] = "Nicht in dieser Version",
         ["Language"] = "Spielsprache", ["Game default"] = "Standard des Spiels", ["Mods"] = "Mods", ["None"] = "Keine", ["%@ of %@ on"] = "%@ von %@ aktiv", ["Notes"] = "Hinweise",
         ["Start map"] = "Startkarte", ["Game (normal start)"] = "Spiel (normaler Start)", ["Unavailable (%@)"] = "Nicht verfügbar (%@)",
@@ -585,6 +590,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Spielstand-Ordner öffnen", ["Open Logs Folder"] = "Protokollordner öffnen",
         ["Install Again from Other Files…"] = "Aus anderen Dateien neu installieren…", ["Change Game Folder…"] = "Spielordner ändern…",
         ["Reset Settings…"] = "Einstellungen zurücksetzen…", ["Reset Gamepad Bindings…"] = "Gamepad-Belegung zurücksetzen…", ["Remove Game…"] = "Spiel entfernen…",
+        ["Saved games"] = "Spielstände", ["Export saves…"] = "Spielstände exportieren…", ["Import saves…"] = "Spielstände importieren…", ["No saved games yet"] = "Noch keine Spielstände", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "Der Export legt die Spielstände dieses Spiels in eine .zip-Datei. Der Import holt sie zurück oder übernimmt Spielstände von HPEngine auf einem Computer.", ["Saved games exported."] = "Spielstände exportiert.", ["Saved games imported."] = "Spielstände importiert.", ["This file has no saved games of this game."] = "Diese Datei enthält keine Spielstände dieses Spiels.", ["This file was refused. Nothing was changed."] = "Diese Datei wurde abgelehnt. Nichts wurde geändert.", ["The saved games could not be exported: %@"] = "Die Spielstände konnten nicht exportiert werden: %@", ["The saved games could not be imported: %@"] = "Die Spielstände konnten nicht importiert werden: %@", ["Replace saved games?"] = "Spielstände ersetzen?", ["Saved games on this device in the same places will be replaced."] = "Die Spielstände auf diesem Gerät an denselben Plätzen werden ersetzt.", ["Replace"] = "Ersetzen",
         ["Check for Updates"] = "Nach Updates suchen", ["About HPEngine Launcher"] = "Über HPEngine Launcher",
         ["Reset settings?"] = "Einstellungen zurücksetzen?", ["Reset"] = "Zurücksetzen", ["Remove"] = "Entfernen",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "Video-, Ton- und Steuerungseinstellungen werden auf die Standardwerte des Spiels zurückgesetzt. Spielstände bleiben erhalten. Die alten Dateien werden nach HPEngineData/settings-backup verschoben.",
@@ -682,6 +688,7 @@ public static class Tr
         ["Jump"] = "Salto", ["Cast"] = "Incantesimo", ["Menu"] = "Menu", ["Skip"] = "Salta", ["Boost"] = "Scatto", ["Brake"] = "Freno",
         ["Size"] = "Dimensione", ["Opacity"] = "Opacità", ["Position"] = "Posizione", ["On foot: %@"] = "A piedi: %@", ["In place"] = "Fissa", ["Under the finger"] = "Sotto il dito",
         ["Camera speed"] = "Velocità visuale", ["Hand"] = "Mano", ["Stick"] = "Levetta", ["Right-handed"] = "Destrorso", ["Left-handed"] = "Mancino",
+        ["Pointer"] = "Puntatore", ["Trackpad"] = "Trackpad",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Opzioni", ["This game"] = "Questo gioco", ["last run"] = "ultimo avvio", ["Unpack it first, then add the folder or a .zip"] = "Prima estrailo, poi aggiungi la cartella o un .zip",
         ["Share log"] = "Condividi registro", ["Play once first"] = "Prima gioca una volta", ["About"] = "Informazioni",
@@ -691,14 +698,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Software libero con licenza GNU GPL v3. Senza alcuna garanzia.", ["swipe, stick or arrows to scroll"] = "scorri con il dito, lo stick o le frecce", ["Add .zip…"] = "Aggiungi .zip…",
         ["No mods yet."] = "Ancora nessuna mod.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Aggiungi lo .zip o la cartella di una mod, oppure copia la cartella della mod in", ["Add a mod's .zip or folder."] = "Aggiungi lo .zip o la cartella di una mod.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Estrai prima i file .7z e .rar. Il programma di installazione di una mod (.exe) non viene mai eseguito.", ["Mods are experimental: a mod may not work."] = "Le mod sono sperimentali: una mod potrebbe non funzionare.", ["Adding %@"] = "Aggiunta di %@",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "Il chip grafico di questo dispositivo non legge le texture compresse del gioco, quindi qui il gioco non può funzionare.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "1 file di %@ non è in una cartella del gioco (System, Maps, ...): estrai la mod in modo che queste cartelle siano direttamente in Mods/%@",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "%@ file di %@ non sono in una cartella del gioco (System, Maps, ...): estrai la mod in modo che queste cartelle siano direttamente in Mods/%@",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "%@ e %@ contengono entrambe %@: il gioco usa quello di %@ (più avanti nell'ordine)",
         ["%@ and 1 more file"] = "%@ e un altro file",
         ["%@ and %@ more files"] = "%@ e altri %@ file",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "Lo slot %@ è stato salvato con altre mod: caricandolo il livello ricomincia con i progressi che avevi quando ci sei entrato.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Gli slot %@ sono stati salvati con altre mod: caricandoli il livello ricomincia con i progressi che avevi quando ci sei entrato.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "Lo slot %@ è stato salvato con altre mod: caricandolo il livello può ricominciare con i progressi che avevi quando ci sei entrato.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Gli slot %@ sono stati salvati con altre mod: caricandoli il livello può ricominciare con i progressi che avevi quando ci sei entrato.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "Lo slot %@ è stato salvato da una versione precedente: non si carica con le mod attive.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Gli slot %@ sono stati salvati da una versione precedente: non si caricano con le mod attive.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ è stata creata per un motore di HP2 più recente e non funziona in HPEngine",
@@ -744,6 +750,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Harry Potter e il Prigioniero di Azkaban",
         ["Ready to play"] = "Pronto per giocare", ["Playing"] = "In gioco", ["Playing…"] = "In gioco…", ["Play"] = "Gioca", ["New Game"] = "Nuova partita", ["Load Game"] = "Carica partita",
         ["Loading Game"] = "Carica partita", ["Start a NEW game by clicking on the slot you wish to use."] = "Per iniziare una NUOVA partita, fai clic sullo slot che vuoi usare.", ["Load a game by clicking on a previously used slot."] = "Per caricare una partita, fai clic su uno slot già usato.", ["Empty"] = "Vuoto", ["Used"] = "Usato", ["Are you sure you want to replace this game?"] = "Vuoi davvero sostituire questa partita?", ["Replace Game"] = "Sostituisci partita", ["Yes"] = "Sì", ["No"] = "No", ["Not installed"] = "Non installato",
+        ["One language in this edition"] = "Una sola lingua in questa edizione", ["Not for this game"] = "Non per questo gioco",
         ["Not in this build"] = "Non incluso in questa versione",
         ["Language"] = "Lingua del gioco", ["Game default"] = "Predefinita del gioco", ["Mods"] = "Mod", ["None"] = "Nessuna", ["%@ of %@ on"] = "%@ di %@ attive", ["Notes"] = "Note",
         ["Start map"] = "Mappa iniziale", ["Game (normal start)"] = "Gioco (avvio normale)", ["Unavailable (%@)"] = "Non disponibile (%@)",
@@ -777,6 +784,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Apri cartella dei salvataggi", ["Open Logs Folder"] = "Apri cartella dei registri",
         ["Install Again from Other Files…"] = "Reinstalla da altri file…", ["Change Game Folder…"] = "Cambia cartella del gioco…",
         ["Reset Settings…"] = "Ripristina impostazioni…", ["Reset Gamepad Bindings…"] = "Ripristina comandi del gamepad…", ["Remove Game…"] = "Rimuovi gioco…",
+        ["Saved games"] = "Salvataggi", ["Export saves…"] = "Esporta salvataggi…", ["Import saves…"] = "Importa salvataggi…", ["No saved games yet"] = "Ancora nessun salvataggio", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "L'esportazione mette i salvataggi di questo gioco in un file .zip. L'importazione li riporta, oppure porta i salvataggi di HPEngine da un computer.", ["Saved games exported."] = "Salvataggi esportati.", ["Saved games imported."] = "Salvataggi importati.", ["This file has no saved games of this game."] = "Questo file non contiene salvataggi di questo gioco.", ["This file was refused. Nothing was changed."] = "Questo file è stato rifiutato. Non è stato modificato nulla.", ["The saved games could not be exported: %@"] = "Impossibile esportare i salvataggi: %@", ["The saved games could not be imported: %@"] = "Impossibile importare i salvataggi: %@", ["Replace saved games?"] = "Sostituire i salvataggi?", ["Saved games on this device in the same places will be replaced."] = "I salvataggi su questo dispositivo negli stessi posti verranno sostituiti.", ["Replace"] = "Sostituisci",
         ["Check for Updates"] = "Controlla aggiornamenti", ["About HPEngine Launcher"] = "Informazioni su HPEngine Launcher",
         ["Reset settings?"] = "Ripristinare le impostazioni?", ["Reset"] = "Ripristina", ["Remove"] = "Rimuovi",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "Le impostazioni di video, audio e comandi tornano ai valori predefiniti del gioco. I salvataggi vengono conservati. I vecchi file vengono spostati in HPEngineData/settings-backup.",
@@ -874,6 +882,7 @@ public static class Tr
         ["Jump"] = "Saltar", ["Cast"] = "Hechizo", ["Menu"] = "Menú", ["Skip"] = "Omitir", ["Boost"] = "Acelerar", ["Brake"] = "Frenar",
         ["Size"] = "Tamaño", ["Opacity"] = "Opacidad", ["Position"] = "Posición", ["On foot: %@"] = "A pie: %@", ["In place"] = "Fijo", ["Under the finger"] = "Bajo el dedo",
         ["Camera speed"] = "Velocidad de cámara", ["Hand"] = "Mano", ["Stick"] = "Stick", ["Right-handed"] = "Diestro", ["Left-handed"] = "Zurdo",
+        ["Pointer"] = "Puntero", ["Trackpad"] = "Trackpad",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Opciones", ["This game"] = "Este juego", ["last run"] = "última ejecución", ["Unpack it first, then add the folder or a .zip"] = "Descomprímelo primero y añade la carpeta o un .zip",
         ["Share log"] = "Compartir registro", ["Play once first"] = "Primero juega una vez", ["About"] = "Acerca de",
@@ -883,14 +892,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Software libre bajo la GNU GPL v3. Sin ninguna garantía.", ["swipe, stick or arrows to scroll"] = "desliza, usa el stick o las flechas", ["Add .zip…"] = "Añadir .zip…",
         ["No mods yet."] = "Todavía no hay mods.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Añade el .zip o la carpeta de un mod, o copia la carpeta del mod en", ["Add a mod's .zip or folder."] = "Añade el .zip o la carpeta de un mod.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Descomprime antes los .7z y .rar. El instalador de un mod (.exe) nunca se ejecuta.", ["Mods are experimental: a mod may not work."] = "Los mods son experimentales: puede que un mod no funcione.", ["Adding %@"] = "Añadiendo %@",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "El chip gráfico de este dispositivo no puede leer las texturas comprimidas del juego, así que el juego no puede funcionar aquí.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "1 archivo de %@ no está en una carpeta del juego (System, Maps, ...): descomprime el mod de modo que esas carpetas queden directamente en Mods/%@",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "%@ archivos de %@ no están en una carpeta del juego (System, Maps, ...): descomprime el mod de modo que esas carpetas queden directamente en Mods/%@",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "%@ y %@ tienen los dos %@: el juego usa el de %@ (más adelante en el orden)",
         ["%@ and 1 more file"] = "%@ y 1 archivo más",
         ["%@ and %@ more files"] = "%@ y %@ archivos más",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "La ranura %@ se guardó con otros mods: al cargarla, su nivel empieza de nuevo con el progreso que tenías al entrar.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Las ranuras %@ se guardaron con otros mods: al cargarlas, su nivel empieza de nuevo con el progreso que tenías al entrar.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "La ranura %@ se guardó con otros mods: al cargarla, su nivel puede empezar de nuevo con el progreso que tenías al entrar.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Las ranuras %@ se guardaron con otros mods: al cargarlas, su nivel puede empezar de nuevo con el progreso que tenías al entrar.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "La ranura %@ la guardó una versión anterior: no se carga con mods activados.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Las ranuras %@ las guardó una versión anterior: no se cargan con mods activados.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ se hizo para un motor de HP2 más reciente y no funciona en HPEngine",
@@ -936,6 +944,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Harry Potter y el Prisionero de Azkaban",
         ["Ready to play"] = "Listo para jugar", ["Playing"] = "Jugando", ["Playing…"] = "Jugando…", ["Play"] = "Jugar", ["New Game"] = "Nueva partida", ["Load Game"] = "Cargar partida",
         ["Loading Game"] = "Cargar partida", ["Start a NEW game by clicking on the slot you wish to use."] = "Para empezar una NUEVA partida, haz clic en la ranura que quieras usar.", ["Load a game by clicking on a previously used slot."] = "Para cargar una partida, haz clic en una ranura ya usada.", ["Empty"] = "Vacía", ["Used"] = "Usada", ["Are you sure you want to replace this game?"] = "¿Seguro que quieres reemplazar esta partida?", ["Replace Game"] = "Reemplazar partida", ["Yes"] = "Sí", ["No"] = "No", ["Not installed"] = "No instalado",
+        ["One language in this edition"] = "Un solo idioma en esta edición", ["Not for this game"] = "No es para este juego",
         ["Not in this build"] = "No incluido en esta versión",
         ["Language"] = "Idioma del juego", ["Game default"] = "Predeterminado del juego", ["Mods"] = "Mods", ["None"] = "Ninguno", ["%@ of %@ on"] = "%@ de %@ activados", ["Notes"] = "Notas",
         ["Start map"] = "Mapa inicial", ["Game (normal start)"] = "Juego (inicio normal)", ["Unavailable (%@)"] = "No disponible (%@)",
@@ -969,6 +978,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Abrir carpeta de partidas guardadas", ["Open Logs Folder"] = "Abrir carpeta de registros",
         ["Install Again from Other Files…"] = "Reinstalar desde otros archivos…", ["Change Game Folder…"] = "Cambiar carpeta del juego…",
         ["Reset Settings…"] = "Restablecer ajustes…", ["Reset Gamepad Bindings…"] = "Restablecer controles del mando…", ["Remove Game…"] = "Quitar juego…",
+        ["Saved games"] = "Partidas guardadas", ["Export saves…"] = "Exportar partidas…", ["Import saves…"] = "Importar partidas…", ["No saved games yet"] = "Aún no hay partidas guardadas", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "La exportación reúne las partidas guardadas de este juego en un archivo .zip. La importación las recupera, o trae partidas de HPEngine en un ordenador.", ["Saved games exported."] = "Partidas exportadas.", ["Saved games imported."] = "Partidas importadas.", ["This file has no saved games of this game."] = "Este archivo no tiene partidas de este juego.", ["This file was refused. Nothing was changed."] = "Este archivo se ha rechazado. No se ha cambiado nada.", ["The saved games could not be exported: %@"] = "No se han podido exportar las partidas: %@", ["The saved games could not be imported: %@"] = "No se han podido importar las partidas: %@", ["Replace saved games?"] = "¿Sustituir las partidas?", ["Saved games on this device in the same places will be replaced."] = "Las partidas de este dispositivo en los mismos huecos se sustituirán.", ["Replace"] = "Sustituir",
         ["Check for Updates"] = "Buscar actualizaciones", ["About HPEngine Launcher"] = "Acerca de HPEngine Launcher",
         ["Reset settings?"] = "¿Restablecer los ajustes?", ["Reset"] = "Restablecer", ["Remove"] = "Quitar",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "Los ajustes de vídeo, sonido y controles vuelven a los valores predeterminados del juego. Las partidas guardadas se conservan. Los archivos antiguos se mueven a HPEngineData/settings-backup.",
@@ -1066,6 +1076,7 @@ public static class Tr
         ["Jump"] = "Pular", ["Cast"] = "Feitiço", ["Menu"] = "Menu", ["Skip"] = "Pular cena", ["Boost"] = "Impulso", ["Brake"] = "Freio",
         ["Size"] = "Tamanho", ["Opacity"] = "Opacidade", ["Position"] = "Posição", ["On foot: %@"] = "A pé: %@", ["In place"] = "Fixo", ["Under the finger"] = "Sob o dedo",
         ["Camera speed"] = "Velocidade da câmera", ["Hand"] = "Mão", ["Stick"] = "Analógico", ["Right-handed"] = "Destro", ["Left-handed"] = "Canhoto",
+        ["Pointer"] = "Ponteiro", ["Trackpad"] = "Trackpad",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Opções", ["This game"] = "Este jogo", ["last run"] = "última execução", ["Unpack it first, then add the folder or a .zip"] = "Descompacte primeiro e depois adicione a pasta ou um .zip",
         ["Share log"] = "Compartilhar registro", ["Play once first"] = "Jogue uma vez antes", ["About"] = "Sobre",
@@ -1075,14 +1086,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Software livre sob a GNU GPL v3. Sem nenhuma garantia.", ["swipe, stick or arrows to scroll"] = "deslize, use o analógico ou as setas", ["Add .zip…"] = "Adicionar .zip…",
         ["No mods yet."] = "Ainda não há mods.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Adicione o .zip ou a pasta de um mod, ou copie a pasta do mod para", ["Add a mod's .zip or folder."] = "Adicione o .zip ou a pasta de um mod.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Descompacte antes os .7z e .rar. O instalador de um mod (.exe) nunca é executado.", ["Mods are experimental: a mod may not work."] = "Os mods são experimentais: um mod pode não funcionar.", ["Adding %@"] = "Adicionando %@",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "O chip gráfico deste aparelho não lê as texturas compactadas do jogo, por isso o jogo não funciona aqui.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "1 arquivo de %@ não está numa pasta do jogo (System, Maps, ...): descompacte o mod de forma que essas pastas fiquem direto em Mods/%@",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "%@ arquivos de %@ não estão numa pasta do jogo (System, Maps, ...): descompacte o mod de forma que essas pastas fiquem direto em Mods/%@",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "%@ e %@ têm ambos %@: o jogo usa o de %@ (mais adiante na ordem)",
         ["%@ and 1 more file"] = "%@ e mais 1 arquivo",
         ["%@ and %@ more files"] = "%@ e mais %@ arquivos",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "O slot %@ foi salvo com outros mods: ao carregá-lo, a fase recomeça com o progresso que você tinha ao entrar nela.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Os slots %@ foram salvos com outros mods: ao carregá-los, a fase recomeça com o progresso que você tinha ao entrar nela.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "O slot %@ foi salvo com outros mods: ao carregá-lo, a fase pode recomeçar com o progresso que você tinha ao entrar nela.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Os slots %@ foram salvos com outros mods: ao carregá-los, a fase pode recomeçar com o progresso que você tinha ao entrar nela.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "O slot %@ foi salvo por uma versão antiga: não carrega com mods ativados.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Os slots %@ foram salvos por uma versão antiga: não carregam com mods ativados.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ foi feito para um motor de HP2 mais novo e não funciona no HPEngine",
@@ -1128,6 +1138,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Harry Potter e o Prisioneiro de Azkaban",
         ["Ready to play"] = "Pronto para jogar", ["Playing"] = "Jogando", ["Playing…"] = "Jogando…", ["Play"] = "Jogar", ["New Game"] = "Novo jogo", ["Load Game"] = "Carregar jogo",
         ["Loading Game"] = "Carregar jogo", ["Start a NEW game by clicking on the slot you wish to use."] = "Para começar um NOVO jogo, clique no espaço que deseja usar.", ["Load a game by clicking on a previously used slot."] = "Para carregar um jogo, clique em um espaço já usado.", ["Empty"] = "Vazio", ["Used"] = "Usado", ["Are you sure you want to replace this game?"] = "Tem certeza de que deseja substituir este jogo?", ["Replace Game"] = "Substituir jogo", ["Yes"] = "Sim", ["No"] = "Não", ["Not installed"] = "Não instalado",
+        ["One language in this edition"] = "Um só idioma nesta edição", ["Not for this game"] = "Não para este jogo",
         ["Not in this build"] = "Não incluído nesta versão",
         ["Language"] = "Idioma do jogo", ["Game default"] = "Padrão do jogo", ["Mods"] = "Mods", ["None"] = "Nenhum", ["%@ of %@ on"] = "%@ de %@ ativados", ["Notes"] = "Observações",
         ["Start map"] = "Mapa inicial", ["Game (normal start)"] = "Jogo (início normal)", ["Unavailable (%@)"] = "Indisponível (%@)",
@@ -1161,6 +1172,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Abrir pasta de jogos salvos", ["Open Logs Folder"] = "Abrir pasta de registros",
         ["Install Again from Other Files…"] = "Reinstalar a partir de outros arquivos…", ["Change Game Folder…"] = "Alterar pasta do jogo…",
         ["Reset Settings…"] = "Redefinir configurações…", ["Reset Gamepad Bindings…"] = "Redefinir botões do controle…", ["Remove Game…"] = "Remover jogo…",
+        ["Saved games"] = "Jogos salvos", ["Export saves…"] = "Exportar jogos salvos…", ["Import saves…"] = "Importar jogos salvos…", ["No saved games yet"] = "Nenhum jogo salvo ainda", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "A exportação reúne os jogos salvos deste jogo em um arquivo .zip. A importação os traz de volta ou traz jogos salvos do HPEngine em um computador.", ["Saved games exported."] = "Jogos salvos exportados.", ["Saved games imported."] = "Jogos salvos importados.", ["This file has no saved games of this game."] = "Este arquivo não tem jogos salvos deste jogo.", ["This file was refused. Nothing was changed."] = "Este arquivo foi recusado. Nada foi alterado.", ["The saved games could not be exported: %@"] = "Não foi possível exportar os jogos salvos: %@", ["The saved games could not be imported: %@"] = "Não foi possível importar os jogos salvos: %@", ["Replace saved games?"] = "Substituir os jogos salvos?", ["Saved games on this device in the same places will be replaced."] = "Os jogos salvos deste aparelho nos mesmos lugares serão substituídos.", ["Replace"] = "Substituir",
         ["Check for Updates"] = "Verificar atualizações", ["About HPEngine Launcher"] = "Sobre o HPEngine Launcher",
         ["Reset settings?"] = "Redefinir as configurações?", ["Reset"] = "Redefinir", ["Remove"] = "Remover",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "As configurações de vídeo, som e controles voltam ao padrão do jogo. Os jogos salvos são mantidos. Os arquivos antigos são movidos para HPEngineData/settings-backup.",
@@ -1258,6 +1270,7 @@ public static class Tr
         ["Jump"] = "Skok", ["Cast"] = "Zaklęcie", ["Menu"] = "Menu", ["Skip"] = "Pomiń", ["Boost"] = "Przyspieszenie", ["Brake"] = "Hamulec",
         ["Size"] = "Rozmiar", ["Opacity"] = "Krycie", ["Position"] = "Położenie", ["On foot: %@"] = "Pieszo: %@", ["In place"] = "W miejscu", ["Under the finger"] = "Pod palcem",
         ["Camera speed"] = "Czułość kamery", ["Hand"] = "Ręka", ["Stick"] = "Drążek", ["Right-handed"] = "Praworęczny", ["Left-handed"] = "Leworęczny",
+        ["Pointer"] = "Wskaźnik", ["Trackpad"] = "Gładzik",
         // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
         ["Options"] = "Opcje", ["This game"] = "Ta gra", ["last run"] = "ostatnie uruchomienie", ["Unpack it first, then add the folder or a .zip"] = "Najpierw rozpakuj, potem dodaj folder lub .zip",
         ["Share log"] = "Udostępnij dziennik", ["Play once first"] = "Najpierw zagraj", ["About"] = "O programie",
@@ -1267,14 +1280,13 @@ public static class Tr
         ["Free software under the GNU GPL v3. It comes with no warranty."] = "Wolne oprogramowanie na licencji GNU GPL v3. Bez żadnej gwarancji.", ["swipe, stick or arrows to scroll"] = "przewijaj palcem, drążkiem lub strzałkami", ["Add .zip…"] = "Dodaj .zip…",
         ["No mods yet."] = "Nie ma jeszcze modów.", ["Add a mod's .zip or folder, or copy the mod's folder into"] = "Dodaj plik .zip lub folder moda albo skopiuj folder moda do", ["Add a mod's .zip or folder."] = "Dodaj plik .zip lub folder moda.",
         ["Unpack .7z and .rar first. A mod's installer (.exe) is never run."] = "Pliki .7z i .rar najpierw rozpakuj. Instalator moda (.exe) nigdy nie jest uruchamiany.", ["Mods are experimental: a mod may not work."] = "Mody są eksperymentalne: mod może nie działać.", ["Adding %@"] = "Dodawanie %@",
-        ["This device's graphics chip cannot read the game's compressed textures, so the game cannot run here."] = "Układ graficzny tego urządzenia nie odczytuje skompresowanych tekstur gry, więc gra tu nie zadziała.",
         ["1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "1 plik moda %@ nie leży w folderze gry (System, Maps, ...): rozpakuj mod tak, aby te foldery były bezpośrednio w Mods/%@",
         ["%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@"] = "Pliki poza folderami gry (System, Maps, ...): %@, mod %@. Rozpakuj mod tak, aby te foldery były bezpośrednio w Mods/%@",
         ["%@ and %@ both have %@: the game uses %@'s (later in the order)"] = "%@ i %@ mają ten sam plik %@: gra używa wersji z %@ (dalej w kolejności)",
         ["%@ and 1 more file"] = "%@ i jeszcze 1 plik",
         ["%@ and %@ more files"] = "%@ i jeszcze plików: %@",
-        ["Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it."] = "Zapis %@ powstał z innymi modami: po wczytaniu poziom zacznie się od nowa z postępem, który miałeś przy wejściu do niego.",
-        ["Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it."] = "Zapisy %@ powstały z innymi modami: po wczytaniu poziom zacznie się od nowa z postępem, który miałeś przy wejściu do niego.",
+        ["Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it."] = "Zapis %@ powstał z innymi modami: po wczytaniu poziom może zacząć się od nowa z postępem, który miałeś przy wejściu do niego.",
+        ["Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it."] = "Zapisy %@ powstały z innymi modami: po wczytaniu poziom może zacząć się od nowa z postępem, który miałeś przy wejściu do niego.",
         ["Slot %@ was saved by an older version: it does not load while mods are on."] = "Zapis %@ powstał w starszej wersji: nie wczyta się, gdy mody są włączone.",
         ["Slots %@ were saved by an older version: they do not load while mods are on."] = "Zapisy %@ powstały w starszej wersji: nie wczytają się, gdy mody są włączone.",
         ["%@ was made for a newer HP2 engine and does not run in HPEngine"] = "%@ powstał dla nowszego silnika HP2 i nie działa w HPEngine",
@@ -1320,6 +1332,7 @@ public static class Tr
         ["Harry Potter and the Prisoner of Azkaban"] = "Harry Potter i więzień Azkabanu",
         ["Ready to play"] = "Gotowe do gry", ["Playing"] = "Trwa gra", ["Playing…"] = "Trwa gra…", ["Play"] = "Graj", ["New Game"] = "Nowa gra", ["Load Game"] = "Wczytaj grę",
         ["Loading Game"] = "Wczytaj grę", ["Start a NEW game by clicking on the slot you wish to use."] = "Aby rozpocząć NOWĄ grę, kliknij miejsce zapisu, którego chcesz użyć.", ["Load a game by clicking on a previously used slot."] = "Aby wczytać grę, kliknij zajęte miejsce zapisu.", ["Empty"] = "Puste", ["Used"] = "Zajęte", ["Are you sure you want to replace this game?"] = "Czy na pewno chcesz zastąpić tę grę?", ["Replace Game"] = "Zastąp grę", ["Yes"] = "Tak", ["No"] = "Nie", ["Not installed"] = "Nie zainstalowano",
+        ["One language in this edition"] = "Jeden język w tym wydaniu", ["Not for this game"] = "Nie dla tej gry",
         ["Not in this build"] = "Brak w tej wersji",
         ["Language"] = "Język gry", ["Game default"] = "Domyślny w grze", ["Mods"] = "Mody", ["None"] = "Brak", ["%@ of %@ on"] = "włączono %@ z %@", ["Notes"] = "Uwagi",
         ["Start map"] = "Mapa startowa", ["Game (normal start)"] = "Gra (zwykły start)", ["Unavailable (%@)"] = "Niedostępne (%@)",
@@ -1353,6 +1366,7 @@ public static class Tr
         ["Open Saved Games Folder"] = "Otwórz folder zapisów", ["Open Logs Folder"] = "Otwórz folder dzienników",
         ["Install Again from Other Files…"] = "Zainstaluj ponownie z innych plików…", ["Change Game Folder…"] = "Zmień folder gry…",
         ["Reset Settings…"] = "Resetuj ustawienia…", ["Reset Gamepad Bindings…"] = "Resetuj przypisania pada…", ["Remove Game…"] = "Usuń grę…",
+        ["Saved games"] = "Zapisy gry", ["Export saves…"] = "Eksportuj zapisy…", ["Import saves…"] = "Importuj zapisy…", ["No saved games yet"] = "Nie ma jeszcze zapisów", ["Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer."] = "Eksport zapisuje stany tej gry w jednym pliku .zip. Import przywraca je albo przenosi zapisy z HPEngine na komputerze.", ["Saved games exported."] = "Zapisy wyeksportowane.", ["Saved games imported."] = "Zapisy zaimportowane.", ["This file has no saved games of this game."] = "W tym pliku nie ma zapisów tej gry.", ["This file was refused. Nothing was changed."] = "Ten plik został odrzucony. Nic nie zmieniono.", ["The saved games could not be exported: %@"] = "Nie udało się wyeksportować zapisów: %@", ["The saved games could not be imported: %@"] = "Nie udało się zaimportować zapisów: %@", ["Replace saved games?"] = "Zastąpić zapisy?", ["Saved games on this device in the same places will be replaced."] = "Zapisy na tym urządzeniu w tych samych miejscach zostaną zastąpione.", ["Replace"] = "Zastąp",
         ["Check for Updates"] = "Sprawdź aktualizacje", ["About HPEngine Launcher"] = "O programie HPEngine Launcher",
         ["Reset settings?"] = "Zresetować ustawienia?", ["Reset"] = "Resetuj", ["Remove"] = "Usuń",
         ["Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup."] = "Ustawienia obrazu, dźwięku i sterowania wrócą do domyślnych ustawień gry. Zapisy gry zostaną zachowane. Stare pliki zostaną przeniesione do HPEngineData/settings-backup.",
@@ -1465,8 +1479,8 @@ public static class Tr
     }
 }
 
-// The framed game shot (DECISIONS 2026-12-17 "Launcher redesign: direction A, a random game shot per tab"): each tab's set
-// (launcher/shots), one picked at random when the launcher opens and on every switch to the tab, never the one it showed last
+// The game shot behind the page (DECISIONS 2026-12-17 "a random game shot per tab", 2026-12-30 no frame): each tab's set
+// (launcher/shots/wide), one picked at random when the launcher opens and on every switch to the tab, never the one it showed last
 // when the set has another; then the slideshow (Next, Advances). MIRROR: launcher/Launcher.swift Shots (launcher/test_update.sh
 // compares --shots).
 public static class Shots
@@ -1490,6 +1504,61 @@ public static class Shots
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(3.5), Fade = TimeSpan.FromSeconds(0.6);
     public static string Next(int tab, string current) { var s = Sets[tab]; return s[(Array.IndexOf(s, current) + 1) % s.Length]; }
     public static bool Advances(bool visible, bool playing, bool subPage) => visible && !playing && !subPage;
+
+    // ── Where a picture stands (the phones' start screen and both desktop launchers) ──
+    // Each picture's pan per format (author 2026-12-30: plain cover, no zoom; only the place is chosen): the share of
+    // the picture's width and height that goes to the format's anchor on the screen, as far as cover allows. The
+    // numbers are the redesign's framing/fullscreen/frame.py best() at scale 1.0 over its hand-marked subject boxes.
+    // A phone's picture may also stand to the right of the screen's left edge (author 2026-12-30: "move it right so
+    // the centre is seen, cut nothing at the top"): as far as the column's fade is solid, which hides its edge; so the
+    // phone's X is the subject's own centre, not what cover alone would reach.
+    // The format is a bucket, not an interpolation: the tablet's arrangement takes Tablet; else a screen narrower than
+    // 1.975 (between 16:9 = 1.778 and a phone's 956 : 440 = 2.173) takes Wide, a longer one Phone.
+    public readonly record struct Pan(double X, double Y);
+    public readonly record struct Pans(Pan Phone, Pan Wide, Pan Tablet)
+    {
+        public Pans(double px, double py, double wx, double wy, double tx, double ty) : this(new(px, py), new(wx, wy), new(tx, ty)) { }
+    }
+    public static readonly Pan PhoneAnchor = new(0.769, 0.505), WideAnchor = new(0.748, 0.517), TabletAnchor = new(0.749, 0.322);
+    public static Pans PansOf(string name) => name switch
+    {
+        "hp1-great-staircase-hall" => new(0.455, 0.505, 0.455, 0.517, 0.454, 0.322),
+        "hp1-library" => new(0.360, 0.505, 0.360, 0.517, 0.423, 0.322),
+        "hp1-mirror-of-erised" => new(0.512, 0.505, 0.512, 0.517, 0.510, 0.322),
+        "hp1-norbert-charlie-moon" => new(0.827, 0.505, 0.827, 0.517, 0.829, 0.322),
+        "hp2-dueling-club" => new(0.500, 0.505, 0.500, 0.517, 0.502, 0.322),
+        "hp2-great-hall-students" => new(0.595, 0.505, 0.595, 0.517, 0.597, 0.322),
+        "hp2-lockhart-corridor" => new(0.578, 0.505, 0.578, 0.517, 0.553, 0.322),
+        "hp2-tom-riddle" => new(0.470, 0.505, 0.470, 0.517, 0.472, 0.322),
+        "hp3-boggart-dementor" => new(0.575, 0.505, 0.575, 0.517, 0.575, 0.322),
+        "hp3-castle-facade" => new(0.468, 0.505, 0.468, 0.517, 0.466, 0.322),
+        "hp3-express-viaduct" => new(0.705, 0.505, 0.705, 0.517, 0.706, 0.322),
+        "hp3-hagrid-buckbeak" => new(0.588, 0.505, 0.588, 0.517, 0.597, 0.322),
+        _ => new(0.5, 0.5, 0.5, 0.5, 0.5, 0.5),
+    };
+
+    // ── The desktop launchers' stage (author 2026-12-30: no frame, the picture over the whole window; as the phones') ──
+    // The page's column is 460 wide from 28 and the footer 37 high (3 of stripe). Over the picture, in this order: the left
+    // fade (the palette's Mid: solid to the column's middle, 0.8 at 20 before its end, clear 190 after it), the bottom fade
+    // (Bottom: from 0.6 of the height above the footer down to solid; solid under the footer), the top fade (Top: 0.88 at
+    // the edge, 0.70 at 54 and clear at 120; the phones' is straight to 110, which left the Settings button's words at 2.5 : 1
+    // over the library picture's bright wall, measured; now 5 : 1).
+    public const double ColumnX = 28, ColumnW = 460, FooterH = 37, SideSolid = ColumnX + ColumnW / 2, SideKnee = ColumnX + ColumnW - 20,
+        SideKneeAlpha = 0.8, SideEnd = ColumnX + ColumnW + 190, BottomFrom = 0.6, TopAlpha = 0.88, TopKnee = 54, TopKneeAlpha = 0.70, TopEnd = 120;
+    // The picture's light (author 2026-12-30: as the phones'): full on the game page, 0.45 under a sub-page; a game that is
+    // not installed: grey, 0.70 and 0.35. Under a sub-page Mid at PageVeil lies over the picture too, below the fades: a desktop
+    // page has text over its whole width, where 0.45 alone left 2.5 : 1 over white (measured; now 5.3 : 1, as the game page's).
+    public const double PageVeil = 0.56;
+    public static double Light(bool ready, bool subPage) => subPage ? (ready ? 0.45 : 0.35) : ready ? 1 : 0.70;
+    // The picture's rectangle in a w x h window: cover, no further zoom; its subject at WideAnchor as far as the picture's
+    // edges allow (its left edge may stand where the left fade is solid). iw x ih: the picture's size.
+    public static (double X, double Y, double W, double H) Place(string name, double w, double h, double iw, double ih)
+    {
+        double scale = Math.Max(w / iw, h / ih), pw = iw * scale, ph = ih * scale;
+        var pan = PansOf(name).Wide;
+        return (Math.Clamp(WideAnchor.X * w - pan.X * pw, Math.Min(0, w - pw), SideSolid), Math.Clamp(WideAnchor.Y * h - pan.Y * ph, Math.Min(0, h - ph), 0), pw, ph);
+    }
+
     public static List<string> Table()
     {
         var t = new List<string>();
@@ -1502,6 +1571,12 @@ public static class Shots
         }
         foreach (var v in new[] { false, true }) foreach (var p in new[] { false, true }) foreach (var sp in new[] { false, true })
             t.Add("advance visible=" + (v ? 1 : 0) + " playing=" + (p ? 1 : 0) + " subpage=" + (sp ? 1 : 0) + " -> " + (Advances(v, p, sp) ? 1 : 0));
+        // each picture's place in the window, in tenths: 960x600, and 1280x800 (a window manager that ignores the fixed size)
+        static string Tenth(double v) => ((long)Math.Floor(v * 10 + 0.5)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var n in Sets.SelectMany(s => s)) foreach (var (w, h) in new[] { (960, 600), (1280, 800) })
+        { var p = Place(n, w, h, 3840, 1620); t.Add($"place {n} {w}x{h} {Tenth(p.X)} {Tenth(p.Y)} {Tenth(p.W)} {Tenth(p.H)}"); }
+        t.Add("fades " + string.Join(" ", new[] { SideSolid, SideKnee, SideKneeAlpha * 100, SideEnd, BottomFrom * 100, TopAlpha * 100, TopKnee, TopKneeAlpha * 100, TopEnd, FooterH, PageVeil * 100 }.Select(Tenth)));
+        t.Add("light " + string.Join(" ", new[] { Light(true, false), Light(false, false), Light(true, true), Light(false, true) }.Select(v => Tenth(v * 100))));
         t.Add("interval " + Interval.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " fade " + Fade.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return t;
     }

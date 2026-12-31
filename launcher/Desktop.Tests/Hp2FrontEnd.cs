@@ -124,6 +124,7 @@ static partial class T
             Directory.CreateDirectory(Path.Combine(g, "System")); File.WriteAllText(Path.Combine(g, ".hp1-installed"), "edition=US 1.53: exact\n");
             Directory.CreateDirectory(Path.Combine(h2, "System"));
             File.WriteAllText(Path.Combine(h2, "System", "Engine.dll"), "x");
+            File.WriteAllText(Path.Combine(h2, "System", "hgame.u"), "x"); Directory.CreateDirectory(Path.Combine(h2, "Maps"));
             File.WriteAllText(Path.Combine(h2, "System", "default.ini"), "[Engine.Engine]\nLanguage=usa\n[Core.System]\nSavePath=../Save\n"
                 + "[Engine.GameEngine]\nUseSound=True\n[ALAudio.ALAudioSubsystem]\nSoundVolume=0.29\nMusicVolume=1.5\n"
                 + "[WinDrv.WindowsClient]\nWindowedViewportX=640\nWindowedViewportY=480\nStartupFullscreen=True\n");

@@ -66,6 +66,19 @@ namespace HPEngine.Packaging
             public override void WasCancelled(UIDocumentPickerViewController controller) => answer(null);
         }
 
+        // iOS plays none of these when its own switch (Settings, Sounds & Haptics, System Haptics) is off. The start screen's
+        // thread is the main thread. NOT RUN ON A REAL DEVICE.
+        UISelectionFeedbackGenerator _change;
+        UIImpactFeedbackGenerator _press;
+        UINotificationFeedbackGenerator _refused;
+        public override void Haptic(Tick tick)
+        {
+            if (tick == Tick.Change) (_change ??= new UISelectionFeedbackGenerator()).SelectionChanged();
+            else if (tick == Tick.Press) (_press ??= new UIImpactFeedbackGenerator(UIImpactFeedbackStyle.Light)).ImpactOccurred();
+            else if (tick == Tick.Refused) (_refused ??= new UINotificationFeedbackGenerator()).NotificationOccurred(UINotificationFeedbackType.Warning);
+        }
+        public override bool ReduceMotion => UIAccessibility.IsReduceMotionEnabled;
+
         // NSUserDefaults, where the touch layout is kept too (IosEntry.cs).
         public override IAppSettings Settings(string documents) => this;
         public string Get(string key) => NSUserDefaults.StandardUserDefaults.StringForKey(key);

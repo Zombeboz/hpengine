@@ -1,5 +1,5 @@
 // NOT ORIGINAL (DECISIONS 2026-12-28 "Phones: an in-engine start screen"): a JPEG reader for the start screen's pictures
-// (MobileShell.cs), the launcher's own launcher/shots/*.jpg as they are. The engine had no JPEG path and takes no library
+// (MobileShell.cs), the launchers' own launcher/shots/wide files as they are. The engine had no JPEG path and takes no library
 // for one: this reads what those files are (ITU T.81 Huffman JPEG, 8 bits, baseline or progressive, YCbCr or grey, any
 // sampling factors, restart intervals) and refuses anything else by name. Chroma is upsampled by repetition.
 // Checked against another decoder by tools/mobile/shell_check.py (the mean difference per channel).

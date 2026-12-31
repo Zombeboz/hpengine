@@ -22,6 +22,9 @@ namespace HPEngine.Input
         void BindGamepad(UEInput.GamepadRead read);
         // NOT ORIGINAL (iOS touch): a finger on a menu at a canvas position, down / moved (null) / up (Core UEInput.MenuTap).
         void MenuTap(float x, float y, bool? down);
+        // NOT ORIGINAL (TouchPointer=Trackpad): a finger's travel on a menu in canvas pixels (down null), or a press / release
+        // where the cursor stands (Core UEInput.MenuTrackpad).
+        void MenuTrackpad(float dx, float dy, bool? down);
         // UWindowsViewport::CauseInputEvent -> UEngine::InputEvent (Core UEInput.InputEvent).
         void CauseInput(string key, UEInput.InputAction action, float delta);
         // WM_CHAR -> UEngine::Key -> Console.KeyType (Core UELevelRuntime.ViewportCharInput).

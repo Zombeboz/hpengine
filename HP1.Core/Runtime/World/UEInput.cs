@@ -404,6 +404,7 @@ namespace HP1.UEScript
         {
             if (delta != -1f) { _pollDelta = delta; UpdateInput(interp, console, pawn, false); }   // _pollDelta: D-75 menu nav repeat, right stick rate
             ReadInput(interp, pawn, delta);
+            if (delta != -1f && UEGameProfile.Current.Game == UEEdition.Game.HP1) ReadTurnParts(pawn);   // UEInput.MouseTurn.cs (NOT ORIGINAL)
         }
 
         // UInput::ResetInput in full: the table and CPF_Input properties zeroed (ResetAll), then Viewport->UpdateInput(1)
@@ -422,6 +423,7 @@ namespace HP1.UEScript
         public void ResetAll(UEObject pawn)
         {
             _down.Clear();
+            _axisMouse = _axisPad = 0f;
             if (pawn?.Class is null) return;
             for (UClass c = pawn.Class; c is not null; c = UEInterpreter.CanonicalSuper(c))
                 foreach (UProperty p in c.EnumerateFields<UProperty>())
@@ -516,7 +518,10 @@ namespace HP1.UEScript
             // D-75: the device in use follows keyboard keys and the pad; the mouse (moves, clicks, wheel, trackpad) keeps it
             // (author 2026-11-13: a click on the Controls page in the pad view flipped it to the keyboard view).
             NoteDevice(IsMouseKey(key), action, delta);
+            bool turnAxis = action == InputAction.Axis && key == "MouseX" && pawn is not null && UEGameProfile.Current.Game == UEEdition.Game.HP1;
+            float axisWas = turnAxis ? pawn.GetF("aMouseX") : 0f;
             bool r = InputEventCore(interp, console, pawn, key, action, delta);
+            if (turnAxis) CountTurnAxis(pawn.GetF("aMouseX") - axisWas);   // UEInput.MouseTurn.cs (NOT ORIGINAL)
             // Author decision 2026-10-01 (not original; improvements list D-70): the mouse wheel scrolls an open combo list.
             // UWindow of this version has no wheel handler; the override runs after the wheel event went through the
             // console, from Core's own event path (A7 item 6), never from the frontend.

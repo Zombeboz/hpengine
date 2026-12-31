@@ -144,6 +144,65 @@ namespace HP1.Core
             _ => throw new NotSupportedException($"texture format {texf}: D3D format 0, the original stops (CreateTexture failed)"),
         };
 
+        public static bool IsDxt(int d3d) => d3d is D3DFMT_DXT1 or D3DFMT_DXT3 or D3DFMT_DXT5;
+
+        // The port's one DXT decoder (BC1 / BC2 / BC3 by the D3D format): a level's blocks into B, G, R, A bytes, rows of w
+        // texels, what a BC sampler returns for them (the 1-bit alpha of DXT1's three-colour blocks with colour 0, DXT3's
+        // 4-bit alpha x 17, DXT5's two interpolations). BC leaves the rounding to the GPU; this is Apple's (Metal, M3 Max),
+        // fitted on every endpoint pair and equal to it: endpoints by bit replication, then (a (64 - w) + b w + 32) >> 6
+        // with w the fraction of b in 64ths, rounded (DXT5's alpha alike in sevenths and fifths).
+        // NOT ORIGINAL uses: the bundled-font pages (UEHp3FrameHost) and the upload to a GPU without BC (hpengine,
+        // DECISIONS 2026-12-30). false: the data is shorter than the level's blocks. Allocates nothing.
+        public static bool DecodeDxt(int d3d, int w, int h, ReadOnlySpan<byte> d, Span<byte> o)
+        {
+            if (!IsDxt(d3d)) throw new ArgumentException($"not a DXT format: 0x{d3d:x}");
+            int bs = d3d == D3DFMT_DXT1 ? 8 : 16, p = 0;
+            Span<uint> col = stackalloc uint[4];
+            Span<byte> alpha = stackalloc byte[8];
+            for (int by = 0; by < (h + 3) / 4; by++)
+                for (int bx = 0; bx < (w + 3) / 4; bx++, p += bs)
+                {
+                    if (p + bs > d.Length) return false;
+                    int c = p + bs - 8;
+                    int c0 = d[c] | d[c + 1] << 8, c1 = d[c + 2] | d[c + 3] << 8;
+                    col[0] = Rgb565(c0); col[1] = Rgb565(c1);
+                    if (bs == 16 || c0 > c1) { col[2] = Mix(col[0], col[1], 21); col[3] = Mix(col[0], col[1], 43); }
+                    else { col[2] = Mix(col[0], col[1], 32); col[3] = 0; }
+                    ulong abits = 0;
+                    if (d3d == D3DFMT_DXT5)
+                    {
+                        alpha[0] = d[p]; alpha[1] = d[p + 1];
+                        int n = alpha[0] > alpha[1] ? 7 : 5;
+                        for (int i = 1; i < n; i++)
+                        {
+                            int wb = (i * 64 + n / 2) / n;
+                            alpha[i + 1] = (byte)((alpha[0] * (64 - wb) + alpha[1] * wb + 32) >> 6);
+                        }
+                        if (n == 5) { alpha[6] = 0; alpha[7] = 255; }
+                        for (int i = 0; i < 6; i++) abits |= (ulong)d[p + 2 + i] << (8 * i);
+                    }
+                    uint cbits = (uint)(d[c + 4] | d[c + 5] << 8 | d[c + 6] << 16 | d[c + 7] << 24);
+                    for (int t = 0; t < 16; t++)
+                    {
+                        int x = bx * 4 + (t & 3), y = by * 4 + (t >> 2);
+                        if (x >= w || y >= h) continue;
+                        uint v = col[(int)(cbits >> (2 * t) & 3)];
+                        byte a = d3d == D3DFMT_DXT5 ? alpha[(int)(abits >> (3 * t) & 7)]
+                            : d3d == D3DFMT_DXT3 ? (byte)(((d[p + t / 2] >> (4 * (t & 1))) & 15) * 17) : (byte)(v >> 24);
+                        int o4 = (y * w + x) * 4;
+                        o[o4] = (byte)v; o[o4 + 1] = (byte)(v >> 8); o[o4 + 2] = (byte)(v >> 16); o[o4 + 3] = a;
+                    }
+                }
+            return true;
+        }
+        static uint Rgb565(int v) { uint r = (uint)(v >> 11 & 31), g = (uint)(v >> 5 & 63), b = (uint)(v & 31); return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2) | 0xff000000u; }
+        static uint Mix(uint a, uint b, int wb)   // wb: b's share in 64ths
+        {
+            uint m = 0xff000000u;
+            for (int sh = 0; sh < 24; sh += 8) m |= (uint)((((a >> sh) & 0xff) * (64 - wb) + ((b >> sh) & 0xff) * wb + 32) >> 6) << sh;
+            return m;
+        }
+
         // The (source, asked) pairs FStaticTexture::GetTextureData writes nothing for: an asked format other than DXT1/3/5 that
         // differs from the source, except P8 and G16 asked as RGBA8 [HP3 Engine 0x1053ac75 -> 0x1053ad1d: source 0 and asked 5
         // converts, else 0x1053adb5: source 10 and asked 5 converts, else 0x1053acaf, the unload and return]. An asked DXT

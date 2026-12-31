@@ -67,7 +67,9 @@ namespace HP1.UEScript
         //    serializes ULevel::Actors as is (ULevelBase::Serialize: Num, Max, one object reference per slot), so an actor
         //    the shipped map holds in two slots (UEActorGraphLoader) is in two slots after the load too. Versions 1..5 wrote
         //    each actor once; their slots are the actor records in order.
-        const int SaveVersion = 6;
+        // 7: the MAP'S SHA-256 (32 bytes, MapHashOf) after the actor slots: a save of other scripts is loaded where it was
+        //    saved only on the same map file (UESaveScriptRule rule 5, D-95). Versions 1..6 do not have it.
+        const int SaveVersion = 7;
         // COMPATIBILITY ACROSS BUILDS (author decision): a save of ANY earlier format
         // version must load. Game bytecode and map data are immutable, so only this
         // record can break the format: every change to it bumps SaveVersion and adds a
@@ -464,6 +466,7 @@ namespace HP1.UEScript
                     var slots = Actors.Where(a => a is not null).ToList();
                     tw.Write(slots.Count);
                     foreach (UEObject a in slots) tw.Write(index[a]);
+                    tw.Write(MapHashOf(LoadedMapPath));                      // format 7
                 }
                 // Script packages (format 5).
                 w.Write(_saveDeps.Count);
@@ -688,12 +691,14 @@ namespace HP1.UEScript
         {
             public string Map; public List<string> Mods = new(); public List<(string Pkg, string Guid)> Deps;
             public long EntryTravelAt = -1;   // stream offset of the level-entry travel set (format 5), -1: none
+            public byte[] MapHash;            // format 7, null: none
         }
         // With a script check the scan also resolves, without creating anything, everything LoadSavedWorld resolves
         // against the current scripts: each object's class (the linker route, ResolveSavedClass — it may raise the
         // class's package, as the load itself would), its state node, its state frame (RestoreStateFrame on a scratch
         // object: state of the owner class, code offset at a token start), class values and package objects.
-        sealed class ScriptCheck { public string MapPath; public UEInterpreter Interp; }
+        // Collect instead of Interp: nothing is resolved, each object's record goes into the list for UESaveScriptRule.
+        sealed class ScriptCheck { public string MapPath; public UEInterpreter Interp; public List<UESaveScriptRule.SavedObject> Collect; }
 
         static SaveScan ScanSavedGame(byte[] data, ScriptCheck sc)
         {
@@ -706,8 +711,15 @@ namespace HP1.UEScript
         // the save fits; else the reason (LoadMapBadSave). The script record decides first (format 5: a package GUID
         // differs; formats 1..4: mods are on now), worded by the mod names; then the per-object resolution, which
         // also covers 1..4 saves loaded without mods on an install whose own packages changed.
+        // A GUID that differs is no longer the end of it (D-95, NOT ORIGINAL): with the host's file list (files) the save-time
+        // packages are read and UESaveScriptRule decides; `admitted` is then what LoadSavedWorld must apply. Equal GUIDs: none
+        // of that runs and no file is read. ruleLog: the rule's one line, for the journal.
         public static string SaveScriptMismatch(byte[] data, string mapPath, UEInterpreter interp, IReadOnlyList<string> mods)
+            => SaveScriptMismatch(data, mapPath, interp, mods, null, out _, out _);
+        internal static string SaveScriptMismatch(byte[] data, string mapPath, UEInterpreter interp, IReadOnlyList<string> mods,
+            IUEInstalledFiles files, out UESaveScriptRule.Admission admitted, out string ruleLog)
         {
+            admitted = null; ruleLog = null;
             mods ??= Array.Empty<string>();
             try
             {
@@ -722,6 +734,17 @@ namespace HP1.UEScript
                         if (now is null) { differs = $"script package {pkg} is not in the game"; break; }
                         if (now.GUID != guid) { differs = $"script package {pkg} differs"; break; }
                     }
+                // HP1 only: UESaveScriptRule's header says what HP2 lacks; there every difference restarts, as before.
+                if (differs is not null && scan.Deps is not null && files is not null && UEGameProfile.Current.Game == UEEdition.Game.HP1)
+                {
+                    long at = System.Diagnostics.Stopwatch.GetTimestamp();
+                    var objects = new List<UESaveScriptRule.SavedObject>();
+                    ScanSavedGame(data, new ScriptCheck { Collect = objects });
+                    admitted = UESaveScriptRule.Judge(files, mapPath, scan.Deps, scan.Mods, mods, scan.Map, scan.MapHash, objects, out string refusal);
+                    ruleLog = (admitted is null ? $"refused {refusal}" : $"admitted {admitted.Summary}")
+                        + $" ms={System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)} ({differs})";
+                    if (admitted is not null) differs = null;
+                }
                 if (differs is not null)
                 {
                     string head = ModsHead(scan.Mods, mods) ?? "saved with different game scripts";
@@ -730,7 +753,7 @@ namespace HP1.UEScript
                 ScanSavedGame(data, new ScriptCheck { MapPath = mapPath, Interp = interp });
                 return null;
             }
-            catch (InvalidDataException e) { return e.Message; }
+            catch (InvalidDataException e) { admitted = null; return e.Message; }
         }
 
         // How the save's mod names differ from the current ones; null: the same names (or none on both sides).
@@ -762,7 +785,9 @@ namespace HP1.UEScript
             {
                 string clsName = r.ReadString(), pkg = r.ReadString(); r.ReadBoolean(); string state = r.ReadString();
                 r.ReadSingle(); r.ReadSingle(); r.ReadBoolean();
-                UClass cls = sc is null ? null : UEActorGraphLoader.ResolveSavedClass(pkg, clsName, sc.MapPath);
+                UESaveScriptRule.SavedObject seen = sc?.Collect is null ? null : new() { Package = pkg, Class = clsName, State = state };
+                if (seen is not null) sc.Collect.Add(seen);
+                UClass cls = sc?.Interp is null ? null : UEActorGraphLoader.ResolveSavedClass(pkg, clsName, sc.MapPath);
                 if (cls is not null && state.Length > 0 && sc.Interp.FindState(cls, state) is null)
                     throw new InvalidDataException($"save: {clsName}#{i} is in state {state}, which class {pkg}.{clsName} does not have");
                 int dis = r.ReadInt32();
@@ -782,9 +807,11 @@ namespace HP1.UEScript
                     if (cls is not null)
                         sc.Interp.RestoreStateFrame(new UEObject { Class = cls, Interp = sc.Interp }, stName, stOwner, cursor, 0,
                             latent, 0f, null, cursorIsCodeOffset: ver >= 3);
+                    long vars = r.BaseStream.Position;
                     SkipProps(r, total, i, sc);
+                    if (seen is not null) { seen.FrameState = stName; seen.FrameOwner = stOwner; seen.Offset = cursor; seen.FrameVars = BitConverter.ToInt32(data, (int)vars) > 0; }
                 }
-                SkipProps(r, total, i, sc);
+                SkipProps(r, total, i, sc, seen?.Props);
             }
             var scan = new SaveScan { Map = map, Mods = headerMods };
             if (ver >= 5)
@@ -794,9 +821,10 @@ namespace HP1.UEScript
                 SkipEntryTravel(r);
             }
             if (ver >= 6) ReadActorSlots(r, actorCount);
+            if (ver >= 7 && (scan.MapHash = r.ReadBytes(32)).Length != 32) throw new InvalidDataException("the map hash is cut short");
             if (r.BaseStream.Position != r.BaseStream.Length)
                 throw new InvalidDataException($"{r.BaseStream.Length - r.BaseStream.Position} extra bytes after the "
-                    + (ver >= 6 ? "actor slots" : ver >= 5 ? "level-entry travel set" : "object table"));
+                    + (ver >= 7 ? "map hash" : ver >= 6 ? "actor slots" : ver >= 5 ? "level-entry travel set" : "object table"));
             return scan;
         }
 
@@ -832,11 +860,11 @@ namespace HP1.UEScript
             return list;
         }
 
-        static void SkipProps(BinaryReader r, int total, int owner, ScriptCheck sc)
+        static void SkipProps(BinaryReader r, int total, int owner, ScriptCheck sc, List<string> keys = null)
         {
             int n = r.ReadInt32();
             if (n < 0) throw new InvalidDataException($"#{owner}: properties < 0");
-            for (int i = 0; i < n; i++) { r.ReadString(); SkipValue(r, total, owner, sc); }
+            for (int i = 0; i < n; i++) { string key = r.ReadString(); keys?.Add(key); SkipValue(r, total, owner, sc); }
         }
 
         static void SkipValue(BinaryReader r, int total, int owner, ScriptCheck sc)
@@ -855,21 +883,21 @@ namespace HP1.UEScript
                 case V.Class:
                     {
                         string name = r.ReadString();
-                        if (sc is not null && UEClassRegistry.Shared.Find(name) is null)
+                        if (sc?.Interp is not null && UEClassRegistry.Shared.Find(name) is null)
                             throw new InvalidDataException($"save: #{owner}: class {name} not found");
                         return;
                     }
                 case V.PackageObject:
                     {
                         string path = r.ReadString();
-                        if (sc is not null && UEClassRegistry.Shared.FindExport(path) is null && UEClassRegistry.Shared.ResourceObjectRef(path) is null)
+                        if (sc?.Interp is not null && UEClassRegistry.Shared.FindExport(path) is null && UEClassRegistry.Shared.ResourceObjectRef(path) is null)
                             throw new InvalidDataException($"save: #{owner}: package object {path} not found");
                         return;
                     }
                 case V.ClassIn:
                     {
                         string pkg = r.ReadString(), name = r.ReadString();
-                        if (sc is not null) UEActorGraphLoader.ResolveSavedClass(pkg, name, sc.MapPath);
+                        if (sc?.Interp is not null) UEActorGraphLoader.ResolveSavedClass(pkg, name, sc.MapPath);
                         return;
                     }
                 case V.Vector: r.ReadSingle(); r.ReadSingle(); r.ReadSingle(); return;
@@ -913,7 +941,10 @@ namespace HP1.UEScript
         // World from a save: map geometry + objects from the file instead of
         // placed actors. Returns the placed records (ExportIndex>0) —
         // for the frontend's by-name index, like LoadWorld.
+        // admitted: a save of other scripts let in by UESaveScriptRule (D-95); null: the scripts are the save's own.
         public List<UEActorGraphLoader.ActorEntry> LoadSavedWorld(string mapPath, byte[] data, UEInterpreter interp)
+            => LoadSavedWorld(mapPath, data, interp, null);
+        internal List<UEActorGraphLoader.ActorEntry> LoadSavedWorld(string mapPath, byte[] data, UEInterpreter interp, UESaveScriptRule.Admission admitted)
         {
             if (interp is null) throw new ArgumentNullException(nameof(interp));
             _loadingSaveMapPath = mapPath;
@@ -985,6 +1016,7 @@ namespace HP1.UEScript
                         string stOwner = r.ReadString();
                         int cursor = r.ReadInt32();
                         ulong probe = r.ReadUInt64();
+                        if (admitted is not null) probe = admitted.Probe(pkg, clsName, state, probe);
                         LatentRunState latent = ver >= 3 ? LatentFromName(r.ReadString()) : LatentFromV2(r.ReadInt32());
                         float sleep = r.ReadSingle();
                         var vars = ReadProps(r, table, interp, $"{clsName}#{i}.StateFrame");
@@ -993,7 +1025,8 @@ namespace HP1.UEScript
                             cursorIsCodeOffset: ver >= 3);
                     }
                     var props = ReadProps(r, table, interp, $"{clsName}#{i}");
-                    foreach (var kv in props) table[i].Props.Put(kv.Key, kv.Value);
+                    if (admitted is null) foreach (var kv in props) table[i].Props.Put(kv.Key, kv.Value);
+                    else foreach (var kv in props) admitted.Put(table[i], pkg, clsName, kv.Key, kv.Value);
                     // After the properties: the frame's sleep slot writes LatentFloat (UEFrame.SleepTimeLeft); a save from
                     // before it became the property carries LatentFloat 0 in its properties and the remaining time here.
                     restoreFrame?.Invoke();
@@ -1004,7 +1037,10 @@ namespace HP1.UEScript
                 if (ver >= 5)
                 {
                     ReadDeps(r);
-                    _loadedEntryTravel = ReadEntryTravel(r, interp, mapPath, null);
+                    // Other scripts: a carried property the class no longer has is left out, as in a restart.
+                    List<string> gone = admitted is null ? null : new();
+                    _loadedEntryTravel = ReadEntryTravel(r, interp, mapPath, gone);
+                    if (gone is { Count: > 0 }) Log("loadgame_entry_travel_dropped " + string.Join("; ", gone));
                 }
                 int[] slots = ver >= 6 ? ReadActorSlots(r, actorCount) : Enumerable.Range(0, actorCount).ToArray();
                 // Which packages the load ITSELF brought up (the catalog only grows):
@@ -1487,11 +1523,13 @@ namespace HP1.UEScript
         }
 
         public UEObject LoadSavedWorldAndBootstrap(UEInterpreter interp, string mapPath, byte[] data, PlayWorldConfig cfg,
-            string urlMap = null)
+            string urlMap = null) => LoadSavedWorldAndBootstrap(interp, mapPath, data, cfg, urlMap, null);
+        internal UEObject LoadSavedWorldAndBootstrap(UEInterpreter interp, string mapPath, byte[] data, PlayWorldConfig cfg,
+            string urlMap, UESaveScriptRule.Admission admitted)
         {
             _loadUrlMap = urlMap;   // URL.Map of this LoadMap (the save's path): HP2's LoadPersistentActors takes it
             TeardownPlayWorld(interp);
-            LoadSavedWorld(mapPath, data, interp);
+            LoadSavedWorld(mapPath, data, interp, admitted);
             // The save package's exports are CreateExport'ed, and AParticleFX's constructor (CreateParticleList [HP1 0x103C1B70]
             // [HP2 0x103CF030]) makes the particle list of every emitter whose class default bDeleteMe ([this+0x28] & 0x200 /
             // HP2 0x400: AActor's first bool word, hp2_particles.md item 1) is false — both games; the save never carries the

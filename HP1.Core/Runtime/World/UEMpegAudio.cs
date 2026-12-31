@@ -143,6 +143,12 @@ namespace HP1.UEScript
             while (pos + 4 <= data.Length)
             {
                 uint h = (uint)(data[pos] << 24 | data[pos + 1] << 16 | data[pos + 2] << 8 | data[pos + 3]);
+                // Original: Engine.dll not exported: CMpegBase::ProcessHeader FUN_10452760 [HP1 0x10452760]
+                // A later header without the sync word returns -1; DecodeHeader FUN_104529c0 fails, FUN_10452c80
+                // returns -1, and FUN_104531e0 does not count that frame. FillBuffer (0x1037e65d) then sees a short
+                // read and finishes the stream, keeping the PCM already delivered. Indexing stops here the same way:
+                // trailing bytes after the last whole frame (padding, a truncated tail) are not a refusal of the sound.
+                if (offsets.Count > 0 && (h & 0xFFF00000u) != 0xFFF00000u) break;
                 var hd = UEMpegAudio.ParseHeader(h, offsets.Count, pos, what);
                 // Original: Engine.dll not exported: CMpegFilePlayer Open, frame decode, frame read [HP1 0x10453030, 0x10452C80, 0x104531E0]
                 // The stream's format is the first frame's: Open fixes the output frame size (+0x249c) and the rate Galaxy
@@ -229,6 +235,9 @@ namespace HP1.UEScript
         readonly long _lapBytes;     // bytes per lap (iEndPosn, or the decoder output when it ends first)
         readonly short[] _scratch;
         readonly short[] _one = new short[1];
+        // Grow-only buffers of Read / DecoderBytes: a voice asks every mix, a new array each time was garbage.
+        byte[] _readBytes = System.Array.Empty<byte>();
+        short[] _whole = System.Array.Empty<short>();
         long _pos;                   // bytes delivered in this lap (mPosn +0x28)
         int _decHi = -1;             // high byte of a decoder sample whose low byte ended the previous read
         int _outLo = -1;             // low byte of an output sample whose high byte comes from the next lap
@@ -282,7 +291,8 @@ namespace HP1.UEScript
             int whole = (n - done) / 2;
             if (whole > 0)
             {
-                var tmp = new short[whole];
+                if (_whole.Length < whole) _whole = new short[whole];
+                short[] tmp = _whole;
                 int got = _dec.Read(tmp, 0, whole);
                 Buffer.BlockCopy(tmp, 0, dst, off + done, 2 * got);
                 done += 2 * got;
@@ -318,7 +328,8 @@ namespace HP1.UEScript
         {
             int want = (int)Math.Min(2L * count - (_outLo >= 0 ? 1 : 0), _lapBytes - _pos);
             if (want <= 0) return 0;
-            var b = new byte[want + 1];
+            if (_readBytes.Length < want + 1) _readBytes = new byte[want + 1];
+            byte[] b = _readBytes;
             int k = 0;
             if (_outLo >= 0) { b[k++] = (byte)_outLo; _outLo = -1; }
             int got = DecoderBytes(b, k, want);
@@ -401,7 +412,8 @@ namespace HP1.UEScript
 
         internal static Header ParseHeader(uint h, int frame, int pos, string what)
         {
-            if ((h & 0xFFE00000u) != 0xFFE00000u)
+            // ProcessHeader [HP1 0x1045276b]: and eax, 0xfff00000 / cmp eax, 0xfff00000 - twelve bits of sync
+            if ((h & 0xFFF00000u) != 0xFFF00000u)
             {
                 if (frame == 0) throw new InvalidDataException($"{what}: mp2 without a sync word at the start (0x{h:x8})");
                 throw new InvalidDataException($"{what}: mp2 lost the sync word at byte {pos} after {frame} frames");

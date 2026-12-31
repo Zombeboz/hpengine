@@ -1,0 +1,19 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/white" />
+    <foreground>
+        <!-- Keep the top corners inside the 66dp safe circle of the 108dp layer. -->
+        <inset android:drawable="@drawable/shield" android:inset="22%" />
+    </foreground>
+    <monochrome>
+        <inset android:inset="25%">
+            <!-- A wider wand and one sparkle cut through the shield at launcher size. -->
+            <vector android:width="48dp" android:height="48dp"
+                android:viewportWidth="1024" android:viewportHeight="1024">
+                <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="
+                    M172,124 H852 C852,554 700,794 512,928 C324,794 172,554 172,124 Z
+                    M340,648 L406,708 642,406 600,364 Z
+                    M672,210 L700,292 782,320 700,348 672,430 644,348 562,320 644,292 Z" />
+            </vector>
+        </inset>
+    </monochrome>
+</adaptive-icon>

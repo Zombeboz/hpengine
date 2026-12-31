@@ -79,6 +79,7 @@ static partial class T
             File.WriteAllBytes(Path.Combine(g, "Mods", "Hp1Mod", "Maps", "New.unr"), new byte[] { 0xC1, 0x83, 0x2A, 0x9E, 126, 0 });   // HP1: no limit
             foreach (var d in new[] { "System", "Maps" }) Directory.CreateDirectory(Path.Combine(h2, d));
             File.WriteAllText(Path.Combine(h2, "System", "Engine.dll"), "x"); File.WriteAllText(Path.Combine(h2, "System", "Startup.int"), "[IDDIALOG_FrontEndPageMainMenu]\nIDC_NewGame=New Game\nIDC_LoadGame=Load Game\n");
+            File.WriteAllText(Path.Combine(h2, "System", "hgame.u"), "x"); Directory.CreateDirectory(Path.Combine(h2, "Maps"));
             File.WriteAllText(Path.Combine(h2, ".hp1-installed"), "edition=HP2 EN\n");
             var src = Path.Combine(tmp, "src", "Hp2Texture"); Directory.CreateDirectory(Path.Combine(src, "Textures")); File.WriteAllText(Path.Combine(src, "Textures", "X.utx"), "t");
             var w = new MainWindow(g, tmp, "0.1.0-beta", false); w.Show(); Dispatcher.UIThread.RunJobs();

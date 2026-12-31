@@ -169,15 +169,16 @@ slot v5_mods_in_order "B|A" 5 B A
 slot v5_no_mods "-" 5
 slot v4_legacy legacy 4
 slot v6_mods "A" 6 A
-slot v7_unknown unknown 7
+slot v7_mods "A" 7 A
+slot v8_unknown unknown 8
 printf 'garbage file' > "$T/one.hp1sav"; got=$("$L" --slot-mods "$T/one.hp1sav"); [ "$got" = unknown ] && ok "slot_mods_garbage_unknown" || bad "slot_mods_garbage_unknown: '$got'"
 head5 "$T/one.hp1sav" 5 Alpha; head -c 12 "$T/one.hp1sav" > "$T/cut.hp1sav"
 got=$("$L" --slot-mods "$T/cut.hp1sav"); [ "$got" = unknown ] && ok "slot_mods_truncated_unknown" || bad "slot_mods_truncated_unknown: '$got'"
 notice() {   # <name> <expected text, lines joined by '/'>
     got=$("$L" --mods-notice "$G" | paste -sd/ -); [ "$got" = "$2" ] && ok "mods_notice_$1" || bad "mods_notice_$1: want '$2', got '$got'"
 }
-R1="was saved with other mods: loading it restarts its level with the progress you had when you entered it."
-RN="were saved with other mods: loading them restarts their level with the progress you had when you entered it."
+R1="was saved with other mods: loading it may restart its level with the progress you had when you entered it."
+RN="were saved with other mods: loading them may restart their level with the progress you had when you entered it."
 inis A > "$G/HPEngineData/Mods.ini"; notice no_slots ""
 head5 "$G/Save/save0.hp1sav" 5 a; head5 "$G/Save/save99.hp1sav" 5; head5 "$G/Save/save6.hp1sav" 5
 notice same_mods_autosave_and_save6_ignored ""
@@ -189,6 +190,29 @@ notice legacy_with_mods_damaged_skipped "Slots 2, 3 and 5 $RN/Slot 4 was saved b
 inis > "$G/HPEngineData/Mods.ini"; notice no_mods_legacy_fine "Slots 1, 2 and 5 $RN"
 G="$T/notice2"; mkdir -p "$G/HPEngineData" "$G/Save"; inis A B > "$G/HPEngineData/Mods.ini"
 head5 "$G/Save/save0.hp1sav" 5 B A; head5 "$G/Save/save1.hp1sav" 5 a b; notice reordered "Slot 1 $R1"
+
+# Only the mods that can change the scripts count: a script package, or a map that defines a class. Same cases as
+# launcher/Desktop.Tests. pkg <file> <class index> <super>: a package head with one export (class: 0 and a super).
+G="$T/notice3"; mkdir -p "$G/System" "$G/HPEngineData" "$G/Save"
+printf '[Core.System]\nPaths=../System/*.u\nPaths=../Maps/*.unr\nPaths=../Textures/*.utx\n' > "$G/System/Default.ini"
+pkg() {
+    mkdir -p "$(dirname "$G/Mods/$1")"
+    python3 -I -c 'import struct,sys
+o=struct.pack("<I8i",0x9E2A83C1,76,0,0,0,1,36,0,0)+bytes([int(sys.argv[2]),int(sys.argv[3])])+struct.pack("<iBiB",0,1,0,0)
+open(sys.argv[1],"wb").write(o)' "$G/Mods/$1" "$2" "$3"
+}
+pkg Tex/Textures/T.utx 129 0; pkg Flat/F.utx 129 0; pkg Map/Maps/M.unr 129 0; pkg Deep/Deep-v1/System/D.u 0 129
+pkg Code/System/C.u 0 129; pkg FlatCode/C.u 0 129; pkg ClassMap/Maps/K.unr 0 129; mkdir -p "$G/Mods/Broken"; printf x > "$G/Mods/Broken/B.unr"
+scripts() {   # <name> <expected> <enabled, space separated> [saved mods...]
+    case_name=$1 want=$2; inis $3 > "$G/HPEngineData/Mods.ini"; shift 3; head5 "$G/Save/save0.hp1sav" 5 "$@"; notice "scripts_$case_name" "$want"
+}
+for m in Tex Flat Map Deep; do scripts "${m}_on" "" "$m"; scripts "${m}_off" "" "" "$m"; done
+for m in Code FlatCode ClassMap Broken Gone; do scripts "${m}_counts" "Slot 1 $R1" "" "$m"; done
+scripts mixed "Slot 1 $R1" "Tex Code" Tex
+scripts others_only "" "Tex Code" Code Map
+scripts order "Slot 1 $R1" "FlatCode Code" Code FlatCode
+head5 "$G/Save/save0.hp1sav" 4; inis Tex > "$G/HPEngineData/Mods.ini"
+notice scripts_legacy "Slot 1 was saved by an older version: it does not load while mods are on."
 
 # Mod problems (--mods-check <game dir>): an enabled mod without its folder blocks Play; files of a mod unpacked one level
 # too deep are counted (not in a game folder of the install). Same cases and texts as launcher/Desktop.Tests.
@@ -505,7 +529,12 @@ grep -qx 'error hp2Tab=0 hp1=- hp2=e2 launcher=- -> -' "$T/scopeswift" && grep -
     && grep -qx 'openlog run -> openlog/run/logs/run_20261117_100000.log' "$T/scopeswift" && grep -qx 'openlog console -> openlog/console/HPEngine.log' "$T/scopeswift" \
     && grep -qx 'openlog none -> openlog/none/logs' "$T/scopeswift" && grep -qx 'runlog now=run_20261117_090000.log before=run_20261117_090000.log -> -' "$T/scopeswift" \
     && ok banner_dismiss_and_open_log || bad banner_dismiss_and_open_log
-# HP3 tab (preview, Hp3Release): the folder check (System/ Maps/ in any case, System/hppoa.exe), the paths, the play arguments and
+# Which folder is an HP2 game folder the player may name: the macOS mirror answers as InstallRoot.IsHp2 (--hp2-folders).
+mkdir -p "$T/hp2dirs_s" "$T/hp2dirs_o"; "$L" --hp2-folders "$T/hp2dirs_s" > "$T/hp2dirswift"; DT --hp2-folders "$T/hp2dirs_o" > "$T/hp2dirowner"
+cmp -s "$T/hp2dirswift" "$T/hp2dirowner" && grep -qx 'hp2 folder rus -> ok' "$T/hp2dirswift" && grep -qx 'hp2 folder hp1 -> refused' "$T/hp2dirswift" \
+    && ok hp2_folders_as_owner || { bad hp2_folders_as_owner; diff "$T/hp2dirswift" "$T/hp2dirowner" | head -8; }
+
+# HP3 tab (preview, Hp3Release): the folder check (System/ Maps/ in any case, System/kwGame.u), the paths, the play arguments and
 # the banner with its × mirror Hp3Scope (hpengine/packaging/LauncherPlay.cs) (--hp3-scope on separate fresh folders: paths print relative, so byte-equal).
 mkdir -p "$T/hp3scope_s" "$T/hp3scope_o"; "$L" --hp3-scope "$T/hp3scope_s" > "$T/hp3swift"; DT --hp3-scope "$T/hp3scope_o" > "$T/hp3owner"
 cmp -s "$T/hp3swift" "$T/hp3owner" && [ "$(wc -l < "$T/hp3swift" | tr -d ' ')" = 11 ] && grep -qx 'hp3 folder lower -> ok' "$T/hp3swift" && grep -qx 'hp3 folder hp1 -> refused' "$T/hp3swift" \
@@ -513,9 +542,9 @@ cmp -s "$T/hp3swift" "$T/hp3owner" && [ "$(wc -l < "$T/hp3swift" | tr -d ' ')" =
 # The launcher redesign (DECISIONS 2026-12-17, direction A): the shot sets and picks with the slideshow's order, gate and
 # timing (Shots, 2026-12-18), the UI tables English -> each UI
 # language with the plurals (Tr, DECISIONS 2026-12-18) mirror launcher/Desktop Tr.cs, every language with every key and the
-# same %@ count (no "missing" / "args" line); every shot of the sets loads from the bundled resources (launcher/shots).
+# same %@ count (no "missing" / "args" line); every shot of the sets loads from the bundled resources (launcher/shots/wide).
 "$L" --shots > "$T/shotsswift"; DT --shots > "$T/shotsowner"
-cmp -s "$T/shotsswift" "$T/shotsowner" && [ "$(grep -c '^pick' "$T/shotsswift")" = 15 ] && [ "$(grep -c '^next' "$T/shotsswift")" = 12 ] \
+cmp -s "$T/shotsswift" "$T/shotsowner" && [ "$(grep -c '^pick' "$T/shotsswift")" = 15 ] && [ "$(grep -c '^next' "$T/shotsswift")" = 12 ] && [ "$(grep -c '^place' "$T/shotsswift")" = 24 ] \
     && grep -qx 'next 1 hp1-norbert-charlie-moon -> hp1-mirror-of-erised' "$T/shotsswift" && [ "$(grep -c -- '-> 1$' "$T/shotsswift")" = 1 ] \
     && grep -qx 'advance visible=1 playing=0 subpage=0 -> 1' "$T/shotsswift" && grep -qx 'interval 3.5 fade 0.6' "$T/shotsswift" && ok shots_as_owner || { bad shots_as_owner; diff "$T/shotsswift" "$T/shotsowner" | head -5; }
 "$L" --ui-strings > "$T/uiswift"; DT --ui-strings > "$T/uiowner"
@@ -581,7 +610,7 @@ po=$(SETUPDLL --data pending "$I/app" "$I/profile/HPEngine" | tail -1)
     && [ "$("$L" --data-interrupted "$I/app" "$I/profile/HPEngine" /usr/bin/false)" = none ] && ok data_interrupted_remove_copy || bad data_interrupted_remove_copy
 "$L" --data-texts > "$T/dtswift"; DT --data-texts > "$T/dtowner"
 cmp -s "$T/dtswift" "$T/dtowner" && grep -qx 'size 3865470566	3.6 GB' "$T/dtswift" && [ "$(grep -c '^error ' "$T/dtswift")" = 12 ] && ok data_texts_as_owner || { bad data_texts_as_owner; diff "$T/dtswift" "$T/dtowner" | head -5; }
-mkdir -p "$T/res/shots"; cp "$HERE"/shots/*.jpg "$T/res/shots/"
+mkdir -p "$T/res/shots"; cp "$HERE"/shots/wide/*.jpg "$T/res/shots/"
 n=$(HPENGINE_LAUNCHER_RESOURCES="$T/res" "$L" --shot-files | grep -c ' ok$')
 [ "$n" = 12 ] && ok "shot_files ($n bundled shots load)" || { bad "shot_files: $n of 12 load"; HPENGINE_LAUNCHER_RESOURCES="$T/res" "$L" --shot-files | grep -v ' ok$' | head -3; }
 # Architecture lock (source text, CLAUDE.md §5: not proof of activation; macOS activation cannot be checked without a

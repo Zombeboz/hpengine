@@ -79,6 +79,10 @@ spell patterns of Harry Potter 1; nothing is drawn on the screen and the gamepad
 turns it off). Without a gamepad add `--touch-controls`: the on-screen controls then appear after the first touch. No SDL
 environment variable is needed.
 
+If the finger hides what you point at (the wand in the spell lessons), set `TouchPointer=Trackpad` under `[HPEngine]` in
+`<game folder>/HPEngineData/Default.ini`: a finger then moves the pointer from where it stands, and a pad button clicks
+(see [Controls and settings](settings.md)).
+
 ## Without the launcher: Harry Potter 2 and 3
 
 ```sh

@@ -164,7 +164,9 @@ namespace HP1.UEScript
         //   41 — WorldFrame.DuelIcons (NOT ORIGINAL, touch controls, author 2026-12-29): the spell selector's pictures.
         //   42 — WorldFrame.LessonArrows (NOT ORIGINAL, touch controls, author 2026-12-30): HP2's spell lesson reads the
         //        direction keys now; the touch controls show four arrow buttons.
-        public const int Version = 42;
+        //   43 — WorldFrame.MenuExit (NOT ORIGINAL, phone touch controls, author 2026-12-30): the menu on the screen needs
+        //        no Escape key; the phones' Menu button is then not shown.
+        public const int Version = 43;
 
         // Contract types. The order is fixed — it is also the print order.
         public static readonly Type[] Types =
@@ -915,6 +917,9 @@ namespace HP1.UEScript
             { "WorldFrame.DuelSpells", new ContractField(ContractFieldKind.Presentation,
                 "WorldFrameProjector.ProjectDuelSpells", "NOT ORIGINAL (touch controls, author 2026-12-29): HP2, the viewport actor has bInDuelingMode and not bDuelIsOver: bit k = harry.DuelSpells[k] is set (0 Rictusempra, 1 Mimblewimble, 2 Expelliarmus; hgame.harry.HandleDuelPlayerInput picks without any other test); 0 otherwise", "hpengine TouchControls.AppendOverlay",
                 ContractFieldStatus.Consumed, "hpengine TouchControls (the three duel spell buttons replace Jump and Cast while it is not 0)") },
+            { "WorldFrame.MenuExit", new ContractField(ContractFieldKind.Presentation,
+                "WorldFrameProjector.ProjectMenuExit", "NOT ORIGINAL (phone touch controls, author 2026-12-30): the console's UWindow is up (UEInput.MenuActive) and the screen needs no Escape: a modal window, or HPConsole.menuBook's page with a way out of its own (HP1: splash, MainPage, StoryBookPage, QuidMatchPage, FEBook.BackPageButton shown, not the end-game folio; HP2: MainPage shown, or the page's BackPageButton shown)", "hpengine TouchControls.AppendOverlay",
+                ContractFieldStatus.Consumed, "hpengine TouchControls (a phone's Menu button is not drawn and takes no finger)") },
             { "WorldFrame.Loading", new ContractField(ContractFieldKind.Presentation,
                 "UELevelRuntime.RunLoadMapFade / UEWorldFrameProducer.BuildLevelInfoFrame", "NOT ORIGINAL (touch controls, author 2026-12-29): the frame is a Draw from inside LoadMap (its fade, HP2's LEVACT_Loading frame, HP1's DrawLevelInfo screen): the level does not tick and no input is read until the load ends", "hpengine TouchControls.UpdateContext",
                 ContractFieldStatus.Consumed, "hpengine TouchControls (no on-screen control is drawn, every finger is let go)") },

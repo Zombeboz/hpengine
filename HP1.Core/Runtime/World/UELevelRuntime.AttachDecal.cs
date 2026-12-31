@@ -221,6 +221,7 @@ namespace HP1.UEScript
             UEObject any = Actors.FirstOrDefault(a => a is not null)
                 ?? throw new InvalidOperationException("SnapshotDecalsFrom: the level has no actors");
             UEOcclusionWorld w = OcclusionWorld(interp, any);
+            w.SkyWalls = null;   // a probe of the original's walk
             w.ShowFlags = showFlags; w.RendMap = rendMap;
             if (spanBased is not null) w.SpanBased = spanBased;
             var occ = new UEOcclusion();

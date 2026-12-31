@@ -11,17 +11,21 @@ namespace HP1.UEScript
     // are verified against shipped (checked against the real bodies); this only applies them:
     //   * face: the tracker surface the caller hands SetupForSurf (UEMoverLightmaps.TrackerFace, Render.dll
     //     0x10b25c84..0x10b25d42) — ABrush::BuildCoords + FPoly::Transform of the brush polygon, any MainScale/PostScale/sheer;
-    //   * seed — ambient of the mover's CURRENT zone; no shadow mask (NoShadowMask, as in shipped);
+    //   * seed — ambient of the zone the face is DRAWN through (draw record +0x34, 0x10b079d7 -> 0x10b08c09, before the branch
+    //     on the mover flag: the level branch's rule), not of the mover's own zone; no shadow mask (NoShadowMask, as in shipped);
+    //     a face not drawn this frame gets no tile, as SetupForSurf never runs for it;
     //   * tile — same format as level lightmaps (LevelSurfLightmapRuntime.Tile); tile zone = atlas slot zone.
-    // A mover is recomputed only when its pose/leaf/zone/leaf lights or a light's per-frame effect changes.
+    // A face is recomputed only when the mover's pose/leaf/leaf lights, the drawn zone or a light's per-frame effect changes.
+    // A face drawn through several zones of different ambients in one frame gets one of them (per-fragment pieces are not
+    // ported, B12): the zone it already shows while that one is drawn, else the first drawn (SpanningLightmaps).
     // Dynamic lights: the draw record's +0x48 list = URender::SurfLights of the face's tracker surface (UEOcclusion
     // FilterLight, via UEWorldFrameProducer.SurfDynamicLights), each element whose bSpecialLit equals the mover's
     // (0x10b07b38-0x10b07b49) through thunk(mover, light) — the mover itself rejected, the rest category 2 (R:19905-19909);
     // after the leaf records, in list order. With no mover leaf (iLeaf == -1) the whole branch is skipped.
     public sealed class MoverMode3Lightmaps
     {
-        sealed class Face { public int LightMap, Zone, TrackerSurf; public SurfLightmap.Map Map; }
-        sealed class Entry { public UEObject Actor; public List<Face> Faces = new(); public ulong Key; }
+        sealed class Face { public int LightMap, Zone, TrackerSurf, SeedZone = -1; public SurfLightmap.Map Map; public ulong Key; }
+        sealed class Entry { public UEObject Actor; public List<Face> Faces = new(); }
 
         readonly UELevelRuntime _rt;
         readonly List<Entry> _movers = new();
@@ -32,6 +36,7 @@ namespace HP1.UEScript
         readonly List<MoverMode3.LightIn> _all = new();   // leaf, then dynamic — shipped record order
         public int Movers => _movers.Count;
         public int TilesBuilt { get; private set; }
+        public int SpanningLightmaps { get; private set; }
         public int DynamicApplied { get; private set; }   // accepted faces × dynamic lights, cumulative
 
         public MoverMode3Lightmaps(UELevelRuntime rt, UEMoverGeometry geo, Func<UEObject, int, int> trackerSurfOf)
@@ -60,14 +65,16 @@ namespace HP1.UEScript
             }
         }
 
-        // Tiles of this frame (changed movers only). The list is owned by this object until the next call.
+        // Tiles of this frame (changed faces only). drawnZones — tracker surface -> the zones its fragments were drawn through
+        // in this frame's tree (UEMoverLightmaps.CollectDrawn). The list is owned by this object until the next call.
         // Original: Render.dll not exported: FUN_10b077f0 FLightManager::SetupForSurf [HP1 0x10B077F0] — slot 3 of the FLightManager vtable 0x10b386d4 (unwind string "FLightManager::SetupForSurf") (the mover branch 0x10b07a52..0x10b07b4f)
         public IReadOnlyList<LevelSurfLightmapRuntime.Tile> Update(WorldFrame frame, SurfLightmap.FrameFx fx,
-                                                                    IReadOnlyDictionary<int, int[]> surfDyn)
+                                                                    IReadOnlyDictionary<int, int[]> surfDyn,
+                                                                    IReadOnlyDictionary<int, List<int>> drawnZones)
         {
             _out.Clear();
             StaticGeometry level = _rt.LatestWorldStatic?.Geometry;
-            if (frame is null || level is null || _movers.Count == 0) return _out;
+            if (frame is null || level is null || _movers.Count == 0 || drawnZones.Count == 0) return _out;
             ReadOnlySpan<ActorSnapshot> actors = frame.ActorSpan;
             FrameActorIndex index = FrameActorIndex.Of(frame.Actors);
             _byId.Clear();
@@ -110,14 +117,16 @@ namespace HP1.UEScript
                     faceDyn.Add((from, _all.Count - from));
                 }
                 ulong key = KeyOf(in me, fx, frame.Tick);
-                if (key == e.Key) continue;
-                e.Key = key;
-                (int h, int s, int b) amb = _rt.ZoneAmbientHSB(me.ZoneNumber);
-                UEVector seed = SurfLightmap.AmbientSeed(amb.h, amb.s, amb.b);
                 for (int fi = 0; fi < e.Faces.Count; fi++)
                 {
                     Face f = e.Faces[fi];
-                    if (f.TrackerSurf < 0 || _rt.Bsp?.Tracker is null) continue;   // not in the level model: never drawn
+                    if (!drawnZones.TryGetValue(f.TrackerSurf, out List<int> zones) || zones.Count == 0) continue;
+                    int zone = zones.Contains(f.SeedZone) ? f.SeedZone : zones[0];
+                    (int h, int s, int b) amb = _rt.ZoneAmbientHSB(zone);
+                    foreach (int z in zones) if (_rt.ZoneAmbientHSB(z) != amb) { SpanningLightmaps++; break; }
+                    if (key == f.Key && zone == f.SeedZone) continue;
+                    f.Key = key; f.SeedZone = zone;
+                    UEVector seed = SurfLightmap.AmbientSeed(amb.h, amb.s, amb.b);
                     SurfLightmap.Surface sf = UEMoverLightmaps.TrackerFace(_rt.Bsp, f.TrackerSurf);
                     int rs = 0, rsp = 0, c3 = 0, rd = 0;
                     MoverMode3.Select(_leaf, in sf.B, in sf.N, specialLit,
@@ -148,7 +157,7 @@ namespace HP1.UEScript
             void F(float f) => Mix((uint)BitConverter.SingleToInt32Bits(f));
             F(me.Location.x); F(me.Location.y); F(me.Location.z);
             Mix((uint)me.Rotation.Pitch); Mix((uint)me.Rotation.Yaw); Mix((uint)me.Rotation.Roll);
-            Mix((uint)me.Leaf); Mix((uint)me.ZoneNumber); Mix(me.Light.SpecialLit ? 1u : 0u);
+            Mix((uint)me.Leaf); Mix(me.Light.SpecialLit ? 1u : 0u);
             if (fx != null) F(fx.LevelBrightness);
             bool frameDep = false;
             foreach (MoverMode3.LightIn l in _all)

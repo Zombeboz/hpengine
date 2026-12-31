@@ -79,15 +79,20 @@ final class LineReader: @unchecked Sendable {
   @Published var modsOpen = false   // the Mods page in place of the selected tab's game page
   var stateTabInstalled: Bool?   // --render-states only: the HP2 / HP3 tab's copy installed or not, without reading the disk
   @Published var settingsOpen = false   // the Settings page (the Menu before the redesign) in place of the tab's page
-  @Published var shots = (0...2).map { Shots.random($0) }   // each tab's framed shot (Shots)
+  @Published var shots = (0...2).map { Shots.random($0) }   // each tab's shot (Shots)
+  var shotTurn = 0                  // counts the slideshow's changes: the older picture lies over the newer one while it fades out
   var shotSince = Date()   // when the shown shot appeared, or the slideshow's last pause (shotTick)
   // One slideshow tick at now (Shots): the shown tab's shot advances to the next of its set when it has shown for Shots.interval
   // while the slideshow runs (the window seen, no game, the game page); a pause restarts the interval. True: it advanced.
   // As launcher/Desktop/MainWindow.cs ShotTick.
+  // The selected tab's game is there (installed, or the player's own folder): else its picture is grey (Shots.light).
+  var tabReady: Bool { hp3Tab ? hp3RootPath != nil : hp2Tab ? hp2RootPath != nil : installed }
   func shotTick(_ now: Date, visible: Bool, subPage: Bool) -> Bool {
     guard Shots.advances(visible: visible, playing: playing, subPage: subPage) else { shotSince = now; return false }
     guard now.timeIntervalSince(shotSince) >= Shots.interval else { return false }
-    shotSince = now; shots[tabIndex] = Shots.next(tabIndex, shots[tabIndex])
+    let next = Shots.next(tabIndex, shots[tabIndex])
+    _ = Shots.image(next, grey: !tabReady)   // decoded before the fade starts
+    shotSince = now; shotTurn += 1; shots[tabIndex] = next
     return true
   }
   @Published var tabLanguageVersion = 0   // bumped by an HP2/HP3 language choice (the row reads the disk)
@@ -859,9 +864,10 @@ final class LineReader: @unchecked Sendable {
   nonisolated static func child(_ dir: URL, _ name: String, dir wantDir: Bool) -> URL? {
     entries(dir).first { $0.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame && isDir($0) == wantDir }
   }
-  nonisolated static func placedFiles(game: URL, ini: URL? = nil) -> [(mod: String, rels: [String])]? {
+  // names: these mods instead of the enabled ones.
+  nonisolated static func placedFiles(game: URL, ini: URL? = nil, names: [String]? = nil) -> [(mod: String, rels: [String])]? {
     let fm = FileManager.default
-    let mods = modList(game: game, ini: ini).filter(\.enabled)
+    let mods = names ?? modList(game: game, ini: ini).filter(\.enabled).map(\.name)
     if mods.isEmpty { return [] }
     // extension (lower case, with the dot) -> game directory, for flat files; nil: no Default.ini
     var flatDirs: [String: String]?
@@ -883,7 +889,8 @@ final class LineReader: @unchecked Sendable {
     var placed: [(mod: String, rels: [String])] = []
     for m in mods {
       var rels: [String] = []
-      for e in entries(game.appendingPathComponent("Mods").appendingPathComponent(m.name)) {
+      guard let folder = child(game.appendingPathComponent("Mods"), m, dir: true) else { return nil }
+      for e in entries(folder) {
         if isDir(e) {
           for case let f as URL in fm.enumerator(at: e, includingPropertiesForKeys: [.isRegularFileKey]) ?? FileManager.DirectoryEnumerator()
           where ((try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false) && !f.lastPathComponent.hasPrefix(".") {
@@ -896,9 +903,60 @@ final class LineReader: @unchecked Sendable {
         }
       }
       if rels.isEmpty { return nil }
-      placed.append((m.name, rels))
+      placed.append((m, rels))
     }
     return placed
+  }
+
+  // Whether the mod can change what a save's script check compares: it places a script package System/<name>.u
+  // (<name>.<lang>_u), or a map Maps/<name>.unr that defines a class. Unknown (no folder, cannot be placed, unreadable):
+  // true. MIRRORS ModOverlay.ChangesScripts (the owner).
+  nonisolated static func changesScripts(game: URL, mod: String) -> Bool {
+    guard let rels = placedFiles(game: game, names: [mod])?.first?.rels,
+          let folder = child(game.appendingPathComponent("Mods"), mod, dir: true) else { return true }
+    for rel in rels {
+      let p = rel.lowercased().components(separatedBy: "/")
+      guard p.count == 2 else { continue }
+      let ext = (p[1] as NSString).pathExtension
+      if p[0] == "system" && (ext == "u" || ext.hasSuffix("_u")) { return true }
+      guard p[0] == "maps" && (ext == "unr" || ext.hasSuffix("_unr")) else { continue }
+      // a file of a subfolder lies at its game path, a flat one by its name
+      let files = [rel, (rel as NSString).lastPathComponent].map { folder.appendingPathComponent($0) }
+        .filter { FileManager.default.fileExists(atPath: $0.path) }
+      if files.isEmpty || files.contains(where: { definesClass($0) != false }) { return true }
+    }
+    return false
+  }
+  // Whether the package's export table has a class (class index 0, with a super class); nil: not a package or cut short.
+  nonisolated static func definesClass(_ file: URL) -> Bool? {
+    guard let b = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+    var p = 0
+    func byte() -> Int? {
+      guard p >= 0, p < b.count else { return nil }
+      defer { p += 1 }
+      return Int(b[b.startIndex + p])
+    }
+    func i32() -> Int? {
+      var v: UInt32 = 0
+      for i in 0..<4 { guard let c = byte() else { return nil }; v |= UInt32(c) << (8 * i) }
+      return Int(Int32(bitPattern: v))
+    }
+    func index() -> Int? {   // FCompactIndex
+      guard let first = byte() else { return nil }
+      var v = first & 0x3f, shift = 6, more = first & 0x40 != 0
+      while more && shift < 32 { guard let c = byte() else { return nil }; v |= (c & 0x7f) << shift; shift += 7; more = c & 0x80 != 0 }
+      return first & 0x80 != 0 ? -v : v
+    }
+    guard i32() == Int(Int32(bitPattern: 0x9E2A_83C1)) else { return nil }
+    p = 20
+    guard let count = i32(), let offset = i32(), offset >= 0 else { return nil }
+    p = offset
+    for _ in 0..<max(count, 0) {
+      guard let cls = index(), let sup = index(), i32() != nil, index() != nil, i32() != nil, let size = index() else { return nil }
+      if size > 0 && index() == nil { return nil }
+      if cls == 0 && sup != 0 { return true }
+    }
+    return false
   }
 
   nonisolated static func addedMaps(game: URL) -> [StartMap] {
@@ -1034,7 +1092,9 @@ final class LineReader: @unchecked Sendable {
   // save99 is not a slot. The mod names are read from the save itself, without the engine (HP1.Core UELevelRuntime.SaveGame.cs,
   // format 5): string "HP1SAV" (BinaryWriter: 7-bit length + UTF-8), int32 version, int32 count, count strings, in order.
   // Versions 1..4 carry none: saved without mods, and the game refuses such a save while mods are on (no level-entry progress
-  // to restart with). A file that does not read (damaged, newer version) is unknown: no line. Same rules as
+  // to restart with). A file that does not read (damaged, newer version) is unknown: no line. A level can restart only when
+  // script packages differ (whether it does is Core's comparison of both, D-95, not known here: "may"), so of both mod lists only the mods that can change them are compared (in order; changesScripts,
+  // of the mod folder as it is now); an older save is refused with any mod on. Same rules as
   // launcher/Desktop/Logic.cs ModsNotice.
   @Published var modsNotice: [String] = []
   struct SlotMods: Equatable { var mods: [String]; var legacy: Bool }
@@ -1059,18 +1119,21 @@ final class LineReader: @unchecked Sendable {
       let v = Int32(bitPattern: UInt32(b[p]) | UInt32(b[p + 1]) << 8 | UInt32(b[p + 2]) << 16 | UInt32(b[p + 3]) << 24)
       p += 4; return Int(v)
     }
-    guard str() == "HP1SAV", let ver = i32(), (1...6).contains(ver) else { return nil }
+    guard str() == "HP1SAV", let ver = i32(), (1...7).contains(ver) else { return nil }
     if ver < 5 { return SlotMods(mods: [], legacy: true) }
     guard let count = i32(), (0...256).contains(count) else { return nil }
     var mods: [String] = []
     for _ in 0..<count { guard let m = str() else { return nil }; mods.append(m) }
     return SlotMods(mods: mods, legacy: false)
   }
-  nonisolated static func noticeLines(enabled: [String], slots: [(Int, SlotMods?)]) -> [String] {
+  nonisolated static func noticeLines(enabled: [String], slots: [(Int, SlotMods?)], changesScripts: (String) -> Bool) -> [String] {
     var restart: [Int] = [], legacy: [Int] = []
+    let on = enabled.filter(changesScripts)
     for (slot, m) in slots.sorted(by: { $0.0 < $1.0 }) {
       guard let m else { continue }
-      let same = m.mods.count == enabled.count && zip(m.mods, enabled).allSatisfy { $0.caseInsensitiveCompare($1) == .orderedSame }
+      let saved = m.mods.filter(changesScripts)
+      let same = m.legacy ? enabled.isEmpty
+        : saved.count == on.count && zip(saved, on).allSatisfy { $0.caseInsensitiveCompare($1) == .orderedSame }
       if same { continue }
       if m.legacy { legacy.append(slot) } else { restart.append(slot) }
     }
@@ -1078,8 +1141,8 @@ final class LineReader: @unchecked Sendable {
     var lines: [String] = []
     if !restart.isEmpty {
       lines.append(restart.count == 1
-        ? "Slot \(restart[0]) was saved with other mods: loading it restarts its level with the progress you had when you entered it."
-        : "Slots \(numbers(restart)) were saved with other mods: loading them restarts their level with the progress you had when you entered it.")
+        ? "Slot \(restart[0]) was saved with other mods: loading it may restart its level with the progress you had when you entered it."
+        : "Slots \(numbers(restart)) were saved with other mods: loading them may restart their level with the progress you had when you entered it.")
     }
     if !legacy.isEmpty {
       lines.append(legacy.count == 1
@@ -1099,7 +1162,8 @@ final class LineReader: @unchecked Sendable {
   func updateModsNotice() {
     guard let game = modsGame else { modsNotice = []; return }
     // HP1's slots name their mod set; HP2's slot notice is not ported (what HP2 does with such a save is not established)
-    modsNotice = (hp2Tab ? [] : Launcher.noticeLines(enabled: mods.filter(\.enabled).map(\.name), slots: Launcher.slotMods(game: game)))
+    modsNotice = (hp2Tab ? [] : Launcher.noticeLines(enabled: mods.filter(\.enabled).map(\.name), slots: Launcher.slotMods(game: game),
+                                                     changesScripts: { Launcher.changesScripts(game: game, mod: $0) }))
       + Launcher.misplacedLines(game: game, mods: mods) + Launcher.conflictLines(game: game, ini: modsIni)
   }
 
@@ -1339,9 +1403,27 @@ extension Launcher {
   // <HP2Data>/game beside HP2's saves and settings, which stay there), as launcher/Desktop/Logic.cs DataDir.Hp2.
   static var hp2GameURL: URL { chosenDir(hp2DirFile, else: URL(fileURLWithPath: (Hp2FrontEnd.saveDir(defaultGameURL.path) as NSString).deletingLastPathComponent).appendingPathComponent("game")) }
   // Without an installed copy: an HP2 folder the player chose (Menu "Change Game Folder…").
+  // MIRROR of hpengine/packaging/InstallRoot.IsHp2 (test_update.sh compares --hp2-folders): System/ and Maps/ as named,
+  // System/hgame.u and System/Engine.dll in any case, and not an HP3 folder.
   static func hp2Valid(_ r: String?) -> Bool {
-    guard let r else { return false }
-    return FileManager.default.fileExists(atPath: r + "/System/Engine.dll") && FileManager.default.fileExists(atPath: r + "/System/Startup.int")
+    guard let r, !r.isEmpty else { return false }
+    var d: ObjCBool = false
+    let dirs = ["System", "Maps"].allSatisfy { FileManager.default.fileExists(atPath: r + "/" + $0, isDirectory: &d) && d.boolValue }
+    func has(_ f: String) -> Bool { Hp3Scope.find(r, ["System", f], dir: false) != nil }
+    return dirs && has("hgame.u") && has("Engine.dll") && !has(Hp3Scope.marker)
+  }
+  // The table of launcher/Desktop.Tests --hp2-folders (Hp2FrontEnd.cs Hp2FolderTable).
+  static func hp2Folders(_ dir: String) -> [String] {
+    let layouts: [(String, [String])] = [("int", ["Engine.dll", "hgame.u", "Startup.int"]), ("rus", ["Engine.dll", "hgame.u", "Startup.rus"]),
+      ("lower", ["engine.dll", "HGAME.U"]), ("hp1", ["Engine.dll", "HPBase.u", "Startup.int"]), ("noengine", ["hgame.u", "Startup.int"]),
+      ("hp3", ["Engine.dll", "hgame.u", "kwGame.u", "hppoa.exe"])]
+    let fm = FileManager.default
+    return layouts.map { name, files in
+      let r = (dir as NSString).appendingPathComponent(name)
+      for d in ["System", "Maps"] { try? fm.createDirectory(atPath: (r as NSString).appendingPathComponent(d), withIntermediateDirectories: true) }
+      for f in files { try? "x".write(toFile: r + "/System/" + f, atomically: false, encoding: .utf8) }
+      return "hp2 folder \(name) -> \(hp2Valid(r) ? "ok" : "refused")"
+    }
   }
   static var hp2Root: String? {
     guard Hp2Release.available else { return nil }   // the release switch off: the saved folder is ignored
@@ -1355,7 +1437,7 @@ extension Launcher {
     p.canChooseDirectories = true; p.canChooseFiles = false
     p.message = tr("Installed Harry Potter and the Chamber of Secrets")
     if p.runModal() == .OK, let u = p.url {
-      if !Launcher.hp2Valid(u.path) { hp2Error = "Not an installed HP2 game folder (no System/Engine.dll and System/Startup.int): \(u.path)" }
+      if !Launcher.hp2Valid(u.path) { hp2Error = "Not an installed HP2 game folder (it needs Maps/, System/hgame.u and System/Engine.dll): \(u.path)" }
       else {
         do { try FileManager.default.createDirectory(at: Launcher.dataURL, withIntermediateDirectories: true)
              try u.path.write(to: Launcher.hp2RootFile, atomically: true, encoding: .utf8); hp2Error = nil }
@@ -1437,7 +1519,7 @@ enum Hp3Release {
 // As HP2's: a copy HP1Setup --game hp3 installs (Launcher.hp3GameURL), else an installed HP3 folder the player chose, kept in
 // hp3-root.txt beside the HP1 data directory and never written.
 enum Hp3Scope {
-  static let title = Hp3Release.title, exe = "hppoa.exe"
+  static let title = Hp3Release.title, marker = "kwGame.u"
   static func beside(_ hp1Game: String) -> String { (hp1Game as NSString).deletingLastPathComponent }
   static func rootFile(_ hp1Game: String) -> String { (beside(hp1Game) as NSString).appendingPathComponent("hp3-root.txt") }
   static func data(_ hp1Game: String) -> String { (beside(hp1Game) as NSString).appendingPathComponent("HP3Data") }
@@ -1456,14 +1538,14 @@ enum Hp3Scope {
     }
     return cur
   }
-  // nil: an installed HP3 the engine starts (System/ and Maps/ in any case, System/hppoa.exe); else why not.
+  // nil: an installed HP3 the engine starts (System/ and Maps/ in any case, System/kwGame.u); else why not.
   static func why(_ r: String?) -> String? {
     guard let r, !r.isEmpty else { return "no folder" }
     var d: ObjCBool = false
     guard FileManager.default.fileExists(atPath: r, isDirectory: &d), d.boolValue else { return "the directory does not exist" }
     let miss = ["System", "Maps"].filter { find(r, [$0], dir: true) == nil }.map { "no directory \($0)/" }
     if !miss.isEmpty { return miss.joined(separator: "; ") }
-    return find(r, ["System", exe], dir: false) == nil ? "no System/\(exe)" : nil
+    return find(r, ["System", marker], dir: false) == nil ? "no System/\(marker)" : nil
   }
   static func error(hp3: String?, launcher: String?) -> String? { launcher ?? hp3 }
   static func dismiss(hp3: String?, launcher: String?) -> (String?, String?) { launcher != nil ? (hp3, nil) : (nil, nil) }
@@ -1472,8 +1554,8 @@ enum Hp3Scope {
   static func table(_ dir: String) -> [String] {
     var t: [String] = []
     let fm = FileManager.default
-    let layouts: [(String, [String], String?)] = [("lower", ["system", "maps"], "system/hppoa.exe"), ("upper", ["System", "Maps"], "System/HPPOA.EXE"),
-      ("nomaps", ["system"], "system/hppoa.exe"), ("noexe", ["system", "maps"], nil), ("hp1", ["System", "Maps"], "System/HP.exe")]
+    let layouts: [(String, [String], String?)] = [("lower", ["system", "maps"], "system/kwgame.u"), ("upper", ["System", "Maps"], "System/KWGAME.U"),
+      ("nomaps", ["system"], "system/kwGame.u"), ("noscripts", ["system", "maps"], "system/hppoa.exe"), ("hp1", ["System", "Maps"], "System/HP.exe")]
     for (name, dirs, exe) in layouts {
       let r = (dir as NSString).appendingPathComponent(name)
       for d in dirs { try? fm.createDirectory(atPath: (r as NSString).appendingPathComponent(d), withIntermediateDirectories: true) }
@@ -2103,6 +2185,7 @@ enum Tr {
     "Jump": "Прыжок", "Cast": "Заклинание", "Menu": "Меню", "Skip": "Пропуск", "Boost": "Ускорение", "Brake": "Тормоз",
     "Size": "Размер", "Opacity": "Непрозрачность", "Position": "Положение", "On foot: %@": "Пешком: %@", "In place": "На месте", "Under the finger": "Под пальцем",
     "Camera speed": "Скорость камеры", "Hand": "Рука", "Stick": "Стик", "Right-handed": "Правша", "Left-handed": "Левша",
+    "Pointer": "Указатель", "Trackpad": "Трекпад",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Параметры", "This game": "Эта игра", "last run": "последний запуск", "Unpack it first, then add the folder or a .zip": "Сначала распакуйте, затем добавьте папку или .zip",
     "Share log": "Отправить журнал", "Play once first": "Сначала сыграйте", "About": "О программе",
@@ -2112,14 +2195,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Свободная программа по лицензии GNU GPL v3. Без каких-либо гарантий.", "swipe, stick or arrows to scroll": "листайте пальцем, стиком или стрелками", "Add .zip…": "Добавить .zip…",
     "No mods yet.": "Модов пока нет.", "Add a mod's .zip or folder, or copy the mod's folder into": "Добавьте .zip или папку мода или скопируйте папку мода в", "Add a mod's .zip or folder.": "Добавьте .zip или папку мода.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Архивы .7z и .rar сначала распакуйте. Установщик мода (.exe) никогда не запускается.", "Mods are experimental: a mod may not work.": "Моды — экспериментальная функция: мод может не работать.", "Adding %@": "Добавляется %@",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "Графический чип этого устройства не читает сжатые текстуры игры, поэтому игра здесь не запустится.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "Мод %@: 1 файл лежит не в папке игры (System, Maps, ...). Распакуйте мод так, чтобы эти папки были прямо в Mods/%@",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "Файлов не в папке игры (System, Maps, ...): %@, мод %@. Распакуйте мод так, чтобы эти папки были прямо в Mods/%@",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "В модах %@ и %@ есть одно и то же: %@. Игра берёт файл мода %@ (он позже по порядку)",
     "%@ and 1 more file": "%@ и ещё 1 файл",
     "%@ and %@ more files": "%@ и ещё файлов: %@",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "Ячейка %@ сохранена с другими модами: при загрузке уровень начнётся заново с тем прогрессом, что был при входе в него.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Ячейки %@ сохранены с другими модами: при загрузке уровень начнётся заново с тем прогрессом, что был при входе в него.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "Ячейка %@ сохранена с другими модами: при загрузке уровень может начаться заново с тем прогрессом, что был при входе в него.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Ячейки %@ сохранены с другими модами: при загрузке уровень может начаться заново с тем прогрессом, что был при входе в него.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "Ячейка %@ сохранена старой версией: с включёнными модами она не загружается.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Ячейки %@ сохранены старой версией: с включёнными модами они не загружаются.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ сделан для более нового движка HP2 и не работает в HPEngine",
@@ -2165,6 +2247,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Гарри Поттер и узник Азкабана",
     "Ready to play": "Готово к игре", "Playing": "Идёт игра", "Playing…": "Идёт игра…", "Play": "Играть", "New Game": "Новая игра", "Load Game": "Загрузить игру",
     "Loading Game": "Загрузить игру", "Start a NEW game by clicking on the slot you wish to use.": "Чтобы начать НОВУЮ игру, выберите ячейку для сохранения.", "Load a game by clicking on a previously used slot.": "Чтобы загрузить игру, выберите занятую ячейку.", "Empty": "Пусто", "Used": "Занято", "Are you sure you want to replace this game?": "Заменить эту игру?", "Replace Game": "Замена игры", "Yes": "Да", "No": "Нет", "Not installed": "Не установлена",
+    "One language in this edition": "В этом издании один язык", "Not for this game": "Не для этой игры",
     "Not in this build": "Нет в этой сборке",
     "Language": "Язык игры", "Game default": "Как в игре", "Mods": "Моды", "None": "Нет", "%@ of %@ on": "включено %@ из %@", "Notes": "Замечания",
     "Start map": "Стартовая карта", "Game (normal start)": "Игра (обычный старт)", "Unavailable (%@)": "Недоступен (%@)",
@@ -2198,6 +2281,7 @@ enum Tr {
     "Open Saved Games Folder": "Открыть папку сохранений", "Open Logs Folder": "Открыть папку журналов",
     "Install Again from Other Files…": "Установить заново из других файлов…", "Change Game Folder…": "Сменить папку игры…",
     "Reset Settings…": "Сбросить настройки…", "Reset Gamepad Bindings…": "Сбросить привязки геймпада…", "Remove Game…": "Удалить игру…",
+    "Saved games": "Сохранения", "Export saves…": "Экспортировать сохранения…", "Import saves…": "Импортировать сохранения…", "No saved games yet": "Сохранений пока нет", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "Экспорт складывает сохранения этой игры в один файл .zip. Импорт возвращает их или переносит сохранения из HPEngine на компьютере.", "Saved games exported.": "Сохранения экспортированы.", "Saved games imported.": "Сохранения импортированы.", "This file has no saved games of this game.": "В этом файле нет сохранений этой игры.", "This file was refused. Nothing was changed.": "Этот файл отклонён. Ничего не изменено.", "The saved games could not be exported: %@": "Не удалось экспортировать сохранения: %@", "The saved games could not be imported: %@": "Не удалось импортировать сохранения: %@", "Replace saved games?": "Заменить сохранения?", "Saved games on this device in the same places will be replaced.": "Сохранения на этом устройстве в тех же местах будут заменены.", "Replace": "Заменить",
     "Check for Updates": "Проверить обновления", "About HPEngine Launcher": "О лаунчере HPEngine",
     "Reset settings?": "Сбросить настройки?", "Reset": "Сбросить", "Remove": "Удалить",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "Настройки видео, звука и управления вернутся к стандартным. Сохранения останутся. Старые файлы будут перемещены в HPEngineData/settings-backup.",
@@ -2294,6 +2378,7 @@ enum Tr {
     "Jump": "Saut", "Cast": "Sort", "Menu": "Menu", "Skip": "Passer", "Boost": "Accélérer", "Brake": "Freiner",
     "Size": "Taille", "Opacity": "Opacité", "Position": "Position", "On foot: %@": "À pied : %@", "In place": "Sur place", "Under the finger": "Sous le doigt",
     "Camera speed": "Vitesse caméra", "Hand": "Main", "Stick": "Stick", "Right-handed": "Droitier", "Left-handed": "Gaucher",
+    "Pointer": "Pointeur", "Trackpad": "Pavé tactile",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Options", "This game": "Ce jeu", "last run": "dernier lancement", "Unpack it first, then add the folder or a .zip": "Décompressez-le d'abord, puis ajoutez le dossier ou un .zip",
     "Share log": "Partager le journal", "Play once first": "Jouez d'abord une fois", "About": "À propos",
@@ -2303,14 +2388,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Logiciel libre sous GNU GPL v3. Il est fourni sans aucune garantie.", "swipe, stick or arrows to scroll": "balayage, stick ou flèches pour défiler", "Add .zip…": "Ajouter un .zip…",
     "No mods yet.": "Aucun mod pour l'instant.", "Add a mod's .zip or folder, or copy the mod's folder into": "Ajoutez le .zip ou le dossier d'un mod, ou copiez le dossier du mod dans", "Add a mod's .zip or folder.": "Ajoutez le .zip ou le dossier d'un mod.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Décompressez d'abord les .7z et .rar. L'installateur d'un mod (.exe) n'est jamais lancé.", "Mods are experimental: a mod may not work.": "Les mods sont expérimentaux : un mod peut ne pas fonctionner.", "Adding %@": "Ajout de %@",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "La puce graphique de cet appareil ne lit pas les textures compressées du jeu : le jeu ne peut donc pas fonctionner ici.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "1 fichier de %@ n'est pas dans un dossier du jeu (System, Maps, ...) : décompressez le mod pour que ces dossiers soient directement dans Mods/%@",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "%@ fichiers de %@ ne sont pas dans un dossier du jeu (System, Maps, ...) : décompressez le mod pour que ces dossiers soient directement dans Mods/%@",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "%@ et %@ contiennent tous les deux %@ : le jeu utilise celui de %@ (plus loin dans l'ordre)",
     "%@ and 1 more file": "%@ et 1 autre fichier",
     "%@ and %@ more files": "%@ et %@ autres fichiers",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "L'emplacement %@ a été sauvegardé avec d'autres mods : le charger recommence son niveau avec la progression que vous aviez en y entrant.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Les emplacements %@ ont été sauvegardés avec d'autres mods : les charger recommence leur niveau avec la progression que vous aviez en y entrant.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "L'emplacement %@ a été sauvegardé avec d'autres mods : le charger peut recommencer son niveau avec la progression que vous aviez en y entrant.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Les emplacements %@ ont été sauvegardés avec d'autres mods : les charger peut recommencer leur niveau avec la progression que vous aviez en y entrant.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "L'emplacement %@ a été sauvegardé par une ancienne version : il ne se charge pas tant que des mods sont activés.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Les emplacements %@ ont été sauvegardés par une ancienne version : ils ne se chargent pas tant que des mods sont activés.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ a été conçu pour un moteur HP2 plus récent et ne fonctionne pas dans HPEngine",
@@ -2356,6 +2440,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Harry Potter et le Prisonnier d'Azkaban",
     "Ready to play": "Prêt à jouer", "Playing": "Partie en cours", "Playing…": "Partie en cours…", "Play": "Jouer", "New Game": "Nouvelle partie", "Load Game": "Charger une partie",
     "Loading Game": "Charger une partie", "Start a NEW game by clicking on the slot you wish to use.": "Pour commencer une NOUVELLE partie, cliquez sur l'emplacement de votre choix.", "Load a game by clicking on a previously used slot.": "Pour charger une partie, cliquez sur un emplacement déjà utilisé.", "Empty": "Vide", "Used": "Utilisé", "Are you sure you want to replace this game?": "Voulez-vous vraiment remplacer cette partie ?", "Replace Game": "Remplacer la partie", "Yes": "Oui", "No": "Non", "Not installed": "Non installé",
+    "One language in this edition": "Une seule langue dans cette édition", "Not for this game": "Pas pour ce jeu",
     "Not in this build": "Absent de cette version",
     "Language": "Langue du jeu", "Game default": "Par défaut", "Mods": "Mods", "None": "Aucun", "%@ of %@ on": "%@ sur %@ activés", "Notes": "Remarques",
     "Start map": "Carte de départ", "Game (normal start)": "Jeu (démarrage normal)", "Unavailable (%@)": "Indisponible (%@)",
@@ -2389,6 +2474,7 @@ enum Tr {
     "Open Saved Games Folder": "Ouvrir le dossier des sauvegardes", "Open Logs Folder": "Ouvrir le dossier des journaux",
     "Install Again from Other Files…": "Réinstaller depuis d'autres fichiers…", "Change Game Folder…": "Changer le dossier du jeu…",
     "Reset Settings…": "Réinitialiser les paramètres…", "Reset Gamepad Bindings…": "Réinitialiser les touches de la manette…", "Remove Game…": "Supprimer le jeu…",
+    "Saved games": "Sauvegardes", "Export saves…": "Exporter les sauvegardes…", "Import saves…": "Importer des sauvegardes…", "No saved games yet": "Aucune sauvegarde pour l'instant", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "L'exportation place les sauvegardes de ce jeu dans un fichier .zip. L'importation les rétablit, ou apporte des sauvegardes de HPEngine sur un ordinateur.", "Saved games exported.": "Sauvegardes exportées.", "Saved games imported.": "Sauvegardes importées.", "This file has no saved games of this game.": "Ce fichier ne contient aucune sauvegarde de ce jeu.", "This file was refused. Nothing was changed.": "Ce fichier a été refusé. Rien n'a été modifié.", "The saved games could not be exported: %@": "Impossible d'exporter les sauvegardes : %@", "The saved games could not be imported: %@": "Impossible d'importer les sauvegardes : %@", "Replace saved games?": "Remplacer les sauvegardes ?", "Saved games on this device in the same places will be replaced.": "Les sauvegardes de cet appareil situées aux mêmes emplacements seront remplacées.", "Replace": "Remplacer",
     "Check for Updates": "Rechercher des mises à jour", "About HPEngine Launcher": "À propos de HPEngine Launcher",
     "Reset settings?": "Réinitialiser les paramètres ?", "Reset": "Réinitialiser", "Remove": "Supprimer",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "Les paramètres vidéo, son et commandes reviennent aux valeurs par défaut du jeu. Les sauvegardes sont conservées. Les anciens fichiers sont déplacés dans HPEngineData/settings-backup.",
@@ -2485,6 +2571,7 @@ enum Tr {
     "Jump": "Springen", "Cast": "Zaubern", "Menu": "Menü", "Skip": "Überspringen", "Boost": "Schub", "Brake": "Bremsen",
     "Size": "Größe", "Opacity": "Deckkraft", "Position": "Position", "On foot: %@": "Zu Fuß: %@", "In place": "An Ort und Stelle", "Under the finger": "Unter dem Finger",
     "Camera speed": "Kameratempo", "Hand": "Hand", "Stick": "Stick", "Right-handed": "Rechtshänder", "Left-handed": "Linkshänder",
+    "Pointer": "Zeiger", "Trackpad": "Trackpad",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Optionen", "This game": "Dieses Spiel", "last run": "letzter Start", "Unpack it first, then add the folder or a .zip": "Erst entpacken, dann den Ordner oder eine .zip hinzufügen",
     "Share log": "Protokoll teilen", "Play once first": "Erst einmal spielen", "About": "Über",
@@ -2494,14 +2581,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Freie Software unter der GNU GPL v3. Ohne jede Gewährleistung.", "swipe, stick or arrows to scroll": "Wischen, Stick oder Pfeile zum Blättern", "Add .zip…": "ZIP hinzufügen…",
     "No mods yet.": "Noch keine Mods.", "Add a mod's .zip or folder, or copy the mod's folder into": "Füge die ZIP-Datei oder den Ordner eines Mods hinzu oder kopiere den Mod-Ordner nach", "Add a mod's .zip or folder.": "Füge die ZIP-Datei oder den Ordner eines Mods hinzu.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Entpacke .7z und .rar vorher. Das Installationsprogramm eines Mods (.exe) wird nie ausgeführt.", "Mods are experimental: a mod may not work.": "Mods sind experimentell: Ein Mod funktioniert vielleicht nicht.", "Adding %@": "%@ wird hinzugefügt",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "Der Grafikchip dieses Geräts kann die komprimierten Texturen des Spiels nicht lesen, deshalb läuft das Spiel hier nicht.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "1 Datei von %@ liegt in keinem Spielordner (System, Maps, ...): Entpacke den Mod so, dass diese Ordner direkt in Mods/%@ liegen",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "%@ Dateien von %@ liegen in keinem Spielordner (System, Maps, ...): Entpacke den Mod so, dass diese Ordner direkt in Mods/%@ liegen",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "%@ und %@ enthalten beide %@: Das Spiel verwendet die von %@ (später in der Reihenfolge)",
     "%@ and 1 more file": "%@ und 1 weitere Datei",
     "%@ and %@ more files": "%@ und %@ weitere Dateien",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "Spielstand %@ wurde mit anderen Mods gespeichert: Beim Laden beginnt sein Level neu, mit dem Fortschritt, den du beim Betreten hattest.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Die Spielstände %@ wurden mit anderen Mods gespeichert: Beim Laden beginnt ihr Level neu, mit dem Fortschritt, den du beim Betreten hattest.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "Spielstand %@ wurde mit anderen Mods gespeichert: Beim Laden beginnt sein Level eventuell neu, mit dem Fortschritt, den du beim Betreten hattest.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Die Spielstände %@ wurden mit anderen Mods gespeichert: Beim Laden beginnt ihr Level eventuell neu, mit dem Fortschritt, den du beim Betreten hattest.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "Spielstand %@ wurde von einer älteren Version gespeichert: Er lädt nicht, solange Mods aktiv sind.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Die Spielstände %@ wurden von einer älteren Version gespeichert: Sie laden nicht, solange Mods aktiv sind.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ wurde für eine neuere HP2-Engine gemacht und läuft nicht in HPEngine",
@@ -2547,6 +2633,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Harry Potter und der Gefangene von Askaban",
     "Ready to play": "Spielbereit", "Playing": "Spiel läuft", "Playing…": "Spiel läuft…", "Play": "Spielen", "New Game": "Neues Spiel", "Load Game": "Spiel laden",
     "Loading Game": "Spiel laden", "Start a NEW game by clicking on the slot you wish to use.": "Klicke auf einen Speicherplatz, um ein NEUES Spiel zu beginnen.", "Load a game by clicking on a previously used slot.": "Klicke auf einen belegten Speicherplatz, um ein Spiel zu laden.", "Empty": "Leer", "Used": "Belegt", "Are you sure you want to replace this game?": "Möchtest du dieses Spiel wirklich ersetzen?", "Replace Game": "Spiel ersetzen", "Yes": "Ja", "No": "Nein", "Not installed": "Nicht installiert",
+    "One language in this edition": "Nur eine Sprache in dieser Ausgabe", "Not for this game": "Nicht für dieses Spiel",
     "Not in this build": "Nicht in dieser Version",
     "Language": "Spielsprache", "Game default": "Standard des Spiels", "Mods": "Mods", "None": "Keine", "%@ of %@ on": "%@ von %@ aktiv", "Notes": "Hinweise",
     "Start map": "Startkarte", "Game (normal start)": "Spiel (normaler Start)", "Unavailable (%@)": "Nicht verfügbar (%@)",
@@ -2580,6 +2667,7 @@ enum Tr {
     "Open Saved Games Folder": "Spielstand-Ordner öffnen", "Open Logs Folder": "Protokollordner öffnen",
     "Install Again from Other Files…": "Aus anderen Dateien neu installieren…", "Change Game Folder…": "Spielordner ändern…",
     "Reset Settings…": "Einstellungen zurücksetzen…", "Reset Gamepad Bindings…": "Gamepad-Belegung zurücksetzen…", "Remove Game…": "Spiel entfernen…",
+    "Saved games": "Spielstände", "Export saves…": "Spielstände exportieren…", "Import saves…": "Spielstände importieren…", "No saved games yet": "Noch keine Spielstände", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "Der Export legt die Spielstände dieses Spiels in eine .zip-Datei. Der Import holt sie zurück oder übernimmt Spielstände von HPEngine auf einem Computer.", "Saved games exported.": "Spielstände exportiert.", "Saved games imported.": "Spielstände importiert.", "This file has no saved games of this game.": "Diese Datei enthält keine Spielstände dieses Spiels.", "This file was refused. Nothing was changed.": "Diese Datei wurde abgelehnt. Nichts wurde geändert.", "The saved games could not be exported: %@": "Die Spielstände konnten nicht exportiert werden: %@", "The saved games could not be imported: %@": "Die Spielstände konnten nicht importiert werden: %@", "Replace saved games?": "Spielstände ersetzen?", "Saved games on this device in the same places will be replaced.": "Die Spielstände auf diesem Gerät an denselben Plätzen werden ersetzt.", "Replace": "Ersetzen",
     "Check for Updates": "Nach Updates suchen", "About HPEngine Launcher": "Über HPEngine Launcher",
     "Reset settings?": "Einstellungen zurücksetzen?", "Reset": "Zurücksetzen", "Remove": "Entfernen",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "Video-, Ton- und Steuerungseinstellungen werden auf die Standardwerte des Spiels zurückgesetzt. Spielstände bleiben erhalten. Die alten Dateien werden nach HPEngineData/settings-backup verschoben.",
@@ -2676,6 +2764,7 @@ enum Tr {
     "Jump": "Salto", "Cast": "Incantesimo", "Menu": "Menu", "Skip": "Salta", "Boost": "Scatto", "Brake": "Freno",
     "Size": "Dimensione", "Opacity": "Opacità", "Position": "Posizione", "On foot: %@": "A piedi: %@", "In place": "Fissa", "Under the finger": "Sotto il dito",
     "Camera speed": "Velocità visuale", "Hand": "Mano", "Stick": "Levetta", "Right-handed": "Destrorso", "Left-handed": "Mancino",
+    "Pointer": "Puntatore", "Trackpad": "Trackpad",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Opzioni", "This game": "Questo gioco", "last run": "ultimo avvio", "Unpack it first, then add the folder or a .zip": "Prima estrailo, poi aggiungi la cartella o un .zip",
     "Share log": "Condividi registro", "Play once first": "Prima gioca una volta", "About": "Informazioni",
@@ -2685,14 +2774,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Software libero con licenza GNU GPL v3. Senza alcuna garanzia.", "swipe, stick or arrows to scroll": "scorri con il dito, lo stick o le frecce", "Add .zip…": "Aggiungi .zip…",
     "No mods yet.": "Ancora nessuna mod.", "Add a mod's .zip or folder, or copy the mod's folder into": "Aggiungi lo .zip o la cartella di una mod, oppure copia la cartella della mod in", "Add a mod's .zip or folder.": "Aggiungi lo .zip o la cartella di una mod.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Estrai prima i file .7z e .rar. Il programma di installazione di una mod (.exe) non viene mai eseguito.", "Mods are experimental: a mod may not work.": "Le mod sono sperimentali: una mod potrebbe non funzionare.", "Adding %@": "Aggiunta di %@",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "Il chip grafico di questo dispositivo non legge le texture compresse del gioco, quindi qui il gioco non può funzionare.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "1 file di %@ non è in una cartella del gioco (System, Maps, ...): estrai la mod in modo che queste cartelle siano direttamente in Mods/%@",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "%@ file di %@ non sono in una cartella del gioco (System, Maps, ...): estrai la mod in modo che queste cartelle siano direttamente in Mods/%@",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "%@ e %@ contengono entrambe %@: il gioco usa quello di %@ (più avanti nell'ordine)",
     "%@ and 1 more file": "%@ e un altro file",
     "%@ and %@ more files": "%@ e altri %@ file",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "Lo slot %@ è stato salvato con altre mod: caricandolo il livello ricomincia con i progressi che avevi quando ci sei entrato.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Gli slot %@ sono stati salvati con altre mod: caricandoli il livello ricomincia con i progressi che avevi quando ci sei entrato.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "Lo slot %@ è stato salvato con altre mod: caricandolo il livello può ricominciare con i progressi che avevi quando ci sei entrato.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Gli slot %@ sono stati salvati con altre mod: caricandoli il livello può ricominciare con i progressi che avevi quando ci sei entrato.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "Lo slot %@ è stato salvato da una versione precedente: non si carica con le mod attive.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Gli slot %@ sono stati salvati da una versione precedente: non si caricano con le mod attive.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ è stata creata per un motore di HP2 più recente e non funziona in HPEngine",
@@ -2738,6 +2826,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Harry Potter e il Prigioniero di Azkaban",
     "Ready to play": "Pronto per giocare", "Playing": "In gioco", "Playing…": "In gioco…", "Play": "Gioca", "New Game": "Nuova partita", "Load Game": "Carica partita",
     "Loading Game": "Carica partita", "Start a NEW game by clicking on the slot you wish to use.": "Per iniziare una NUOVA partita, fai clic sullo slot che vuoi usare.", "Load a game by clicking on a previously used slot.": "Per caricare una partita, fai clic su uno slot già usato.", "Empty": "Vuoto", "Used": "Usato", "Are you sure you want to replace this game?": "Vuoi davvero sostituire questa partita?", "Replace Game": "Sostituisci partita", "Yes": "Sì", "No": "No", "Not installed": "Non installato",
+    "One language in this edition": "Una sola lingua in questa edizione", "Not for this game": "Non per questo gioco",
     "Not in this build": "Non incluso in questa versione",
     "Language": "Lingua del gioco", "Game default": "Predefinita del gioco", "Mods": "Mod", "None": "Nessuna", "%@ of %@ on": "%@ di %@ attive", "Notes": "Note",
     "Start map": "Mappa iniziale", "Game (normal start)": "Gioco (avvio normale)", "Unavailable (%@)": "Non disponibile (%@)",
@@ -2771,6 +2860,7 @@ enum Tr {
     "Open Saved Games Folder": "Apri cartella dei salvataggi", "Open Logs Folder": "Apri cartella dei registri",
     "Install Again from Other Files…": "Reinstalla da altri file…", "Change Game Folder…": "Cambia cartella del gioco…",
     "Reset Settings…": "Ripristina impostazioni…", "Reset Gamepad Bindings…": "Ripristina comandi del gamepad…", "Remove Game…": "Rimuovi gioco…",
+    "Saved games": "Salvataggi", "Export saves…": "Esporta salvataggi…", "Import saves…": "Importa salvataggi…", "No saved games yet": "Ancora nessun salvataggio", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "L'esportazione mette i salvataggi di questo gioco in un file .zip. L'importazione li riporta, oppure porta i salvataggi di HPEngine da un computer.", "Saved games exported.": "Salvataggi esportati.", "Saved games imported.": "Salvataggi importati.", "This file has no saved games of this game.": "Questo file non contiene salvataggi di questo gioco.", "This file was refused. Nothing was changed.": "Questo file è stato rifiutato. Non è stato modificato nulla.", "The saved games could not be exported: %@": "Impossibile esportare i salvataggi: %@", "The saved games could not be imported: %@": "Impossibile importare i salvataggi: %@", "Replace saved games?": "Sostituire i salvataggi?", "Saved games on this device in the same places will be replaced.": "I salvataggi su questo dispositivo negli stessi posti verranno sostituiti.", "Replace": "Sostituisci",
     "Check for Updates": "Controlla aggiornamenti", "About HPEngine Launcher": "Informazioni su HPEngine Launcher",
     "Reset settings?": "Ripristinare le impostazioni?", "Reset": "Ripristina", "Remove": "Rimuovi",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "Le impostazioni di video, audio e comandi tornano ai valori predefiniti del gioco. I salvataggi vengono conservati. I vecchi file vengono spostati in HPEngineData/settings-backup.",
@@ -2867,6 +2957,7 @@ enum Tr {
     "Jump": "Saltar", "Cast": "Hechizo", "Menu": "Menú", "Skip": "Omitir", "Boost": "Acelerar", "Brake": "Frenar",
     "Size": "Tamaño", "Opacity": "Opacidad", "Position": "Posición", "On foot: %@": "A pie: %@", "In place": "Fijo", "Under the finger": "Bajo el dedo",
     "Camera speed": "Velocidad de cámara", "Hand": "Mano", "Stick": "Stick", "Right-handed": "Diestro", "Left-handed": "Zurdo",
+    "Pointer": "Puntero", "Trackpad": "Trackpad",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Opciones", "This game": "Este juego", "last run": "última ejecución", "Unpack it first, then add the folder or a .zip": "Descomprímelo primero y añade la carpeta o un .zip",
     "Share log": "Compartir registro", "Play once first": "Primero juega una vez", "About": "Acerca de",
@@ -2876,14 +2967,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Software libre bajo la GNU GPL v3. Sin ninguna garantía.", "swipe, stick or arrows to scroll": "desliza, usa el stick o las flechas", "Add .zip…": "Añadir .zip…",
     "No mods yet.": "Todavía no hay mods.", "Add a mod's .zip or folder, or copy the mod's folder into": "Añade el .zip o la carpeta de un mod, o copia la carpeta del mod en", "Add a mod's .zip or folder.": "Añade el .zip o la carpeta de un mod.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Descomprime antes los .7z y .rar. El instalador de un mod (.exe) nunca se ejecuta.", "Mods are experimental: a mod may not work.": "Los mods son experimentales: puede que un mod no funcione.", "Adding %@": "Añadiendo %@",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "El chip gráfico de este dispositivo no puede leer las texturas comprimidas del juego, así que el juego no puede funcionar aquí.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "1 archivo de %@ no está en una carpeta del juego (System, Maps, ...): descomprime el mod de modo que esas carpetas queden directamente en Mods/%@",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "%@ archivos de %@ no están en una carpeta del juego (System, Maps, ...): descomprime el mod de modo que esas carpetas queden directamente en Mods/%@",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "%@ y %@ tienen los dos %@: el juego usa el de %@ (más adelante en el orden)",
     "%@ and 1 more file": "%@ y 1 archivo más",
     "%@ and %@ more files": "%@ y %@ archivos más",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "La ranura %@ se guardó con otros mods: al cargarla, su nivel empieza de nuevo con el progreso que tenías al entrar.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Las ranuras %@ se guardaron con otros mods: al cargarlas, su nivel empieza de nuevo con el progreso que tenías al entrar.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "La ranura %@ se guardó con otros mods: al cargarla, su nivel puede empezar de nuevo con el progreso que tenías al entrar.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Las ranuras %@ se guardaron con otros mods: al cargarlas, su nivel puede empezar de nuevo con el progreso que tenías al entrar.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "La ranura %@ la guardó una versión anterior: no se carga con mods activados.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Las ranuras %@ las guardó una versión anterior: no se cargan con mods activados.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ se hizo para un motor de HP2 más reciente y no funciona en HPEngine",
@@ -2929,6 +3019,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Harry Potter y el Prisionero de Azkaban",
     "Ready to play": "Listo para jugar", "Playing": "Jugando", "Playing…": "Jugando…", "Play": "Jugar", "New Game": "Nueva partida", "Load Game": "Cargar partida",
     "Loading Game": "Cargar partida", "Start a NEW game by clicking on the slot you wish to use.": "Para empezar una NUEVA partida, haz clic en la ranura que quieras usar.", "Load a game by clicking on a previously used slot.": "Para cargar una partida, haz clic en una ranura ya usada.", "Empty": "Vacía", "Used": "Usada", "Are you sure you want to replace this game?": "¿Seguro que quieres reemplazar esta partida?", "Replace Game": "Reemplazar partida", "Yes": "Sí", "No": "No", "Not installed": "No instalado",
+    "One language in this edition": "Un solo idioma en esta edición", "Not for this game": "No es para este juego",
     "Not in this build": "No incluido en esta versión",
     "Language": "Idioma del juego", "Game default": "Predeterminado del juego", "Mods": "Mods", "None": "Ninguno", "%@ of %@ on": "%@ de %@ activados", "Notes": "Notas",
     "Start map": "Mapa inicial", "Game (normal start)": "Juego (inicio normal)", "Unavailable (%@)": "No disponible (%@)",
@@ -2962,6 +3053,7 @@ enum Tr {
     "Open Saved Games Folder": "Abrir carpeta de partidas guardadas", "Open Logs Folder": "Abrir carpeta de registros",
     "Install Again from Other Files…": "Reinstalar desde otros archivos…", "Change Game Folder…": "Cambiar carpeta del juego…",
     "Reset Settings…": "Restablecer ajustes…", "Reset Gamepad Bindings…": "Restablecer controles del mando…", "Remove Game…": "Quitar juego…",
+    "Saved games": "Partidas guardadas", "Export saves…": "Exportar partidas…", "Import saves…": "Importar partidas…", "No saved games yet": "Aún no hay partidas guardadas", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "La exportación reúne las partidas guardadas de este juego en un archivo .zip. La importación las recupera, o trae partidas de HPEngine en un ordenador.", "Saved games exported.": "Partidas exportadas.", "Saved games imported.": "Partidas importadas.", "This file has no saved games of this game.": "Este archivo no tiene partidas de este juego.", "This file was refused. Nothing was changed.": "Este archivo se ha rechazado. No se ha cambiado nada.", "The saved games could not be exported: %@": "No se han podido exportar las partidas: %@", "The saved games could not be imported: %@": "No se han podido importar las partidas: %@", "Replace saved games?": "¿Sustituir las partidas?", "Saved games on this device in the same places will be replaced.": "Las partidas de este dispositivo en los mismos huecos se sustituirán.", "Replace": "Sustituir",
     "Check for Updates": "Buscar actualizaciones", "About HPEngine Launcher": "Acerca de HPEngine Launcher",
     "Reset settings?": "¿Restablecer los ajustes?", "Reset": "Restablecer", "Remove": "Quitar",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "Los ajustes de vídeo, sonido y controles vuelven a los valores predeterminados del juego. Las partidas guardadas se conservan. Los archivos antiguos se mueven a HPEngineData/settings-backup.",
@@ -3058,6 +3150,7 @@ enum Tr {
     "Jump": "Pular", "Cast": "Feitiço", "Menu": "Menu", "Skip": "Pular cena", "Boost": "Impulso", "Brake": "Freio",
     "Size": "Tamanho", "Opacity": "Opacidade", "Position": "Posição", "On foot: %@": "A pé: %@", "In place": "Fixo", "Under the finger": "Sob o dedo",
     "Camera speed": "Velocidade da câmera", "Hand": "Mão", "Stick": "Analógico", "Right-handed": "Destro", "Left-handed": "Canhoto",
+    "Pointer": "Ponteiro", "Trackpad": "Trackpad",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Opções", "This game": "Este jogo", "last run": "última execução", "Unpack it first, then add the folder or a .zip": "Descompacte primeiro e depois adicione a pasta ou um .zip",
     "Share log": "Compartilhar registro", "Play once first": "Jogue uma vez antes", "About": "Sobre",
@@ -3067,14 +3160,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Software livre sob a GNU GPL v3. Sem nenhuma garantia.", "swipe, stick or arrows to scroll": "deslize, use o analógico ou as setas", "Add .zip…": "Adicionar .zip…",
     "No mods yet.": "Ainda não há mods.", "Add a mod's .zip or folder, or copy the mod's folder into": "Adicione o .zip ou a pasta de um mod, ou copie a pasta do mod para", "Add a mod's .zip or folder.": "Adicione o .zip ou a pasta de um mod.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Descompacte antes os .7z e .rar. O instalador de um mod (.exe) nunca é executado.", "Mods are experimental: a mod may not work.": "Os mods são experimentais: um mod pode não funcionar.", "Adding %@": "Adicionando %@",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "O chip gráfico deste aparelho não lê as texturas compactadas do jogo, por isso o jogo não funciona aqui.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "1 arquivo de %@ não está numa pasta do jogo (System, Maps, ...): descompacte o mod de forma que essas pastas fiquem direto em Mods/%@",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "%@ arquivos de %@ não estão numa pasta do jogo (System, Maps, ...): descompacte o mod de forma que essas pastas fiquem direto em Mods/%@",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "%@ e %@ têm ambos %@: o jogo usa o de %@ (mais adiante na ordem)",
     "%@ and 1 more file": "%@ e mais 1 arquivo",
     "%@ and %@ more files": "%@ e mais %@ arquivos",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "O slot %@ foi salvo com outros mods: ao carregá-lo, a fase recomeça com o progresso que você tinha ao entrar nela.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Os slots %@ foram salvos com outros mods: ao carregá-los, a fase recomeça com o progresso que você tinha ao entrar nela.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "O slot %@ foi salvo com outros mods: ao carregá-lo, a fase pode recomeçar com o progresso que você tinha ao entrar nela.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Os slots %@ foram salvos com outros mods: ao carregá-los, a fase pode recomeçar com o progresso que você tinha ao entrar nela.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "O slot %@ foi salvo por uma versão antiga: não carrega com mods ativados.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Os slots %@ foram salvos por uma versão antiga: não carregam com mods ativados.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ foi feito para um motor de HP2 mais novo e não funciona no HPEngine",
@@ -3120,6 +3212,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Harry Potter e o Prisioneiro de Azkaban",
     "Ready to play": "Pronto para jogar", "Playing": "Jogando", "Playing…": "Jogando…", "Play": "Jogar", "New Game": "Novo jogo", "Load Game": "Carregar jogo",
     "Loading Game": "Carregar jogo", "Start a NEW game by clicking on the slot you wish to use.": "Para começar um NOVO jogo, clique no espaço que deseja usar.", "Load a game by clicking on a previously used slot.": "Para carregar um jogo, clique em um espaço já usado.", "Empty": "Vazio", "Used": "Usado", "Are you sure you want to replace this game?": "Tem certeza de que deseja substituir este jogo?", "Replace Game": "Substituir jogo", "Yes": "Sim", "No": "Não", "Not installed": "Não instalado",
+    "One language in this edition": "Um só idioma nesta edição", "Not for this game": "Não para este jogo",
     "Not in this build": "Não incluído nesta versão",
     "Language": "Idioma do jogo", "Game default": "Padrão do jogo", "Mods": "Mods", "None": "Nenhum", "%@ of %@ on": "%@ de %@ ativados", "Notes": "Observações",
     "Start map": "Mapa inicial", "Game (normal start)": "Jogo (início normal)", "Unavailable (%@)": "Indisponível (%@)",
@@ -3153,6 +3246,7 @@ enum Tr {
     "Open Saved Games Folder": "Abrir pasta de jogos salvos", "Open Logs Folder": "Abrir pasta de registros",
     "Install Again from Other Files…": "Reinstalar a partir de outros arquivos…", "Change Game Folder…": "Alterar pasta do jogo…",
     "Reset Settings…": "Redefinir configurações…", "Reset Gamepad Bindings…": "Redefinir botões do controle…", "Remove Game…": "Remover jogo…",
+    "Saved games": "Jogos salvos", "Export saves…": "Exportar jogos salvos…", "Import saves…": "Importar jogos salvos…", "No saved games yet": "Nenhum jogo salvo ainda", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "A exportação reúne os jogos salvos deste jogo em um arquivo .zip. A importação os traz de volta ou traz jogos salvos do HPEngine em um computador.", "Saved games exported.": "Jogos salvos exportados.", "Saved games imported.": "Jogos salvos importados.", "This file has no saved games of this game.": "Este arquivo não tem jogos salvos deste jogo.", "This file was refused. Nothing was changed.": "Este arquivo foi recusado. Nada foi alterado.", "The saved games could not be exported: %@": "Não foi possível exportar os jogos salvos: %@", "The saved games could not be imported: %@": "Não foi possível importar os jogos salvos: %@", "Replace saved games?": "Substituir os jogos salvos?", "Saved games on this device in the same places will be replaced.": "Os jogos salvos deste aparelho nos mesmos lugares serão substituídos.", "Replace": "Substituir",
     "Check for Updates": "Verificar atualizações", "About HPEngine Launcher": "Sobre o HPEngine Launcher",
     "Reset settings?": "Redefinir as configurações?", "Reset": "Redefinir", "Remove": "Remover",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "As configurações de vídeo, som e controles voltam ao padrão do jogo. Os jogos salvos são mantidos. Os arquivos antigos são movidos para HPEngineData/settings-backup.",
@@ -3249,6 +3343,7 @@ enum Tr {
     "Jump": "Skok", "Cast": "Zaklęcie", "Menu": "Menu", "Skip": "Pomiń", "Boost": "Przyspieszenie", "Brake": "Hamulec",
     "Size": "Rozmiar", "Opacity": "Krycie", "Position": "Położenie", "On foot: %@": "Pieszo: %@", "In place": "W miejscu", "Under the finger": "Pod palcem",
     "Camera speed": "Czułość kamery", "Hand": "Ręka", "Stick": "Drążek", "Right-handed": "Praworęczny", "Left-handed": "Leworęczny",
+    "Pointer": "Wskaźnik", "Trackpad": "Gładzik",
     // the phone start screen's other entries and pages (hpengine/MobileShell*.cs)
     "Options": "Opcje", "This game": "Ta gra", "last run": "ostatnie uruchomienie", "Unpack it first, then add the folder or a .zip": "Najpierw rozpakuj, potem dodaj folder lub .zip",
     "Share log": "Udostępnij dziennik", "Play once first": "Najpierw zagraj", "About": "O programie",
@@ -3258,14 +3353,13 @@ enum Tr {
     "Free software under the GNU GPL v3. It comes with no warranty.": "Wolne oprogramowanie na licencji GNU GPL v3. Bez żadnej gwarancji.", "swipe, stick or arrows to scroll": "przewijaj palcem, drążkiem lub strzałkami", "Add .zip…": "Dodaj .zip…",
     "No mods yet.": "Nie ma jeszcze modów.", "Add a mod's .zip or folder, or copy the mod's folder into": "Dodaj plik .zip lub folder moda albo skopiuj folder moda do", "Add a mod's .zip or folder.": "Dodaj plik .zip lub folder moda.",
     "Unpack .7z and .rar first. A mod's installer (.exe) is never run.": "Pliki .7z i .rar najpierw rozpakuj. Instalator moda (.exe) nigdy nie jest uruchamiany.", "Mods are experimental: a mod may not work.": "Mody są eksperymentalne: mod może nie działać.", "Adding %@": "Dodawanie %@",
-    "This device's graphics chip cannot read the game's compressed textures, so the game cannot run here.": "Układ graficzny tego urządzenia nie odczytuje skompresowanych tekstur gry, więc gra tu nie zadziała.",
     "1 file of %@ is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "1 plik moda %@ nie leży w folderze gry (System, Maps, ...): rozpakuj mod tak, aby te foldery były bezpośrednio w Mods/%@",
     "%@ files of %@ are not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/%@": "Pliki poza folderami gry (System, Maps, ...): %@, mod %@. Rozpakuj mod tak, aby te foldery były bezpośrednio w Mods/%@",
     "%@ and %@ both have %@: the game uses %@'s (later in the order)": "%@ i %@ mają ten sam plik %@: gra używa wersji z %@ (dalej w kolejności)",
     "%@ and 1 more file": "%@ i jeszcze 1 plik",
     "%@ and %@ more files": "%@ i jeszcze plików: %@",
-    "Slot %@ was saved with other mods: loading it restarts its level with the progress you had when you entered it.": "Zapis %@ powstał z innymi modami: po wczytaniu poziom zacznie się od nowa z postępem, który miałeś przy wejściu do niego.",
-    "Slots %@ were saved with other mods: loading them restarts their level with the progress you had when you entered it.": "Zapisy %@ powstały z innymi modami: po wczytaniu poziom zacznie się od nowa z postępem, który miałeś przy wejściu do niego.",
+    "Slot %@ was saved with other mods: loading it may restart its level with the progress you had when you entered it.": "Zapis %@ powstał z innymi modami: po wczytaniu poziom może zacząć się od nowa z postępem, który miałeś przy wejściu do niego.",
+    "Slots %@ were saved with other mods: loading them may restart their level with the progress you had when you entered it.": "Zapisy %@ powstały z innymi modami: po wczytaniu poziom może zacząć się od nowa z postępem, który miałeś przy wejściu do niego.",
     "Slot %@ was saved by an older version: it does not load while mods are on.": "Zapis %@ powstał w starszej wersji: nie wczyta się, gdy mody są włączone.",
     "Slots %@ were saved by an older version: they do not load while mods are on.": "Zapisy %@ powstały w starszej wersji: nie wczytają się, gdy mody są włączone.",
     "%@ was made for a newer HP2 engine and does not run in HPEngine": "%@ powstał dla nowszego silnika HP2 i nie działa w HPEngine",
@@ -3311,6 +3405,7 @@ enum Tr {
     "Harry Potter and the Prisoner of Azkaban": "Harry Potter i więzień Azkabanu",
     "Ready to play": "Gotowe do gry", "Playing": "Trwa gra", "Playing…": "Trwa gra…", "Play": "Graj", "New Game": "Nowa gra", "Load Game": "Wczytaj grę",
     "Loading Game": "Wczytaj grę", "Start a NEW game by clicking on the slot you wish to use.": "Aby rozpocząć NOWĄ grę, kliknij miejsce zapisu, którego chcesz użyć.", "Load a game by clicking on a previously used slot.": "Aby wczytać grę, kliknij zajęte miejsce zapisu.", "Empty": "Puste", "Used": "Zajęte", "Are you sure you want to replace this game?": "Czy na pewno chcesz zastąpić tę grę?", "Replace Game": "Zastąp grę", "Yes": "Tak", "No": "Nie", "Not installed": "Nie zainstalowano",
+    "One language in this edition": "Jeden język w tym wydaniu", "Not for this game": "Nie dla tej gry",
     "Not in this build": "Brak w tej wersji",
     "Language": "Język gry", "Game default": "Domyślny w grze", "Mods": "Mody", "None": "Brak", "%@ of %@ on": "włączono %@ z %@", "Notes": "Uwagi",
     "Start map": "Mapa startowa", "Game (normal start)": "Gra (zwykły start)", "Unavailable (%@)": "Niedostępne (%@)",
@@ -3344,6 +3439,7 @@ enum Tr {
     "Open Saved Games Folder": "Otwórz folder zapisów", "Open Logs Folder": "Otwórz folder dzienników",
     "Install Again from Other Files…": "Zainstaluj ponownie z innych plików…", "Change Game Folder…": "Zmień folder gry…",
     "Reset Settings…": "Resetuj ustawienia…", "Reset Gamepad Bindings…": "Resetuj przypisania pada…", "Remove Game…": "Usuń grę…",
+    "Saved games": "Zapisy gry", "Export saves…": "Eksportuj zapisy…", "Import saves…": "Importuj zapisy…", "No saved games yet": "Nie ma jeszcze zapisów", "Export puts this game's saved games into one .zip file. Import brings them back, or brings saves from HPEngine on a computer.": "Eksport zapisuje stany tej gry w jednym pliku .zip. Import przywraca je albo przenosi zapisy z HPEngine na komputerze.", "Saved games exported.": "Zapisy wyeksportowane.", "Saved games imported.": "Zapisy zaimportowane.", "This file has no saved games of this game.": "W tym pliku nie ma zapisów tej gry.", "This file was refused. Nothing was changed.": "Ten plik został odrzucony. Nic nie zmieniono.", "The saved games could not be exported: %@": "Nie udało się wyeksportować zapisów: %@", "The saved games could not be imported: %@": "Nie udało się zaimportować zapisów: %@", "Replace saved games?": "Zastąpić zapisy?", "Saved games on this device in the same places will be replaced.": "Zapisy na tym urządzeniu w tych samych miejscach zostaną zastąpione.", "Replace": "Zastąp",
     "Check for Updates": "Sprawdź aktualizacje", "About HPEngine Launcher": "O programie HPEngine Launcher",
     "Reset settings?": "Zresetować ustawienia?", "Reset": "Resetuj", "Remove": "Usuń",
     "Video, sound and control settings go back to the game's defaults. Saved games are kept. The old files are moved to HPEngineData/settings-backup.": "Ustawienia obrazu, dźwięku i sterowania wrócą do domyślnych ustawień gry. Zapisy gry zostaną zachowane. Stare pliki zostaną przeniesione do HPEngineData/settings-backup.",
@@ -3439,8 +3535,8 @@ func tr(_ s: String, _ args: String...) -> String {
   return out
 }
 
-// ── The framed game shot (DECISIONS 2026-12-17 "Launcher redesign: direction A, a random game shot per tab"): each tab's set
-// (launcher/shots, made by make_shots.py from public/images), one picked at random when the launcher opens and on every
+// ── The game shot behind the page (DECISIONS 2026-12-17 "a random game shot per tab", 2026-12-30 no frame): each tab's set
+// (launcher/shots/wide, made by make_shots.py from public/images), one picked at random when the launcher opens and on every
 // switch to the tab, never the one it showed last when the set has another; no timed slideshow. MIRROR of launcher/Desktop
 // Logic.cs Shots (launcher/test_update.sh compares --shots).
 enum Shots {
@@ -3457,7 +3553,7 @@ enum Shots {
   static func random(_ tab: Int, last: String? = nil) -> String { pick(tab, last: last, Int.random(in: 0..<1000)) }
   // The slideshow (author 2026-12-18): every interval the shown tab's shot advances to the next of its set, in order, cycling
   // (from the random pick), with a fade crossfade (none with reduce motion); only while the window is seen, no game runs and
-  // the game page (not Settings, Mods or HP2's New / Load Game) shows it. A pause restarts the interval.
+  // the game page shows it (Settings, Mods and HP2's New / Load Game: the picture stands still). A pause restarts the interval.
   static let interval: TimeInterval = 3.5, fade: TimeInterval = 0.6
   static func next(_ tab: Int, _ current: String) -> String { let s = sets[tab]; return s[((s.firstIndex(of: current) ?? -1) + 1) % s.count] }
   static func advances(visible: Bool, playing: Bool, subPage: Bool) -> Bool { visible && !playing && !subPage }
@@ -3470,12 +3566,58 @@ enum Shots {
     }
     return Bundle.main.url(forResource: name, withExtension: ext, subdirectory: sub)
   }
-  nonisolated(unsafe) static var cache: [String: NSImage] = [:]
-  static func image(_ name: String) -> NSImage? {
-    if let i = cache[name] { return i }
-    let i = resource(name, "jpg", "shots").flatMap { NSImage(contentsOf: $0) }
-    cache[name] = i
+  // Decoded at twice the window's height (it covers the window by its height): sharp at 2x, an exact half at 1x. Only the last
+  // few stay decoded (14 MB each). grey: the picture of a game that is not installed.
+  nonisolated(unsafe) static var cache: [(name: String, grey: Bool, image: CGImage?)] = []
+  static let kept = 3
+  static func image(_ name: String, grey: Bool) -> CGImage? {
+    if let at = cache.firstIndex(where: { $0.name == name && $0.grey == grey }) { let hit = cache.remove(at: at); cache.append(hit); return hit.image }
+    var i: CGImage?
+    if let u = resource(name, "jpg", "shots"), let s = CGImageSourceCreateWithURL(u as CFURL, nil),
+       let of = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = of[kCGImagePropertyPixelWidth] as? Double, let h = of[kCGImagePropertyPixelHeight] as? Double {
+      i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
+                                                     kCGImageSourceThumbnailMaxPixelSize: max(w, h) * 1200 / h] as CFDictionary)
+    }
+    if grey { i = i.flatMap(greyed) }
+    cache.append((name, grey, i))
+    if cache.count > kept { cache.removeFirst() }
     return i
+  }
+  // The phones' grey (MobileShell.Stage.cs Backdrop: CSS grayscale(1) on the sRGB values); MIRROR of MainWindow.cs Greyed.
+  static func greyed(_ i: CGImage) -> CGImage? {
+    guard let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+    guard let d = c.data else { return nil }
+    let px = d.bindMemory(to: UInt8.self, capacity: i.width * i.height * 4)
+    for o in stride(from: 0, to: i.width * i.height * 4, by: 4) {
+      let v = UInt8(0.2126 * Float(px[o]) + 0.7152 * Float(px[o + 1]) + 0.0722 * Float(px[o + 2]) + 0.5)
+      px[o] = v; px[o + 1] = v; px[o + 2] = v
+    }
+    return c.makeImage()
+  }
+
+  // ── The stage: where the picture stands in the window and the fades over it. MIRROR of launcher/Desktop/Tr.cs Shots
+  // (PansOf's Wide, WideAnchor, Place and the fades' numbers; --shots prints the results of both).
+  static let columnX: Double = 28, columnW: Double = 460, footerH: Double = 37
+  static let sideSolid = columnX + columnW / 2, sideKnee = columnX + columnW - 20, sideKneeAlpha = 0.8, sideEnd = columnX + columnW + 190
+  static let bottomFrom = 0.6, topAlpha = 0.88, topKnee: Double = 54, topKneeAlpha = 0.70, topEnd: Double = 120
+  // The picture's light (author 2026-12-30: as the phones'): full on the game page, 0.45 under a sub-page; a game that is
+  // not installed: grey, 0.70 and 0.35. Under a sub-page Mid at pageVeil lies over the picture too (Tr.cs PageVeil: why).
+  static let pageVeil = 0.56
+  static func light(ready: Bool, subPage: Bool) -> Double { subPage ? (ready ? 0.45 : 0.35) : ready ? 1 : 0.70 }
+  static let anchor = (x: 0.748, y: 0.517)
+  static let panX: [String: Double] = [
+    "hp1-great-staircase-hall": 0.455, "hp1-library": 0.360, "hp1-mirror-of-erised": 0.512, "hp1-norbert-charlie-moon":
+    0.827, "hp2-dueling-club": 0.500, "hp2-great-hall-students": 0.595, "hp2-lockhart-corridor": 0.578, "hp2-tom-riddle":
+    0.470, "hp3-boggart-dementor": 0.575, "hp3-castle-facade": 0.468, "hp3-express-viaduct": 0.705, "hp3-hagrid-buckbeak":
+    0.588
+  ]
+  static func place(_ name: String, _ w: Double, _ h: Double, _ iw: Double, _ ih: Double) -> CGRect {
+    let scale = max(w / iw, h / ih), pw = iw * scale, ph = ih * scale
+    let x = min(max(anchor.x * w - (panX[name] ?? 0.5) * pw, min(0, w - pw)), sideSolid)
+    let y = min(max(anchor.y * h - (panX[name] == nil ? 0.5 : anchor.y) * ph, min(0, h - ph)), 0)
+    return CGRect(x: x, y: y, width: pw, height: ph)
   }
   // The table of launcher/Desktop.Tests --shots: each set, then the pick for every last shown (none, each) and r 0...4.
   static func table() -> [String] {
@@ -3488,6 +3630,13 @@ enum Shots {
     for v in [false, true] { for p in [false, true] { for sp in [false, true] {
       t.append("advance visible=\(v ? 1 : 0) playing=\(p ? 1 : 0) subpage=\(sp ? 1 : 0) -> \(advances(visible: v, playing: p, subPage: sp) ? 1 : 0)")
     } } }
+    func tenth(_ v: Double) -> String { String(Int((v * 10 + 0.5).rounded(.down))) }
+    for n in sets.joined() { for (w, h) in [(960, 600), (1280, 800)] {
+      let p = place(n, Double(w), Double(h), 3840, 1620)
+      t.append("place \(n) \(w)x\(h) " + [p.minX, p.minY, p.width, p.height].map { tenth($0) }.joined(separator: " "))
+    } }
+    t.append("fades " + [sideSolid, sideKnee, sideKneeAlpha * 100, sideEnd, bottomFrom * 100, topAlpha * 100, topKnee, topKneeAlpha * 100, topEnd, footerH, pageVeil * 100].map(tenth).joined(separator: " "))
+    t.append("light " + [light(ready: true, subPage: false), light(ready: false, subPage: false), light(ready: true, subPage: true), light(ready: false, subPage: true)].map { tenth($0 * 100) }.joined(separator: " "))
     t.append("interval \(interval) fade \(fade)")
     return t
   }
@@ -3950,9 +4099,9 @@ extension Launcher {
 
 // ── Look (DECISIONS 2026-12-17 "Launcher redesign: direction A, a random game shot per tab"; the mockups in the maintainer's
 // archive, launcher_mockups_2026-12-17): a fixed 960×600 (16:10) window, one skeleton on every tab — text tabs and Settings
-// at the top; the game's title, status, its primary action and a card of its rows on the left; a framed game shot on the
-// right (Shots: random from the tab's set at start and on every switch to the tab); the version and the update notice in
-// the footer. Sub-pages (Settings, Mods, HP2 New / Load Game) take the whole width under the tabs. The Windows/Linux
+// at the top; the game's title, status, its primary action and a card of its rows on the left, over a game shot
+// that covers the window under three fades (Shots: random from the tab's set at start and on every switch to the tab;
+// DECISIONS 2026-12-30); the version and the update notice in the footer. Sub-pages (Settings, Mods, HP2 New / Load Game) take the whole width under the tabs. The Windows/Linux
 // Launcher (launcher/Desktop) has the same layout and functions. Gamepad A/B/LB/RB/Start/Y (PadMap); Return = the primary
 // button, Escape = Back, Cmd+1 / 2 / 3 = the game, Cmd+, = Settings; every target at least 40 pt high.
 func hex(_ v: UInt32, _ a: Double = 1) -> Color {
@@ -4224,24 +4373,33 @@ struct Stripe: View {
   }
 }
 
-// The framed game shot on the right of a game page: 404×456, 18 pt corners, the accent stroke, a shadow, and the shade the
-// mockups have (the bottom darker, the left edge fading into the page).
-struct ShotFrame: View {
-  let name: String
+// The game shot over the whole window behind a game page, under the palette's three fades (Shots: the numbers).
+struct ShotStage: View {
+  let name: String, turn: Int, ready: Bool, subPage: Bool
   @Environment(\.palette) var p
   var body: some View {
-    ZStack {
-      ZStack {   // one layer per shot: the slideshow's crossfade (MainView, Shots.fade) is this layer's opacity transition
-        if let img = Shots.image(name) { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).frame(width: 404, height: 456).clipped() }
-        else { p.surface }
-      }.id(name).transition(.opacity)
-      LinearGradient(stops: [.init(color: .clear, location: 0.55), .init(color: .black.opacity(0.45), location: 1)], startPoint: .top, endPoint: .bottom).opacity(0.9)
-      LinearGradient(stops: [.init(color: p.mid, location: 0), .init(color: p.mid.opacity(0), location: 0.30)], startPoint: .leading, endPoint: .trailing).opacity(0.9)
+    ZStack(alignment: .topLeading) {
+      Color.clear
+      ZStack(alignment: .topLeading) {   // the slideshow's crossfade (MainView, Shots.fade): the older picture over the newer one, fading out
+        Color.clear
+        if let img = Shots.image(name, grey: !ready) {
+          let r = Shots.place(name, 960, 600, Double(img.width), Double(img.height))
+          Image(decorative: img, scale: 1).resizable().interpolation(.high).frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
+            .id(name).zIndex(-Double(turn)).transition(.asymmetric(insertion: .identity, removal: .opacity))
+        }
+      }.frame(width: 960, height: 600, alignment: .topLeading).clipped()
+      Color.black.opacity(1 - Shots.light(ready: ready, subPage: subPage))
+      if subPage { p.mid.opacity(Shots.pageVeil) }
+      LinearGradient(stops: [.init(color: p.mid, location: Shots.sideSolid / Shots.sideEnd), .init(color: p.mid.opacity(Shots.sideKneeAlpha), location: Shots.sideKnee / Shots.sideEnd),
+                             .init(color: p.mid.opacity(0), location: 1)], startPoint: .leading, endPoint: .trailing).frame(width: Shots.sideEnd)
+      LinearGradient(stops: [.init(color: p.bottom.opacity(0), location: Shots.bottomFrom), .init(color: p.bottom, location: 1)], startPoint: .top, endPoint: .bottom)
+        .padding(.bottom, Shots.footerH)
+      p.bottom.frame(height: Shots.footerH).frame(maxHeight: .infinity, alignment: .bottom)
+      LinearGradient(stops: [.init(color: p.top.opacity(Shots.topAlpha), location: 0), .init(color: p.top.opacity(Shots.topKneeAlpha), location: Shots.topKnee / Shots.topEnd),
+                             .init(color: p.top.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom).frame(height: Shots.topEnd)
     }
-    .frame(width: 404, height: 456).clipShape(RoundedRectangle(cornerRadius: 18))
-    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(p.stroke))
-    .shadow(color: .black.opacity(0.35), radius: 20, y: 18)
-    .accessibilityHidden(true)
+    .frame(width: 960, height: 600)
+    .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 
@@ -4257,7 +4415,7 @@ struct MainView: View {
   var shownError: String? { b.hp3Tab ? Hp3Scope.error(hp3: b.hp3Error, launcher: b.launcherError) : GameScope.error(hp2Tab: b.hp2Tab, hp1: b.error, hp2: b.hp2Error, launcher: b.launcherError) }
   var setupInstalled: Bool { b.hp3Tab || b.hp2Tab ? b.stateTabInstalled ?? Launcher.isInstalled(b.tabGameURL) : b.installed }
   var version: String { (Bundle.main.object(forInfoDictionaryKey: "HPEngineVersion") as? String).map { " " + $0 } ?? "" }
-  // A page of the whole width: Settings, Mods, HP2's New / Load Game; else the game page with the shot.
+  // A page of the whole width, over the dimmed shot: Settings, Data folder, Mods, HP2's New / Load Game; else the game page.
   var subPage: Bool {
     b.settingsOpen || b.dataOpen || (b.modsOpen && !b.hp3Tab && !(b.hp2Tab ? hp2Setup : setup)) || (b.hp2Tab && !hp2Setup && b.hp2Page != "Main")
   }
@@ -4269,13 +4427,9 @@ struct MainView: View {
         if subPage {
           ScrollView { VStack(alignment: .leading, spacing: 0) { banners; page }.padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 16) }
         } else {
-          HStack(alignment: .top, spacing: 0) {
-            // the window's height is fixed: a crowded state (an error + every row) scrolls, never clips
-            ScrollView { VStack(alignment: .leading, spacing: 0) { banners; page }.padding(.top, 26).padding(.bottom, 16).padding(.trailing, 4) }
-              .frame(width: 460).padding(.leading, 28)
-            Spacer(minLength: 0)
-            ShotFrame(name: b.shots[b.tabIndex]).padding(.trailing, 28).padding(.top, 20)
-          }
+          // the window's height is fixed: a crowded state (an error + every row) scrolls, never clips
+          ScrollView { VStack(alignment: .leading, spacing: 0) { banners; page }.padding(.top, 26).padding(.bottom, 16).padding(.trailing, 4) }
+            .frame(width: Shots.columnW).padding(.leading, Shots.columnX).frame(maxWidth: .infinity, alignment: .leading)
         }
       }
       .frame(maxHeight: .infinity, alignment: .top)
@@ -4342,6 +4496,7 @@ struct MainView: View {
       EllipticalGradient(colors: [p.glow, p.glow.opacity(0)], center: UnitPoint(x: 0.78, y: 0), startRadiusFraction: 0, endRadiusFraction: 0.7)
         .frame(width: 960 * 1.6, height: 600 * 1.2).offset(x: 0, y: -0)
         .frame(width: 960, height: 600).clipped()
+      ShotStage(name: b.shots[b.tabIndex], turn: b.shotTurn, ready: b.tabReady, subPage: subPage)
     }
   }
 
@@ -5078,7 +5233,7 @@ struct MainView: View {
     b.languageList = ["dan": "Danish", "eng": "English", "fin": "Finnish", "nor": "Norwegian", "swe": "Swedish"].sorted { $0.value < $1.value }
       .map { Launcher.LanguageChoice(code: $0.key, label: $0.value, folder: $0.key == "eng" ? nil : "1") }
     b.mods = mods; b.startMaps = [Launcher.StartMap(mod: "Map Pack", map: "Hogsmeade")]
-    b.modsNotice = ["Slot 2 was saved with other mods: loading it restarts its level with the progress you had when you entered it."]
+    b.modsNotice = ["Slot 2 was saved with other mods: loading it may restart its level with the progress you had when you entered it."]
     b.error = Launcher.errorBanner(["[Crash] Missing package \"HP_Menu\"."], code: 1)
     b.runError = b.error
   }
@@ -5101,7 +5256,7 @@ struct MainView: View {
   shot("hp1_settings_multilingual") { b in b.edition = "UK 1.1: modified"; b.languageList = multi; b.mods = mods; b.settingsOpen = true }
   shot("hp1_mods", modsOpen: true) { b in
     b.mods = [Launcher.Mod(name: "Old Mod", enabled: true, missing: true)] + mods
-    b.modsNotice = ["Slot 2 was saved with other mods: loading it restarts its level with the progress you had when you entered it.",
+    b.modsNotice = ["Slot 2 was saved with other mods: loading it may restart its level with the progress you had when you entered it.",
                     "Map Pack and HD Textures both have Textures/Hogwarts.utx: the game uses Map Pack's (later in the order)"]
   }
   shot("hp1_no_game") { b in b.installed = false; b.edition = nil }
@@ -5243,7 +5398,7 @@ struct MainView: View {
       // <game dir>: the notice lines for its Save/save0..5 and Mods.ini, one per output line (launcher/test_update.sh).
       let g = URL(fileURLWithPath: a[2])
       let on = Launcher.enabledMods(ini: (try? String(contentsOf: Launcher.modsIniURL(g), encoding: .utf8)) ?? "")
-      for l in Launcher.noticeLines(enabled: on, slots: Launcher.slotMods(game: g)) { print(l) }
+      for l in Launcher.noticeLines(enabled: on, slots: Launcher.slotMods(game: g), changesScripts: { Launcher.changesScripts(game: g, mod: $0) }) { print(l) }
       exit(0)
     case "--slot-mods" where a.count == 3:
       // <save file>: its mod record ("legacy", "unknown", or the names "|"-separated, "-" for none).
@@ -5328,6 +5483,10 @@ struct MainView: View {
       // <HP1 game dir>: the per-game answers, as launcher/Desktop.Tests --game-scope prints them from Logic.cs GameScope.
       for l in GameScope.table(a[2]) { print(l) }
       exit(0)
+    case "--hp2-folders" where a.count == 3:
+      // <dir>: which folders pass as an HP2 game folder, as launcher/Desktop.Tests --hp2-folders prints them from InstallRoot.
+      for l in Launcher.hp2Folders(a[2]) { print(l) }
+      exit(0)
     case "--hp3-scope" where a.count == 3:
       // <dir>: the HP3 tab's folder checks and per-game answers, as launcher/Desktop.Tests --hp3-scope prints them from Logic.cs Hp3Scope.
       for l in Hp3Scope.table(a[2]) { print(l) }
@@ -5355,7 +5514,7 @@ struct MainView: View {
     case "--shot-files" where a.count == 2:
       // Each shot of each set: "<name> ok" when the bundled (or HPENGINE_LAUNCHER_RESOURCES) picture loads, else "<name> missing".
       _ = NSApplication.shared
-      for s in Shots.sets.joined() { print(s + (Shots.image(s) == nil ? " missing" : " ok")) }
+      for s in Shots.sets.joined() { print(s + (Shots.image(s, grey: false) == nil ? " missing" : " ok")) }
       exit(0)
     case "--ui-strings" where a.count == 2:
       // The UI tables, the plurals and the gaps (Tr.dump), as launcher/Desktop.Tests --ui-strings prints them from Tr.cs.
@@ -5421,7 +5580,7 @@ struct MainView: View {
     case "--runtime-path" where a.count == 2:
       print(Launcher.runtimeURL.path); exit(0)
     default:
-      FileHandle.standardError.write(Data("usage: Launcher --verify-update <zip> <sig> <key> <version> | --pick-release <json> <version> | --mods-ini <file> [names...] | --mods-notice <game dir> | --mods-check <game dir> | --start-maps <game dir> [map] | --mods-order <game dir> | --mods-conflicts <game dir> | --language-list <game dir> [data dir] | --language-select <game dir> <code|default> [data dir] | --edition-label <edition> <game dir> | --engine-error <code> <file> | --slot-mods <save file> | --game-title [edition] | --remove-game <root> <keep|all> [fail-after-marker] | --hp2-frontend <cases> <answers> | --hp2-menu <hp1 data> <hp2 root> [new|load <slot> <0|1>] | --render-states <out dir> [hp2 root] | --setup-args <0|1|3> [inputs...] | --setup-stopped <code> [lines...] | --pad-map | --pad-check | --game-scope <game dir> | --hp3-scope <dir> | --shots | --shot-files | --ui-strings | --runtime-path\n".utf8))
+      FileHandle.standardError.write(Data("usage: Launcher --verify-update <zip> <sig> <key> <version> | --pick-release <json> <version> | --mods-ini <file> [names...] | --mods-notice <game dir> | --mods-check <game dir> | --start-maps <game dir> [map] | --mods-order <game dir> | --mods-conflicts <game dir> | --language-list <game dir> [data dir] | --language-select <game dir> <code|default> [data dir] | --edition-label <edition> <game dir> | --engine-error <code> <file> | --slot-mods <save file> | --game-title [edition] | --remove-game <root> <keep|all> [fail-after-marker] | --hp2-frontend <cases> <answers> | --hp2-menu <hp1 data> <hp2 root> [new|load <slot> <0|1>] | --render-states <out dir> [hp2 root] | --setup-args <0|1|3> [inputs...] | --setup-stopped <code> [lines...] | --pad-map | --pad-check | --game-scope <game dir> | --hp3-scope <dir> | --hp2-folders <dir> | --shots | --shot-files | --ui-strings | --runtime-path\n".utf8))
       exit(2)
     }
   }
