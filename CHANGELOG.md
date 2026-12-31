@@ -2,7 +2,7 @@
 
 ## 1.7.0 — 2026-12-31
 
-Added (not as in the original):
+Added:
 
 - Texture packs: a mod whose `Textures/` folder holds loose `.dds` files replaces the textures of the world, characters
   and objects in Harry Potter 1 and 2, without touching the game's packages (#51). HPEngine ships no textures.
@@ -18,7 +18,7 @@ Added (not as in the original):
 - Android: **Options > Saved games** on the start screen exports a game's saved games into a `.zip` and imports them
   back, asking before it replaces any. The files are the same as on a computer. Tried in the emulator only.
 
-Changed (not as in the original):
+Changed:
 
 - Launcher (macOS, Windows, Linux): the game's picture fills the whole window behind the page instead of standing in a
   frame, as on the phones' start screen. Settings, Mods and the other pages lie over the same picture, dimmed; a game that is
@@ -31,8 +31,8 @@ Changed (not as in the original):
   [What loads and what restarts](docs/mods.md#saves-and-mods).
 - Harry Potter 1, Graphics: Improved: the black rectangle against the sky at Hagrid's hut is drawn as sky. It is a wall
   of the level's sky box that was left without the sky texture; Graphics: Original keeps it as shipped.
-- Harry Potter 1: the pick-up sound of fire seeds, chocolate frogs and doxies plays whole. It was cut to a quarter of
-  a second.
+- Harry Potter 1: the pick-up sound of fire seeds, chocolate frogs and doxies plays whole. The original cuts it to a
+  quarter of a second.
 
 Fixed:
 
@@ -62,7 +62,7 @@ Fixed:
 
 ## 1.6.0 — 2026-12-30
 
-Added (not as in the original):
+Added:
 
 - **iPhone, iPad and Android, as a beta.** All three games, with touch controls and a layout editor, gamepads, languages,
   mods (the first two games) and Image Quality and Frame Rate settings. You need your own copy of the PC game. iOS:
@@ -72,7 +72,7 @@ Added (not as in the original):
   becomes a wing button and the stick turns. The start screen's Options has **Reset Settings…**. How to install:
   [iPhone and iPad](docs/install-ios.md), [Android](docs/install-android.md).
 
-Changed (not as in the original):
+Changed:
 
 - Launcher: an update is offered only when the release has a package for your system.
 
@@ -83,13 +83,13 @@ Fixed:
 
 ## 1.5.7 — 2026-12-29
 
-Added (not as in the original):
+Added:
 
 - Prisoner of Azkaban: smooth edges of the 3D world (anti-aliasing), on by default. Options > Advanced has a new
   **Anti-aliasing** row: Off, 2x, 4x, 8x. A change takes effect the next time you start the game; a graphics card that
   does not support the chosen level uses its highest one below it.
 
-Changed (not as in the original):
+Changed:
 
 - Prisoner of Azkaban, gamepad in the menus: the d-pad or the left stick now moves by rows and columns, and a move in the
   opposite direction always brings you back. LB / RB switch the tabs at the top of the book, LT / RT the sections of
@@ -102,7 +102,7 @@ Changed (not as in the original):
 - Philosopher's Stone, keyboard: W, A, S, D now move and turn like the arrow keys. Jump is on Space and the right mouse
   button; Ctrl no longer jumps (bind it on the Controls page if you want it back). The arrows and the mouse work as
   before. The broom boost moved from A to Shift (it is also on the right mouse button, as in the original). Keys you
-  already changed on the Controls page stay as you set them.
+  already changed on the Controls page stay as you set them. Not as in the original.
 
 Fixed:
 
@@ -130,7 +130,7 @@ Fixed:
 - Chamber of Secrets: a Czech copy can be installed. Setup stopped with "An item with the same key has already been added" (#44).
 - Launcher (Windows, Linux): starting the launcher a second time no longer leaves two of them running.
 
-Changed (not as in the original):
+Changed:
 
 - Philosopher's Stone and Chamber of Secrets: light rays, webs and ghosts are always drawn over what is behind them. In the original this
   depends on the way you came to the level.
