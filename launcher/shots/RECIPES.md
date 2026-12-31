@@ -1,6 +1,8 @@
 # Where the twelve launcher pictures come from
 
-The pictures in `public/images/` are 3840x2160 frames of HPEngine (JPEG quality 90, progressive), captured on
+The pictures in `public/images/` are 3840x2160 frames of HPEngine with the cut-scene's black bars cut off since
+2026-12-31 (an eighth of the height at the top and at the bottom: 3840x1620, the older ones 1920x810; `wide/` was made
+before that from the whole frames and was not made again), captured on
 2026-12-30 on `assets/launcher-pictures-4k` and matched by eye and by difference picture against the earlier
 1920x1080 ones (same camera, same actors, poses within a few frames). The contact sheet of that comparison is in the
 author's archive, `launcher_pictures_4k_2026-12-30/`.

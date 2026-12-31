@@ -115,7 +115,7 @@ Everything HPEngine does differently from the original is listed, marked "not or
     <td><img src="images/mirror-of-erised.jpg" alt="The Mirror of Erised" width="100%"></td>
   </tr>
 </table>
-<p align="center"><sub>HPEngine at 1920x1080 with the US 1.53 game files. Game content © its owners.</sub></p>
+<p align="center"><sub>HPEngine with the US 1.53 game files. Game content © its owners.</sub></p>
 
 ### Harry Potter and the Chamber of Secrets
 
@@ -137,7 +137,7 @@ Everything HPEngine does differently from the original is listed, marked "not or
     <td><img src="images/hp2-tom-riddle.jpg" alt="Tom Riddle in the Chamber" width="100%"></td>
   </tr>
 </table>
-<p align="center"><sub>HPEngine at 1920x1080 with the English retail game files. Game content © its owners.</sub></p>
+<p align="center"><sub>HPEngine with the English retail game files. Game content © its owners.</sub></p>
 
 ### Harry Potter and the Prisoner of Azkaban
 
@@ -159,7 +159,7 @@ Everything HPEngine does differently from the original is listed, marked "not or
     <td><img src="images/hp3-sirius-moon.jpg" alt="Sirius flies away on Buckbeak against the full moon" width="100%"></td>
   </tr>
 </table>
-<p align="center"><sub>HPEngine at 1920x1080 with the English retail game files. Game content © its owners.</sub></p>
+<p align="center"><sub>HPEngine with the English retail game files. Game content © its owners.</sub></p>
 
 ## Controls, settings and mods
 
