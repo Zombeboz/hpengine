@@ -2,8 +2,9 @@
 
 Back to [Installing](install.md). Controls, phone-only settings and known limits: [HPEngine on a phone](phones.md).
 
-The Android version is a **beta**. **I have tested it only in the Android emulator, never on a real phone or tablet.**
-Nothing is known about speed, graphics drivers, memory limits or audio on real devices. If something is wrong,
+The Android version is a **beta**. **I test it only in the Android emulator, not on a real phone or tablet;**
+players run it on real devices. Speed, graphics drivers, memory limits and audio there are known only from their
+reports. If something is wrong,
 [open an issue](https://github.com/artemnikonov/hpengine/issues).
 
 ## What you need

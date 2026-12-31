@@ -36,8 +36,8 @@ launcher: [docs/install.md](docs/install.md).
 
 ## iPhone, iPad and Android (beta)
 
-The three games also run on phones and tablets. This is a **beta**: tested on one iPhone and in the Android emulator
-only, never on a real Android device or on an iPad by me.
+The three games also run on phones and tablets. This is a **beta**: I test on one iPhone and one iPad, and Android only in
+the emulator; players run it on real Android devices and report what they find.
 
 **What works:** a start screen for the three games, on-screen touch controls with a layout editor, gamepads, saves,
 languages, mods of the first two games, and Image Quality and Frame Rate settings in each game's Options. What is not
@@ -65,8 +65,8 @@ Neither is in an app store. If something is wrong, [open an issue](../../issues/
 | macOS 14 or newer, Intel | universal launcher; untested on a real Intel Mac |
 | Windows x64 | supported (D3D12) |
 | Linux x64 / Steam Deck | supported, natively on the Deck (no Proton; Vulkan) |
-| iOS / iPadOS 16 or newer | **beta**; tested on one iPhone, not on an iPad |
-| Android 7.0 or newer, 64-bit ARM, Vulkan | **beta**; run only in the emulator |
+| iOS / iPadOS 16 or newer | **beta**; tested on one iPhone and one iPad |
+| Android 7.0 or newer, 64-bit ARM, Vulkan | **beta**; I test in the emulator only; players run it on real devices |
 
 **You need your own copy** of each game. **Editions.** The retail PC discs of all three games are supported, with the
 language choice they offer (English, French, German, Italian, Spanish, Portuguese, Dutch, Swedish, Norwegian, Danish,
