@@ -5,6 +5,8 @@ using Android.Content.PM;
 using HPEngine.Packaging;
 using Org.Libsdl.App;
 
+[assembly: Application(Icon = "@mipmap/ic_launcher")]
+
 namespace HPEngine
 {
     // SDL's activity (the Java classes and their binding are in the ppy.SDL3-CS package) owns the window surface and

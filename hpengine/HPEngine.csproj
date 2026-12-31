@@ -42,7 +42,7 @@
     <!-- The .NET for Android minimum; Vulkan 1.0 exists from this level. -->
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ApplicationId>org.hpengine.android</ApplicationId>
-    <ApplicationTitle>Harry Potter</ApplicationTitle>
+    <ApplicationTitle>HPEngine</ApplicationTitle>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
   </PropertyGroup>
   <!-- A phone's CFBundleShortVersionString / versionName: the same version without its "-" suffix; CFBundleVersion /

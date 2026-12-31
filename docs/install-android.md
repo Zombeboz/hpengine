@@ -22,7 +22,7 @@ Nothing is known about speed, graphics drivers, memory limits or audio on real d
 2. Open it. Android asks you to allow installing apps from the program you opened it with (the browser or the file
    manager); allow it, then confirm the install.
 
-The app appears as **Harry Potter**. Releases are signed with one permanent key, so a new version installs over the old
+The app appears as **HPEngine**. Releases are signed with one permanent key, so a new version installs over the old
 one and keeps your games and saves. A copy you build yourself is signed with your own key: going between it and a
 release means uninstalling first, which deletes the saves.
 
