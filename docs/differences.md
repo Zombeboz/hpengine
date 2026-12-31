@@ -145,6 +145,25 @@ not have.
   extra click.
 - The original's developer console, debug mode and cheat codes work as in the original. A console command the original
   understands but HPEngine does not implement prints "Not supported in HPEngine: <command>" instead of running.
+- Chamber of Secrets, not on phones: Lua mods (a mod with a `main.lua`, or `--lua <folder>`). A `mod.ini` says which game and other mods one needs; without it a mod
+  is for Chamber of Secrets only. A saved script or `mod.ini` loads its mod again while the game runs. With a mod loaded, the console words `lua`, `luamods`, `luareload`, `luaallow` and `luadeny` are taken,
+  and messages of mods appear as the game's own warning popup. The console key (the key left of 1) then opens and closes the
+  game's console window without debug mode, which stays off.
+- While code of a Lua mod runs, also inside game scripts it started, the game does not save (game, settings), does not use the
+  clipboard, runs only the console commands on the list in `HPEngine.Lua/CallPolicy.cs` and travels only to maps of its `Maps`
+  folder. A door that a mod opens still stores the state of the level the player leaves.
+- With a Lua mod loaded, the game's console runs a line only if it is on that list, is one of the words above or was typed by hand as a whole; its scripts bind a key only as
+  the menu's page for keys does; and its text boxes use the clipboard only while the Ctrl key is really down.
+- A Lua mod can make web requests to the hosts its `mod.ini` lists, once the player has typed `luaallow <mod>` in the console and chosen Allow in a window of the system; `luadeny <mod>` takes that
+  back. Without that the engine uses no network for mods. What the player has allowed is kept in `LuaNetwork.json` in HPEngine's data folder.
+- What Lua mods keep (`hp.saved`) is written beside each save as `<save>.lua.json`; the save itself is unchanged. A game saved without a Lua mod
+  removes such a file of the save it replaces.
+- With a Lua mod loaded, nothing collides with an actor whose collision would touch more than 262,144 cubes of 256 units.
+- A file name that game scripts give the engine (save info, slot pictures, persistent actors, maps, packages, music, text and
+  movie files, saves in a travel URL) must stay inside its folder and have at most 255 characters; the original opens whatever is
+  named. The games' own names are not affected.
+- With a Lua mod loaded, a level change to an address that is no map (`http://x`, another computer) fails like one to a missing map: the level goes on.
+- With a Lua mod loaded, a line break in a saved setting ends the value; the original writes the rest as further lines of the ini file.
 - Start-up failures are shown: started without a launcher, the engine shows a dialog when it finds no game folder
   (exit code 4), a mod is broken (5), the start map does not exist (6) or it crashes; the launchers show the same line.
 - Linux: X11 (XWayland) is preferred to native Wayland; `SDL_VIDEO_DRIVER=wayland` chooses Wayland.

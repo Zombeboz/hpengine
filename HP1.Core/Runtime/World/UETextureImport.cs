@@ -146,10 +146,10 @@ namespace HP1.UEScript
         // system.
         static string ResolveLikeWindows(string workingDir, string fileName)
         {
-            string rel = fileName.Replace('\\', '/');
-            string full = System.IO.Path.IsPathRooted(rel) ? rel
-                : System.IO.Path.GetFullPath(System.IO.Path.Combine(workingDir ?? ".", rel));
-            return UEInstallPath.File(full);
+            // NOT ORIGINAL (UESafePath): only a picture of the Save folder (the slots') or of System; the original opens what a script names.
+            string dir = System.IO.Path.GetFullPath(workingDir ?? ".");
+            string full = UESafePath.Inside(System.IO.Path.Combine(dir, "..", "Save"), dir, fileName) ?? UESafePath.Inside(dir, dir, fileName);
+            return full is null ? null : UEInstallPath.File(full);
         }
 
         static int I32(byte[] b, int o) => BitConverter.ToInt32(b, o);

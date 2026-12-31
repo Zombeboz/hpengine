@@ -125,6 +125,21 @@ behind `appRand`/`appFrand`), `MsvcQsort.cs` (MSVC `qsort`, whose order of equal
 Each subdirectory of `hpengine/` has its own `README.md` with details; `hpengine/README.md` covers shaders and the GPU
 self-test.
 
+### Lua mods (`HPEngine.Lua/`)
+
+A .NET library between Core and the mods of a player, for Chamber of Secrets. Guide for authors: [lua.md](lua.md). Without a Lua mod
+none of it runs.
+
+| path | owns |
+|---|---|
+| `HPEngine.Lua/LuaSandbox.cs`, `LuaLibrary.cs`, `MemoryGuard.cs` | one restricted Lua state for each mod, its time and memory limits |
+| `HPEngine.Lua/LuaHost.cs`, `HookTable.cs` | the mods of a game: events, timers, hooks, errors, reload |
+| `HPEngine.Lua/GameWorld.cs`, `GameHooks.cs`, `CallPolicy.cs` | the way into Core, and what a mod may call, write and hook |
+| `HPEngine.Lua/HttpClientHost.cs`, `NetworkPermissions.cs` | web requests and what the player has allowed |
+| `HPEngine.Lua/SavedData.cs`, `SavedFile.cs` | the data of mods beside a save |
+| `hpengine/LuaAttach.cs` | connects a `LuaHost` to the running game |
+| `HP1.Core/Runtime/World/UEModGuard.cs`, `HP1.Core/Runtime/VM/UEScriptHooks.cs` | the parts in Core: what the engine refuses while code of a mod runs, and the hook seam |
+
 ### Launchers (`launcher/`)
 
 `launcher/Launcher.swift` is the macOS app (adds the game, starts it, updates itself; `launcher/update_sign.swift`

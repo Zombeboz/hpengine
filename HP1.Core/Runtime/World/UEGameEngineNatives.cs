@@ -38,7 +38,7 @@ namespace HP1.UEScript
         // UELevelRuntime; this frontend supplies the BSP/anim/physics hooks.
         // Main session runtime; a native asks for the CURRENT world — the game world or,
         // while Entry code runs, the resident Entry (UELevelRuntime.Entry.cs).
-        internal readonly UELevelRuntime MainRuntime = new();
+        public readonly UELevelRuntime MainRuntime = new();   // NOT ORIGINAL (Lua): public
         internal UELevelRuntime Runtime => MainRuntime.CurrentWorld;
         // The OS clipboard (Core's appClipboardCopy / appClipboardPaste) is the frontend's: Core never calls the OS. Without
         // a frontend that owns one (headless runs) both natives take the original's OpenClipboard-failed branch: the copy
@@ -71,7 +71,7 @@ namespace HP1.UEScript
         // port's HP2 saves live only in a directory the host names (HPEngine --hp2-savedir); none -> a loud refusal on use.
         string SaveDir => SaveDirOverride ?? (UEGameProfile.Current.Game == UEEdition.Game.HP2
             ? throw new InvalidOperationException("HP2: no port save directory was given (HPEngine --hp2-savedir); the install's Save folder holds the player's own HP2 saves and is never written")
-            : Path.Combine(_gameRoot, "Save"));
+            : UEInstallPath.OnDisk(Path.Combine(_gameRoot, "Save")));
         string SaveFilePath(string stem) => UELevelRuntime.SaveBodyPath(GameSaveDir, stem);
         // HP2's save slot: the original's Game.exe launcher passes `-SAVESLOT=<n>` (null: none given). The frontend sets it.
         internal int? SaveSlot;
@@ -188,6 +188,7 @@ namespace HP1.UEScript
             Runtime.RetargetTravelToMap(map);
             Runtime.TeardownPlayWorld(interp);
             _localPlayer = Runtime.LoadAndBootstrapPlayWorld(interp, mapPath, cfg);
+            LastLoadWasSave = false;   // NOT ORIGINAL (Lua)
             RunRestartLevelStartSave(interp);
         }
 
@@ -271,6 +272,7 @@ namespace HP1.UEScript
         {
             UEConsoleCommand.SaveGameHandler = slot =>
             {
+                if (UEModGuard.Refuses("saving the game")) return "";   // NOT ORIGINAL (Lua), as the next
                 bool hp2 = UEGameProfile.Current.Game == UEEdition.Game.HP2;
                 DropLoadNoticeForSave(interp);
                 if (hp2) Directory.CreateDirectory(SaveDir);   // HP2: MakeDirectory(SavePath), MakeDirectory(GSys+0x40)
@@ -282,6 +284,7 @@ namespace HP1.UEScript
                 long file = System.Diagnostics.Stopwatch.GetTimestamp();
                 File.WriteAllBytes(path, data);
                 UESlow.Note("save", "file", file);
+                if (SaveWritten is { } written) written(path); else UELevelRuntime.DropLuaData(path);   // NOT ORIGINAL (Lua)
                 _journal.Add($"savegame slot={slot} file={Path.GetFileName(path)} bytes={data.Length} "
                     + $"ser_ms={serMs:F1} write_ms={sw.Elapsed.TotalMilliseconds - serMs:F1}");
                 if (!_journalOff) _journal.Add($"savegame_channels {Runtime.AnimChannelDigest()}");
@@ -297,15 +300,21 @@ namespace HP1.UEScript
             // HP2 LOADGAME n (UEConsoleCommand's branch, UGameEngine::Exec [HP2 0x103a29b5..0x103a2be7]).
             UEConsoleCommand.LoadGameHandler = slot =>
             {
+                if (UEModGuard.Refuses("loading a save")) return "";
                 UELevelRuntime.LoadPersistentActorCache(GameSaveDir);           // 0x103a29e2
                 LoadGameTravel(interp, slot);
                 return "";
             };
             UEConsoleCommand.SavePActorsHandler = () =>
             {
+                string name = Runtime.Actors[0].GetProp(PK.LevelEnterText) as string;
+                // NOT ORIGINAL (Lua): one file for each name, so a mod could fill the disk. The text without the name: the log has it once.
+                if (UEModGuard.Active && !Runtime.IsLoadedMap(name) && UEModGuard.Refuses("storing the level as another map")) return "";
                 Directory.CreateDirectory(SaveDir);
                 Directory.CreateDirectory(GameSaveDir);
-                Runtime.SavePersistentActors(Runtime.Actors[0].GetProp(PK.LevelEnterText) as string);
+                // NOT ORIGINAL (Lua): the engine's work, not the mod's: a door that a mod opens must not stop the mod on a slow PC.
+                if (UEModGuard.Uncharged is { } uncharged) uncharged(() => Runtime.SavePersistentActors(name));
+                else Runtime.SavePersistentActors(name);
                 return "";
             };
             UEConsoleCommand.OpenHandler = url => { Runtime.RequestOpen(interp, url); return ""; };
@@ -439,7 +448,7 @@ namespace HP1.UEScript
             // user ini, whose template in the install is DefUser.ini
             // ([DefaultPlayer] Class=Harrypotter.harry). Without it the second
             // step, Engine.Playerpawn, would give the wrong SpawnClass.
-            string userIni = Path.Combine(UELevelRuntime.SystemDirOfDefaultIni(defaultIni), "DefUser.ini");
+            string userIni = UEInstallPath.OnDisk(Path.Combine(UELevelRuntime.SystemDirOfDefaultIni(defaultIni), "DefUser.ini"));
             _userIni = File.Exists(userIni) ? new IniFile(userIni) : null;
             _skeletalMeshes = skeletalMeshes;
             // system dir (fonts live in the .u packages there); the shipped
@@ -1188,13 +1197,13 @@ namespace HP1.UEScript
             // Original: Engine.dll ?execCopyToClipboard@APlayerPawn@@QAEXAAUFFrame@@QAX@Z [HP1 0x104076F0] [HP2 0x10414DE0]
             // Original: Core.dll ?appClipboardCopy@@YAXPBG@Z [HP1 0x10173740] [HP2 0x10176BE0]
             // P_GET_STR(Text), P_FINISH; appClipboardCopy(*Text): the OS clipboard holds Text (UWindowEditBox Ctrl+C / Ctrl+X).
-            Pair(0, "CopyToClipboard", (interp, frame, args) => { ClipboardCopy?.Invoke(StrArg(args, 0)); return null; });
+            Pair(0, "CopyToClipboard", (interp, frame, args) => { if (!UEModGuard.RefusesClipboard(MainRuntime.Input)) ClipboardCopy?.Invoke(StrArg(args, 0)); return null; });   // the guard: NOT ORIGINAL (Lua)
             // Original: Engine.dll ?execPasteFromClipboard@APlayerPawn@@QAEXAAUFFrame@@QAX@Z [HP1 0x104078D0] [HP2 0x10414FF0]
             // Original: Core.dll ?appClipboardPaste@@YA?AVFString@@XZ [HP1 0x101738D0] [HP2 0x10176D70]
             // P_FINISH; Result = appClipboardPaste(): CF_UNICODETEXT (else CF_TEXT widened) up to its first NUL (appStrlen);
             // OpenClipboard failed or no text -> "" (UWindowEditBox Ctrl+V inserts it).
             Pair(0, "PasteFromClipboard", (interp, frame, args) =>
-                ClipboardPaste?.Invoke() is string t ? (t.IndexOf('\0') is int z and >= 0 ? t[..z] : t) : "");
+                !UEModGuard.RefusesClipboard(MainRuntime.Input) && ClipboardPaste?.Invoke() is string t ? (t.IndexOf('\0') is int z and >= 0 ? t[..z] : t) : "");
             // Original: Engine.dll ?execParseKillMessage@AGameInfo@@QAEXAAUFFrame@@QAX@Z [HP1 0x10410160] [HP2 0x1041e970]
             Pair(0, "ParseKillMessage", (interp, frame, args) =>
                 ParseKillMessage(StrArg(args, 0), StrArg(args, 1), StrArg(args, 2), StrArg(args, 3)));
@@ -1299,6 +1308,9 @@ namespace HP1.UEScript
                 string Engine(string c) => UEConsoleCommand.Execute(Runtime?.Config, c, Runtime?.Input, _viewport, interp,
                     FrameProducer?.ALAudio, LiveActors());
                 UEObject self = frame.Context ?? frame.Object;
+                // NOT ORIGINAL (Lua): refused text counts as taken, so that the script goes on.
+                if (UEModGuard.RefusesConsole(command)) return UEInterpreter.ClassIsA(self?.Class, "Console") ? true : "";
+                if (!UEInterpreter.ClassIsA(self?.Class, "Console") && UEModGuard.RefusesBinding(command, Runtime?.Input, key => UEConsoleCommand.FindKeyName(key) >= 0)) return "";
                 if (UEInterpreter.ClassIsA(self?.Class, "Console"))
                     return ViewportLine(interp, (self.GetProp("Viewport") as UEObject)?.GetProp(PK.Actor) as UEObject, command ?? "",
                         Engine, line => UELifecycle.CallEventArgs(interp, self, "Message", new object[] { null, line, new UEName("None") }),
@@ -1327,6 +1339,16 @@ namespace HP1.UEScript
         bool ViewportLine(UEInterpreter interp, UEObject actor, string command, Func<string, string> engine, Action<string> output,
             bool typed = false)
         {
+            if (typed && ConsoleWord?.Invoke(command) is { } answer)   // NOT ORIGINAL (Lua)
+            {
+                foreach (string line in answer) output(line);
+                return true;
+            }
+            if (typed && UEModGuard.RefusesTyped(command, MainRuntime.Input.Typed))   // NOT ORIGINAL (Lua)
+            {
+                output("Not run. While Lua mods are on, type such a line by hand, all of it: not pasted, taken from the lines before, or changed with the arrow keys.");
+                return true;
+            }
             try { return UEExecChain.ViewportExec(interp, actor, command, Runtime?.Input, engine, output, Runtime?.Journal); }
             catch (Exception e) when (e is NotSupportedException or KeyNotFoundException
                 || typed && e is InvalidOperationException or System.IO.InvalidDataException)
@@ -1337,9 +1359,21 @@ namespace HP1.UEScript
                     UELifecycle.CallEventArgs(interp, console, "Message", new object[] { null, NotSupportedLine + word, new UEName("None") });
                 Runtime?.Journal?.Invoke($"console_not_supported command=\"{command}\" reason=\"{e.Message}\"");
                 HP1.Core.UETrace.Warn($"[console] \"{command}\": {NotSupportedLine}{word} ({e.Message})");
+                if (UEModGuard.Active) output(NotSupportedLine + word);   // NOT ORIGINAL (Lua): hp.console returns it
                 return true;
             }
         }
+
+        // NOT ORIGINAL (Lua): asked first about a line typed in the console (words lua, luamods, luareload, luaallow, luadeny). The lines to
+        // show, or null when the line is not for it. PlayerPawn.ConsoleCommand (scripts) never gets here.
+        public Func<string, IReadOnlyList<string>> ConsoleWord;
+        // NOT ORIGINAL (Lua): the current level came from a save (false: a map entered from its beginning).
+        public bool LastLoadWasSave { get; private set; }
+        // NOT ORIGINAL (Lua): the file of a save just written, or being loaded: the old level is gone, no script of the new one has run.
+        public Action<string> SaveWritten, SaveLoaded;
+        // NOT ORIGINAL (Lua): at the same moment, when a map is entered with nothing carried along, as the game's menu starts one (FEBook.Tick:
+        // ChangeLevel(url, false)). Not for ?restart: it passes no items either, but GetTravelInfo hands over what the level was entered with.
+        public Action NewGame;
 
         internal const string NotSupportedLine = "Not supported in HPEngine: ";
 
@@ -1673,10 +1707,10 @@ namespace HP1.UEScript
                     // HP2's LOADGAME names the save "Save<N>.usa" and SaveGame writes "save<N>": found as Windows finds it.
                     // The save's name is what follows the URL's last '\' (LoadGameTravel's "..\Save\Save<N>.usa").
                     string saveStem = Path.GetFileNameWithoutExtension(map.Substring(map.LastIndexOf('\\') + 1));
-                    string targetPath = isSave ? (UEGameProfile.Current.Game == UEEdition.Game.HP2
-                            ? UEInstallPath.File(SaveFilePath(saveStem)) : null) ?? SaveFilePath(saveStem)
-                        : UEInstallPath.File(Path.Combine(_gameRoot, "Maps", map.EndsWith(".unr", StringComparison.OrdinalIgnoreCase) ? map : map + ".unr"))
-                          ?? Path.Combine(_gameRoot, "Maps", map.EndsWith(".unr", StringComparison.OrdinalIgnoreCase) ? map : map + ".unr");
+                    string mapFile = map.EndsWith(".unr", StringComparison.OrdinalIgnoreCase) ? map : map + ".unr", maps = Path.Combine(_gameRoot, "Maps");
+                    string targetPath = Runtime.TravelUrlUnusable ? null   // NOT ORIGINAL (Lua): null is a missing file
+                        : isSave ? SaveFilePath(saveStem) is string body && UEGameProfile.Current.Game == UEEdition.Game.HP2 ? UEInstallPath.File(body) ?? body : SaveFilePath(saveStem)
+                        : UESafePath.Inside(maps, maps, mapFile) is string full ? UEInstallPath.File(full) ?? full : null;   // Inside: NOT ORIGINAL (UESafePath), only a map of the folder
                     if (!File.Exists(targetPath))
                     {
                         // LoadMap's catch: the old level plays on (UELevelRuntime.LoadMapMissingFile). E.g. the death
@@ -1748,6 +1782,7 @@ namespace HP1.UEScript
                             foreach (string d in dropped) _journal.Add($"load_savegame_restart_dropped {d}");
                             UETrace.Info($"[Save] {map}: {badReason}; restarting {savedMap} with the progress it was entered with ({carriedList})"
                                 + (dropped.Count == 0 ? "" : "; dropped: " + string.Join("; ", dropped)));
+                            Runtime.AfterTeardown = () => SaveLoaded?.Invoke(targetPath);   // NOT ORIGINAL (Lua)
                             RestartLevelWithProgress(interp, cfg, savedMap, savedMapPath, carried);
                             const string restarted = "Level restarted from its beginning.";
                             string named = UELevelRuntime.SavedWithMods(data, ActiveMods) is { } savedWith ? $"{savedWith}. {restarted}" : null;
@@ -1760,7 +1795,9 @@ namespace HP1.UEScript
                         // `open saveN.usa` — world from a save (UELevelRuntime.SaveGame).
                         string savePath = targetPath;
                         _journal.Add($"load_savegame file={Path.GetFileName(savePath)} map={savedMap} bytes={data.Length}");
+                        Runtime.AfterTeardown = () => SaveLoaded?.Invoke(savePath);   // NOT ORIGINAL (Lua)
                         _localPlayer = Runtime.LoadSavedWorldAndBootstrap(interp, savedMapPath, data, cfg, map, admitted);
+                        LastLoadWasSave = true;   // NOT ORIGINAL (Lua)
                         _journal.Add($"load_savegame_done actors={Runtime.Actors.Count} player={_localPlayer?.GetProp("Name")}");
                         _journal.Add($"load_savegame_channels {Runtime.AnimChannelDigest()}");
                         _journal.Add($"load_savegame_level_action saved={Runtime.LoadedSaveLevelAction} "
@@ -1771,7 +1808,9 @@ namespace HP1.UEScript
                     }
                     else
                     {
+                        if (!travelItems && !Runtime.TravelIsRestart) Runtime.AfterTeardown = () => NewGame?.Invoke();   // NOT ORIGINAL (Lua)
                         _localPlayer = Runtime.Travel(interp, targetPath, cfg);
+                        LastLoadWasSave = false;   // NOT ORIGINAL (Lua)
                     }
                     Runtime.EndServerTravelBrowse(interp);
                     WorldFrame screen = Runtime.LastLoadMapScreen;

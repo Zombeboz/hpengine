@@ -49,10 +49,18 @@ namespace HPEngine.Input
                 if (UnresolvedKeys++ == 0) Warn?.Invoke($"[Input] key IK_{key} is not in EInputKey — not sent");
                 return;
             }
-            _rt.Input.InputEvent(_interp, Console, Player, key, action, delta);
+            UETypedLine typed = action == UEInput.InputAction.Press ? _rt.Input.Typed : null;   // NOT ORIGINAL (Lua), with typed below
+            typed?.KeyDown(key, _rt.Input.DeviceDown is { } down && down("Ctrl") && !down("Alt"),
+                opens: Console is UEObject console && UEConsoleCommand.FindKeyName(key) == UEInterpreter.AsByte(console.GetProp("ConsoleKey")));
+            try { _rt.Input.InputEvent(_interp, Console, Player, key, action, delta); }
+            finally { typed?.KeyDone(); }
         }
 
-        public void CharInput(int ch) => _rt.ViewportCharInput(_interp, ch);
+        public void CharInput(int ch)
+        {
+            _rt.Input.Typed?.Char(ch);   // NOT ORIGINAL (Lua)
+            _rt.ViewportCharInput(_interp, ch);
+        }
 
         public void MenuTap(float x, float y, bool? down) => _rt.Input.MenuTap(_interp, Console, Player, x, y, down);
         public void MenuTrackpad(float dx, float dy, bool? down) => _rt.Input.MenuTrackpad(_interp, Console, Player, dx, dy, down);
@@ -60,6 +68,7 @@ namespace HPEngine.Input
         public void Focus(bool focused)
         {
             _rt.Input.DeviceFocused = focused;
+            _rt.Input.Typed?.Clear();   // NOT ORIGINAL (Lua)
             _rt.Input.ResetInputFull(_interp, Console, Player);
         }
 

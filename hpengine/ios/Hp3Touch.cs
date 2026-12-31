@@ -1,41 +1,63 @@
 #if IOS
 using System;
 using System.Collections.Generic;
+using CoreAnimation;
 using CoreGraphics;
 using SDL;
 using UIKit;
 
 namespace HPEngine.Input
 {
-    // HP3 has its own renderer. Mirror HP1/HP2's translucent disc overlay over the
-    // Metal view using the exact same CollectOverlay geometry and SDL finger handling.
-    // A button's symbol (OverlayDisc.Glyph) is an image view inside its disc's view.
+    // HP3 has its own renderer. Mirror HP1/HP2's translucent overlay over the
+    // Metal view using the exact same CollectOverlay geometry, look (TouchLook.cs) and SDL finger handling.
+    // A control is a view of two image views: its look and its symbol (OverlayDisc.Glyph).
     public static partial class TouchControls
     {
         static readonly List<UIView> hp3Views = new();
         static readonly List<OverlayDisc> hp3Discs = new();
         static readonly List<OverlayDisc> hp3Shown = new();
         static (CGRect Bounds, int Width, int Height)? hp3Surface;
-        static readonly UIImage[] glyphImages = new UIImage[GlyphCount];
+        static UIImage[] lookImages, glyphImages;
 
-        // One symbol of GlyphPixels as an image.
-        static UIImage GlyphImage(Glyph glyph)
+        // The looks and the symbols as images, all made with the first overlay: none is made at a first touch.
+        static void Hp3Images()
         {
-            if (glyph == Glyph.None) return null;
-            if (glyphImages[(int)glyph] is { } made) return made;
-            byte[] px = GlyphPixels(out int w, out int c);
+            if (lookImages != null) return;
+            const int cell = 512;
+            byte[] looks = TouchLook.Cells(3, cell);
+            lookImages = new UIImage[TouchLook.LookCount];
+            for (int i = 0; i < lookImages.Length; i++) lookImages[i] = CellImage(looks, cell * lookImages.Length, cell, i, (1f, 1f, 1f));
+            byte[] glyphs = GlyphPixels(out int w, out int c);
+            glyphImages = new UIImage[GlyphCount];
+            for (int i = 0; i < glyphImages.Length; i++) glyphImages[i] = CellImage(glyphs, w, c, i, TouchLook.Symbol(3));
+        }
+
+        // One cell of a row of square cells (RGBA, straight alpha), tinted.
+        static UIImage CellImage(byte[] px, int w, int c, int index, (float R, float G, float B) tint)
+        {
             var cell = new byte[c * c * 4];   // premultiplied, as CoreGraphics wants it
             for (int y = 0; y < c; y++)
                 for (int x = 0; x < c; x++)
                 {
-                    int s = (y * w + (int)glyph * c + x) * 4, o = (y * c + x) * 4;
-                    for (int k = 0; k < 3; k++) cell[o + k] = (byte)(px[s + k] * px[s + 3] / 255);
+                    int s = (y * w + index * c + x) * 4, o = (y * c + x) * 4;
+                    float a = px[s + 3] / 255f;
+                    cell[o] = (byte)(px[s] * tint.R * a + 0.5f);
+                    cell[o + 1] = (byte)(px[s + 1] * tint.G * a + 0.5f);
+                    cell[o + 2] = (byte)(px[s + 2] * tint.B * a + 0.5f);
                     cell[o + 3] = px[s + 3];
                 }
             using var space = CGColorSpace.CreateDeviceRGB();
             using var ctx = new CGBitmapContext(cell, c, c, 8, c * 4, space, CGImageAlphaInfo.PremultipliedLast);
             using var image = ctx.ToImage();
-            return glyphImages[(int)glyph] = UIImage.FromImage(image);
+            return UIImage.FromImage(image);
+        }
+
+        // Shown several times smaller than made: reduced through mipmaps, not from four neighbours (thin lines would break up).
+        static UIImageView Picture()
+        {
+            var view = new UIImageView { UserInteractionEnabled = false };
+            view.Layer.MinificationFilter = CALayer.FilterTrilinear;
+            return view;
         }
 
         internal static unsafe void Hp3Context(SDL_Window* window, int w, int h, bool play, int skip, bool loading, bool flying, bool canFire, bool menuExit)
@@ -49,28 +71,32 @@ namespace HPEngine.Input
             hp3Shown.Clear();
             hp3Shown.AddRange(hp3Discs);
 
+            Hp3Images();
             while (hp3Views.Count < hp3Discs.Count)
             {
-                var view = new UIView { UserInteractionEnabled = false, ClipsToBounds = true };
-                view.AddSubview(new UIImageView { UserInteractionEnabled = false });
+                var view = new UIView { UserInteractionEnabled = false };
+                view.AddSubview(Picture());
+                view.AddSubview(Picture());
                 host.AddSubview(view);
                 hp3Views.Add(view);
             }
 
             double sx = w > 0 ? bounds.Width / w : 1.0;
             double sy = h > 0 ? bounds.Height / h : 1.0;
-            double sr = Math.Min(sx, sy);
             for (int i = 0; i < hp3Discs.Count; i++)
             {
                 var d = hp3Discs[i];
                 var view = hp3Views[i];
                 view.Hidden = false;
                 view.Frame = new CGRect((d.X - d.R) * sx, (d.Y - d.R) * sy, 2 * d.R * sx, 2 * d.R * sy);
-                view.Layer.CornerRadius = (nfloat)(d.R * sr);
-                view.BackgroundColor = UIColor.FromRGBA(d.Red, d.Green, d.Blue, Math.Clamp(d.Alpha, 0f, 1f));
-                var symbol = (UIImageView)view.Subviews[0];
+                var look = (UIImageView)view.Subviews[0];
+                double past = d.R * (TouchLook.Reach - 1);
+                look.Frame = new CGRect(-past * sx, -past * sy, 2 * d.R * TouchLook.Reach * sx, 2 * d.R * TouchLook.Reach * sy);
+                look.Image = lookImages[(int)d.Look];
+                look.Alpha = d.Alpha;
+                var symbol = (UIImageView)view.Subviews[1];
                 symbol.Frame = view.Bounds;
-                symbol.Image = GlyphImage(d.Glyph);
+                symbol.Image = d.Glyph == Glyph.None ? null : glyphImages[(int)d.Glyph];
                 symbol.Alpha = d.GlyphAlpha;
             }
             for (int i = hp3Discs.Count; i < hp3Views.Count; i++) hp3Views[i].Hidden = true;

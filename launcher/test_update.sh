@@ -665,5 +665,18 @@ for mx in 79 93 126; do got=$("$L" --newer-package "$N" $mx); own=$(DT --newer-p
   case $mx in 79) want="Maps/B.unr (version 93)" ;; 93) want="Textures/C.utx (version 110)" ;; *) want="-" ;; esac
   [ "$got" = "$want" ] && [ "$got" = "$own" ] && ok "newer_package_$mx: $got" || bad "newer_package_$mx: launcher '$got', owner '$own', want '$want'"; done
 
+# Lua mods (a main.lua in the folder): .lua files and mod.ini are no game files, so no misplaced line and the others' conflicts stay;
+# which mods run scripts and which are for another game (--mods-lua) as the owner (ModsIni through Desktop.Tests).
+G="$T/lua"; mkdir -p "$G/System" "$G/Maps" "$G/HPEngineData"; printf '[Core.System]\nPaths=../System/*.u\n' > "$G/System/Default.ini"
+for f in One/main.lua One/lib/part.lua Two/MAIN.LUA Two/mod.ini Two/System/T.u Two/docs/x.txt Files/mod.ini Files/System/T.u Odd/mod.ini Odd/System/O.u; do mkdir -p "$(dirname "$G/Mods/$f")"; echo x > "$G/Mods/$f"; done
+printf '[Mod]\nName=Two\n game = hp1, HP2\n' > "$G/Mods/Two/mod.ini"; printf '; c\n[Other]\nGame=HP3\n[Mod]\nGame=HP2\n' > "$G/Mods/Files/mod.ini"; printf '[Mod]\nGame=Unreal\n' > "$G/Mods/Odd/mod.ini"
+inis One Two Files Odd > "$G/HPEngineData/Mods.ini"
+check lua_files_not_misplaced "1 file of Two is not in a game folder (System, Maps, ...): unpack the mod so these folders are directly inside Mods/Two"
+got=$("$L" --mods-conflicts "$G"); own=$(DT --mods-conflicts "$G")
+case "$got" in "Files and Two both have System/T.u"*) [ "$got" = "$own" ] && ok lua_conflicts_as_owner || bad "lua_conflicts_as_owner: '$got', owner '$own'" ;; *) bad "lua_conflicts_as_owner: '$got'" ;; esac
+for n in 1 2; do got=$("$L" --mods-lua "$G" $n | sort | paste -sd/ -); own=$(DT --mods-lua "$G" $n | sort | paste -sd/ -)
+  case $n in 1) want="Files|0|Files is made for HP2, not for this game/Odd|0|-/One|1|One is made for HP2, not for this game/Two|1|-" ;; *) want="Files|0|-/Odd|0|-/One|1|-/Two|1|-" ;; esac
+  [ "$got" = "$want" ] && [ "$got" = "$own" ] && ok "lua_marks_hp$n" || bad "lua_marks_hp$n: launcher '$got', owner '$own', want '$want'"; done
+
 [ $fails -eq 0 ] || exit 1
 echo "all passed"

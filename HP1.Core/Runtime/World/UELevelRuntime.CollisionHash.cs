@@ -24,7 +24,7 @@ namespace HP1.UEScript
             // <install>/Maps/<level>.unr -> <install>/System, the layout the
             // shipped game ships in and both frontends already assume.
             string maps = Path.GetDirectoryName(_brushMapPath);
-            string system = Path.Combine(Path.GetDirectoryName(maps) ?? "", "System");
+            string system = UEInstallPath.OnDisk(Path.Combine(Path.GetDirectoryName(maps) ?? "", "System"));
             _meshBounds = new UEMeshBounds(system);
         }
 
@@ -627,7 +627,7 @@ namespace HP1.UEScript
                 SetHashActor(handle, actor);
             }
             (Vector3 min, Vector3 max) = HashBoxOf(actor);
-            CollisionHash.Add(handle, min, max);
+            if (!CollisionHash.Add(handle, min, max)) UEModGuard.Refused?.Invoke($"too large: {actor.GetProp(PK.Name)}");   // NOT ORIGINAL (Lua)
             actor.Props.Put("ColLocation", actor.GetV(PK.Location));
         }
 

@@ -87,7 +87,8 @@ namespace HP1.UEScript
         {
             var list = new System.Collections.Generic.List<object>();
             string dir = UELocalization.SystemDir ?? throw new InvalidOperationException("HP3 LoadStringArray: no System directory (UELocalization.SystemDir)");
-            string path = UEInstallPath.File(System.IO.Path.Combine(dir, filename.Replace('\\', System.IO.Path.DirectorySeparatorChar)));
+            string full = UESafePath.Inside(System.IO.Path.Combine(dir, ".."), dir, filename);   // NOT ORIGINAL (UESafePath): a file of the game
+            string path = full is null ? null : UEInstallPath.File(full);
             string text = path is null ? "" : UELocalization.LoadFileToString(path);
             int nul = text.IndexOf('\0');   // FString is NUL-terminated: appStrstr stops at the first NUL
             if (nul >= 0) text = text.Substring(0, nul);

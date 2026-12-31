@@ -118,7 +118,7 @@ namespace HP1.UEScript
             {
                 if (_super is not null) return _super;
                 var super = new Dictionary<string, string>(StringComparer.Ordinal);
-                string sysDir = System.IO.Path.Combine(_root, "System");
+                string sysDir = UEInstallPath.OnDisk(System.IO.Path.Combine(_root, "System"));
                 if (!Directory.Exists(sysDir)) throw new InvalidDataException($"procedural textures: no directory {sysDir}");
                 foreach (string pkgPath in UEInstallPath.PackageFiles(_root, "System").OrderBy(x => System.IO.Path.GetFileName(x), StringComparer.Ordinal))
                 {

@@ -22,6 +22,7 @@ synthetically in a temp directory.
 | 5 | `HasAnimNative`: without a mesh `HasAnim: No mesh` (5823046) | execHasAnim Engine.dll.c:114338-114358, disasm 0x1040a42f..0x1040a441: `Logf(Stack, "HasAnim: No mesh")`, ret without writing Result | `UELevelRuntime.HasAnimNative` (`Pair(263, …)`) | false and a line on EVERY call (2 calls → 2 lines); with a mesh there is no line |
 | 6 | `DestroyActor`: refusal by role (a58e3f8) | FUN_103a72c0 Engine.dll.c:252973-252976, disasm 0x103a7353..0x103a7377: `Role(+0x31) != 4 && !bNetForce && !(+0x28 & 0x4000000)` → 0, AFTER the `&5` and `&0x200` checks; execDestroy passes bNetForce = 0 (`push 0`, 0x1040cc32); bit 0x4000000 = Actor.bNetTemporary (`audit/coverage_2026-10-02/field_coverage.tsv`) | `UELevelRuntime.DestroyActor` (behind native 279) | Role 2/3/0 → false, actor alive, no events; bNetTemporary lifts the refusal; Role 4 — the normal path; bStatic → false and bDeleteMe → true before the role |
 | 7 | `UEInstallPath.File`: install files found like Windows, case-insensitively (D-22, Steam Deck 2026-10-30) | shipped runs on a case-insensitive file system (Win32 file API); references name `SkyBox`, `hp_fx`, `SGS Lev_Tut1b.bmp` for `Skybox.utx`, `HP_FX.utx`, `SGS lev_tut1b.bmp` | `UEInstallPath.File` on a synthetic `Textures/`/`Save/` tree | exact name found; on a case-sensitive file system (Linux) the on-disk spelling is returned (also through a differently cased directory); a missing file is null. On macOS/Windows the fallback does not execute and the test says so; mutation `installpath-no-case-fold` is red only on Linux |
+| 10 | `UESafePath`: a file name that a script gives stays in its folder, for every mod (NOT ORIGINAL, DECISIONS 2026-12-31) | the original opens whatever is named | the functions the natives call, on a synthetic game folder with the same files beside it | an inside name of the shipped kind is found, a file that exists outside is not; no mod host loaded |
 
 Row 5 (kept verbatim above): `HasAnimNative` without a mesh logs `HasAnim: No mesh`; disasm 0x1040a42f..0x1040a441:
 `Logf(Stack, "HasAnim: No mesh")`, ret without writing Result; proven: false and one line on EVERY call (2 calls → 2
@@ -83,6 +84,8 @@ redtest: all mutations red, base PASS
 | destroy-no-role | no role check |
 | destroy-no-nettemporary | bNetTemporary does not lift the refusal |
 | destroy-role-before-deleteme | role checked before bDeleteMe (a destroyed actor with Role≠4 would give false) |
+| safepath-plain-only-with-mods | plain-name rule asked only with a mod host |
+| safepath-inside-only-with-mods | folder rule asked only with a mod host |
 
 ## What is NOT done, and why
 

@@ -70,6 +70,7 @@ namespace HPEngine
             var consoleCmds = new List<string>();   // --console "<command>": same entry as the menu ConsoleCommand (UEConsoleCommand.Execute)
             var books = new List<(int Tick, string Page)>();
             var keys = new List<(int Tick, string Key)>();
+            var luaFolders = new List<string>();   // NOT ORIGINAL (Lua)
             var hp3Checks = new Hp3.Hp3Game.Checks();   // --key <post tick>:<EInputKey name>: Press before that post tick, Release before the next (CoreInputSink, the window's route)
             PerfTitle = FramePacer.PerfTitleFromArgs(args);   // --perf-title: fps/timings in the window title
             for (int i = 0; i < args.Length; i++)
@@ -86,6 +87,7 @@ namespace HPEngine
                     case "--hp2-savedir": hp2SaveDir = args[++i]; break;   // the port's HP2 save directory (the launcher's <HP1 data dir's parent>/HP2Data/Save)   // HP2 Game.exe's own command line (the launcher's HP2 tab): map, -SAVESLOT=, -LOADGAME=
                     case "--hp3-savedir": hp3SaveDir = args[++i]; break;   // overrides the port's HP3 save directory (default: Save in the HP3 data directory, <HP3Data>/HPEngineData/Save)
                     case "--shot": shot = args[++i]; break;
+                    case "--lua": luaFolders.Add(args[++i]); break;   // NOT ORIGINAL (Lua): the folder of one Lua mod, repeatable
                     case "--selftest-gpu": selftest = args[++i]; break;
                     case "--video": video = args[++i]; break;      // directory of PNG frames (no window)
                     case "--frames": videoFrames = int.Parse(args[++i]); break;
@@ -191,11 +193,13 @@ namespace HPEngine
             // --hp3-data), <install>/HPEngineData (a direct run), the hidden run's temporary directory (--hidden-game); other modes write none.
             bool hp3 = UEEdition.Of(root).Game == UEEdition.Game.HP3;
             string hp3DataDir = null;
+            string luaNote = luaFolders.Count > 0 ? HPEngine.Lua.GameWorld.Note(UEEdition.Of(root).Game) : null;   // NOT ORIGINAL (Lua): said once the run log is open
             if (hp3)
             {
                 try { hp3DataDir = Hp3.Hp3Game.DataDir(root, HiddenGame, hp3Data is null ? null : HPEngine.Packaging.InstallRoot.DataDir(Path.GetFullPath(hp3Data))); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return StartFailed($"[HP3] the port's data directory: {e.Message}", dialog); }
             }
+            if (hp3 && !windowedGame && luaNote is not null) Console.WriteLine(luaNote);   // NOT ORIGINAL (Lua)
             // A capture run (--shot) shows no window, as HP1/HP2's --shot does not (author 2026-12-30: a check's --shot without
             // --hidden-game put a window over his screen).
             if (hp3 && !windowedGame)
@@ -259,6 +263,7 @@ namespace HPEngine
                     if (dialog) FatalBox("Language: " + e.Message);
                     return HPEngine.Packaging.ModOverlay.ExitCode;
                 }
+            if (luaNote is not null) Console.WriteLine(luaNote);   // NOT ORIGINAL (Lua)
             if (hp3) return Hp3.Hp3Game.Run(root, map, HiddenGame, QuitAfter, shot, sizeFromArgs ? (w, h) : null, hp3Checks, hp3DataDir, hp3SaveDir);
             // An edition UEEdition does not recognise runs, with its warning in the console and the run log.
             if (UEEdition.Of(root).Warning is string editionWarning) Console.Error.WriteLine("[Edition] " + editionWarning);
@@ -275,6 +280,8 @@ namespace HPEngine
             string install = root;
             IReadOnlyList<string> activeMods = null;
             TextureOverrides textureOverrides = null;   // NOT ORIGINAL (D-94): the enabled mods' .dds textures
+            var enabledLua = new List<HPEngine.Lua.LuaModSource>();   // NOT ORIGINAL (Lua): with modFolders, for the mods that are on
+            HPEngine.Lua.ModFolders modFolders = null;
             if (windowedGame || ModsInJudgeWindow)
             {
                 try
@@ -301,6 +308,14 @@ namespace HPEngine
                                 Console.Error.WriteLine(TextureOverrides.Tag + "System/tessellation.cfg is ignored (a setting of the DirectX 11 renderer)");
                         }
                     }
+                    enabledLua = HPEngine.Packaging.ModOverlay.LuaMods(install, DataDir(install));   // NOT ORIGINAL (Lua)
+                    // Off on phones: never run on one, no keyboard for the console words, and the memory limit of scripts is above iOS's heap (DECISIONS 2026-12-31 "Lua mods")
+                    if (UEHandheld.Is && enabledLua.Count > 0)
+                    {
+                        Console.Error.WriteLine("[lua] Lua scripts do not run on phones: " + string.Join(", ", enabledLua.Select(mod => mod.Name)));
+                        enabledLua.Clear();
+                    }
+                    modFolders = HPEngine.Packaging.ModOverlay.Folders(install, DataDir(install));
                     if (HPEngine.Packaging.GameLanguage.Selected(install, DataDir(install)) is string language)
                         Console.Error.WriteLine("[Language] " + language + " -> " + root);
                     Console.Error.WriteLine(mods.Active.Count == 0 ? "[Mods] none"
@@ -354,6 +369,10 @@ namespace HPEngine
                     long t = Stopwatch.GetTimestamp(), f = Stopwatch.Frequency;
                     return ((t / f) << 32) + ((t % f) << 32) / f;   // FTime: seconds, 32.32 fixed point
                 };
+            var luaMods = LuaAttach.Sources(enabledLua, luaFolders);   // NOT ORIGINAL (Lua)
+            if (luaFolders.Count == 0 && luaMods.Count > 0 && HPEngine.Lua.GameWorld.Note(UEEdition.Of(install).Game) is string modsNote) Console.WriteLine(modsNote);
+            if (luaMods.Select(mod => mod.Name.ToLowerInvariant()).Distinct().Count() < luaMods.Count) return StartFailed("--lua: there are two mods of the same name", dialog);
+            bool asks = windowedGame && !judgeWindow;   // NOT ORIGINAL (Lua): a player sees the window
             UEGameEngine host;
             PhoneDisplay.Start();   // phones' Frame Rate row: the display's rates, before the menu pages are created
             try
@@ -364,9 +383,10 @@ namespace HPEngine
                         : UEConfig.SeededMemory((visual is null ? iniSeeds : iniSeeds.Prepend((UEConfig.ScopeSystem, UEConfig.HPEngineSection, UEConfig.VisualModeKey, visual))).ToArray()),
                     // HP2 (DECISIONS 2026-11-16, save dir (b)): only the launcher's --hp2-savedir, never the install's Save.
                     saveDir: hp2CmdLine is not null ? hp2SaveDir : hp1Data is not null ? Path.Combine(hp1Data, "Save")
-                        : root == install ? null : Path.Combine(install, "Save"),
+                        : root == install ? null : UEInstallPath.OnDisk(Path.Combine(install, "Save")),
                     mods: activeMods, saveSlot: hp2Cmd.SaveSlot,
-                    savedFiles: windowedGame || ModsInJudgeWindow ? new HPEngine.Packaging.SavedFiles(install, DataDir(install)) : null);
+                    savedFiles: windowedGame || ModsInJudgeWindow ? new HPEngine.Packaging.SavedFiles(install, DataDir(install)) : null,
+                    stops: luaMods.Count == 0 ? null : new UEGameEngine.BootStops { NativesCreated = n => LuaAttach.Attach(n, luaMods, modFolders, DataDir(install), asks ? LuaDialog.Ask : null, asks ? LuaDialog.Tell : null) });   // NOT ORIGINAL (Lua)
             }
             catch (UEFailedBrowseException e)
             {
@@ -932,15 +952,17 @@ namespace HPEngine
         static int lastMenuRegion;
         static bool lastMenuShown;   // the menu predicate above at the last tick post (any aspect; the automatic logic rate)
 
-        // The pixels at the screen's left edge outside the phone's safe area (TouchControls.ReadSafeArea, read every drawn frame, so
+        // The pixels at the screen's left and right edges outside the phone's safe area (TouchControls.ReadSafeArea, read every drawn frame, so
         // it follows a rotation); 0 anywhere but a phone.
-        static int SafeLeft(int screenW) => HPEngine.Input.TouchControls.Phone ? (int)MathF.Round(HPEngine.Input.TouchLayout.SafeInsets.Left * screenW) : 0;
+        static (int Left, int Right) SafeSides(int screenW) => HPEngine.Input.TouchControls.Phone
+            ? ((int)MathF.Round(HPEngine.Input.TouchLayout.SafeInsets.Left * screenW), (int)MathF.Round(HPEngine.Input.TouchLayout.SafeInsets.Right * screenW)) : (0, 0);
 
-        static void PrepareStep(int screenW, int screenH, int consoleRegion = 0, int? safeLeft = null)
+        static void PrepareStep(int screenW, int screenH, int consoleRegion = 0, (int Left, int Right)? safe = null, UETouchBoxes? touch = null)
         {
             var fp = Host.Runtime.FrameProducer;
             if (fp is null) return;
-            fp.SetScreen(screenW, screenH, safeLeft ?? SafeLeft(screenW));
+            var (safeLeft, safeRight) = safe ?? SafeSides(screenW);
+            fp.SetScreen(screenW, screenH, safeLeft, safeRight, touch ?? HPEngine.Input.TouchControls.ControlBoxes());
             fp.SetConsoleRegion(consoleRegion / fp.CanvasScale);
             fp.SetWideScreen(horPlus: true, levelInfo43: true);
         }
@@ -1351,7 +1373,8 @@ namespace HPEngine
         // HandleSpellAlohomora), `pcall <actor> <function> [args]` (the probe's pcall: UEGameEngine.PCallProbe), else the console
         // through UEGameEngine.ConsoleProbe (live actors).
         static string ProbeExec(UEGameEngine host, string cmd)
-            => cmd.StartsWith("causeevent ", StringComparison.OrdinalIgnoreCase) ? $"{host.CauseEventProbe(cmd[11..].Trim())} actor(s)"
+            => cmd.StartsWith("type ", StringComparison.OrdinalIgnoreCase) ? LuaAttach.TypeProbe(host, cmd[5..])   // NOT ORIGINAL (Lua)
+            : cmd.StartsWith("causeevent ", StringComparison.OrdinalIgnoreCase) ? $"{host.CauseEventProbe(cmd[11..].Trim())} actor(s)"
             : cmd.StartsWith("trigger ", StringComparison.OrdinalIgnoreCase) ? host.TriggerProbe(cmd[8..].Trim())
             : cmd.Equals("kill", StringComparison.OrdinalIgnoreCase) ? $"kill {host.KillPlayerProbe()}"
             : cmd.StartsWith("reach ", StringComparison.OrdinalIgnoreCase) ? $"reach {host.ReachProbe(cmd[6..].Trim())}"
@@ -1750,7 +1773,7 @@ namespace HPEngine
         static int Window(UEGameEngine host, Renderer r, GameAudio audio)
         {
             int lastUnderruns = 0, lastDropped = 0;
-            HP1.Core.UETrace.Playthrough = Console.WriteLine;   // cutscene starts etc. in the playthrough log
+            HP1.Core.UETrace.Playthrough = LuaAttach.Playthrough;   // cutscene starts etc. in the playthrough log. LuaAttach: NOT ORIGINAL (Lua), Console.WriteLine without mods
             bool threaded = !SingleThread;
             MainThread.Bind();
             using CoreThread coreThread = threaded ? new CoreThread() : null;
@@ -1959,7 +1982,7 @@ namespace HPEngine
             int budgetEntry = 0;   // 1: the next frame is the first of a level's world; 2: the excused frames after it
             int budgetLoadFrames = 6, budgetSyncSeen = budgetSync; WorldFrame budgetCur = null; float budgetAlpha = -1f; double budgetFront = 0;
             WorldFrame jobBefore = null; float jobBeforeLevelTime = 0f, jobDt = 0f; int tickIndex = 0; long jobStart = 0, jobEnd = 0;
-            void TickJob(float dt, int pxw, int pxh, int menuRegion, int safeLeft, int k)
+            void TickJob(float dt, int pxw, int pxh, int menuRegion, (int, int) safe, UETouchBoxes touch, int k)
             {
                 long traceT0 = Stopwatch.GetTimestamp(), traceA0 = GC.GetAllocatedBytesForCurrentThread(), tracePa = host.Runtime.SavePersistentActorsTicks; int traceL = loadScreens, traceF = fadeFrames, traceP = progressFrames, tracePaN = host.Runtime.SavePersistentActorsCalls;
                 UESlow.Clear();
@@ -1980,7 +2003,7 @@ namespace HPEngine
                     foreach (string text in Script.ClicksAt(k))
                         Console.WriteLine($"[Script] tick {k} click '{text}' -> {host.MenuClickProbe(text)}");
                 loadShot = Script?.LoadShotAt(k);
-                PrepareStep(pxw, pxh, menuRegion, safeLeft);
+                PrepareStep(pxw, pxh, menuRegion, safe, touch);
                 input.RunFrame(sink, dt);
                 jobBefore = host.Runtime.LatestFrame; jobBeforeLevelTime = host.Runtime.PresentedLevelTime; jobDt = dt;
                 host.Tick(1, dt);
@@ -2290,7 +2313,7 @@ namespace HPEngine
                         int menuRegion = MenuRegionFor(pxw, pxh);
                         Script?.Inject(input, tickIndex);
                         if (FrameTrace is not null) lock (FrameTrace) FrameTrace.WriteLine(FormattableString.Invariant($"post {tickIndex} t={t0 / (double)Stopwatch.Frequency:F5} dt={dt * 1000.0:F3}"));
-                        TickJob(dt, pxw, pxh, menuRegion, SafeLeft(pxw), tickIndex++);
+                        TickJob(dt, pxw, pxh, menuRegion, SafeSides(pxw), HPEngine.Input.TouchControls.ControlBoxes(), tickIndex++);
                         TakeTickResult(ref now);
                         Script?.Push(tickIndex);
                         pacer.LogicDone(now);
@@ -2360,8 +2383,8 @@ namespace HPEngine
                         // Core's frame sets (UEFrameSets, DECISIONS 2026-12-23 rule 1): the window reads the two frames of its pair
                         // and nothing older; Core may build the next frames in any other set.
                         host.Runtime.FrameProducer?.Sets.Hold(prevFrame?.Arrays, curDraw?.Arrays);
-                        int safeLeft = SafeLeft(pxw);
-                        coreThread.Start(() => TickJob(dt, pxw, pxh, menuRegion, safeLeft, k));
+                        var safe = SafeSides(pxw); var touch = HPEngine.Input.TouchControls.ControlBoxes();
+                        coreThread.Start(() => TickJob(dt, pxw, pxh, menuRegion, safe, touch, k));
                         Script?.Push(tickIndex);
                         jobPending = true; ticked = true; ticks++; allTicks++;
                         jobStart = t0; jobMenu = lastMenuShown;

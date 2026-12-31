@@ -1,19 +1,21 @@
-# Touch button icons — CC BY 3.0 (not GPL)
+# Touch button glyphs — the project's own art
 
-The files in this folder are art under their own licence, separate from the program's source code.
+The glyphs of the on-screen controls are the project's own art, generated for the author (2026-12-31). No third-party
+icons are in this folder.
 
-Button icons by Delapouite and Lorc from game-icons.net (https://game-icons.net), licensed under CC BY 3.0
-(https://creativecommons.org/licenses/by/3.0/). Modified: recoloured, background removed, rasterised, outlined.
+| file | picture | button |
+|---|---|---|
+| `jump.png` | an arc with an arrow head | Jump |
+| `wand.png` | a wand with a star, redrawn as plain geometry (a straight tapered shaft, an eight-ray star) after the set's own | Cast |
+| `book.png` | an open book | Menu |
+| `speed-up.png` | two chevrons right | Boost (on the broom) |
+| `slow-down.png` | two chevrons left | Brake (on the broom) |
+| `skip.png` | a triangle and a bar | Skip |
+| `wing.png` | a wing | Jump while flying (HP3) |
+| `arrow-up.png` | an arrow | the lesson's arrows (HP2), turned four ways |
+| `duel-1.png`, `duel-2.png`, `duel-3.png` | the digits 1, 2, 3 | a duel's spell button without its spell's picture (HP2) |
 
-| file | icon | author | button |
-|---|---|---|---|
-| `jump-across.path` | jump-across | Delapouite | Jump |
-| `fairy-wand.path` | fairy-wand | Lorc | Cast |
-| `next-button.path` | next-button | Delapouite | Skip |
-| `liberty-wing.path` | liberty-wing | Delapouite | Jump while flying (HP3) |
-| `plain-arrow.path` | plain-arrow | Delapouite | the lesson's arrows (HP2), turned four ways |
-
-Each `.path` file is the icon's outline (the `d` attribute of the white path of the 512 x 512 SVG; the black background
-square is left out). `touch_icons.sdf.z` is made from these by `tools/touch_icons.py` (256 x 256 distance fields,
-zlib-packed; `tools/touch_icons.py --check` compares the committed file with the script's output) and is embedded in the
-program, which fills the shapes white and adds the dark rim (`hpengine/Input/TouchControls.cs`, `GlyphPixels`).
+Each `.png` is a greyscale mask, the source's shape reduced to 256 pixels. `touch_icons.sdf.z` is made from them by
+`tools/touch_icons.py` (256 x 256 distance fields, zlib-packed; `tools/touch_icons.py --check` compares the committed
+file with the script's output) and is embedded in the program, which fills the shapes
+(`hpengine/Input/TouchControls.cs`, `GlyphPixels`).

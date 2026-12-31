@@ -1695,11 +1695,12 @@ namespace HPEngine.Hp3
 
         // The last finished frame as the display shows it (Present into a frame-sized target, GammaRamp applied), RGBA8 rows:
         // the check of the presented picture (--hp3-present-shot-at). Call after EndFrame.
-        public byte[] PresentedPixels()
+        public byte[] PresentedPixels(bool touch = false)   // touch: with the on-screen controls, as DrawTouch lays them over the screen
         {
             var t = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, Width, Height, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
             var cmd = SDL_AcquireGPUCommandBuffer(_dev);
             Present(cmd, t, (uint)Width, (uint)Height, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+            if (touch) DrawTouch(cmd, t, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
             var cp = SDL_BeginGPUCopyPass(cmd);
             var reg = new SDL_GPUTextureRegion { texture = t, w = (uint)Width, h = (uint)Height, d = 1 };
             var info = new SDL_GPUTextureTransferInfo { transfer_buffer = _download };

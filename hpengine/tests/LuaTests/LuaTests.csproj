@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NOT ORIGINAL (Lua): the Lua sandbox. No game files. dotnet run -> 0 / 1 with a reason. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../HPEngine.Lua/HPEngine.Lua.csproj" />
+    <!-- The Mods folder: which mods there are, and what of them the game gets. -->
+    <Compile Include="../../packaging/ModOverlay.cs;../../packaging/ModOverlay.Lua.cs;../../packaging/ModInstall.cs;../../packaging/GameLanguage.cs;../../packaging/InstallRoot.cs;../../packaging/DataLocation.cs" LinkBase="packaging" />
+    <Compile Include="../../LuaAttach.cs" LinkBase="hpengine" />
+    <Reference Include="Eliot.UELib">
+      <HintPath>../../../HP1.Core/ThirdParty/Eliot.UELib.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

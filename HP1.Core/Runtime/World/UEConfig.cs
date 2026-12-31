@@ -159,6 +159,10 @@ namespace HP1.UEScript
             // values stay (SaveConfig flushes with Read 0, Core 0x1015b516), there is no retry, and the next change of the
             // same file writes the whole file again — as this store does: `sections` is kept and the next Save rewrites it.
             // Nothing is shown to the player. A write failing after the open goes to the same GNull device.
+            // NOT ORIGINAL (Lua): a line break in a value would write lines of its own, such as key bindings. The value ends there while a Lua mod is loaded.
+            static string Line(string text) => UEModGuard.Loaded && text is not null && text.IndexOfAny(LineEnds) is >= 0 and var end ? text.Substring(0, end) : text;
+            static readonly char[] LineEnds = { '\r', '\n', '\0' };
+
             void Rewrite(string scope, Dictionary<string, Dictionary<string, List<string>>> sections)
             {
                 // The file is rewritten whole: the overlay is small, and partial ini edits cause drift between
@@ -166,11 +170,11 @@ namespace HP1.UEScript
                 var sb = new System.Text.StringBuilder();
                 foreach (var sec in sections)
                 {
-                    sb.Append('[').Append(sec.Key).Append("]\n");
+                    sb.Append('[').Append(Line(sec.Key)).Append("]\n");
                     foreach (var kv in sec.Value)
                     {
-                        if (kv.Value.Count == 0) sb.Append(kv.Key).Append('\n');   // no pairs (see the format note)
-                        foreach (string v in kv.Value) sb.Append(kv.Key).Append('=').Append(v).Append('\n');
+                        if (kv.Value.Count == 0) sb.Append(Line(kv.Key)).Append('\n');   // no pairs (see the format note)
+                        foreach (string v in kv.Value) sb.Append(Line(kv.Key)).Append('=').Append(Line(v)).Append('\n');
                     }
                     sb.Append('\n');
                 }
@@ -510,6 +514,7 @@ namespace HP1.UEScript
         // The key's values are therefore exactly `values`; an empty list leaves the key absent but the section present.
         public void SetSectionValues(string scope, string section, string key, IReadOnlyList<string> values)
         {
+            if (UEModGuard.Refuses("saving settings")) return;   // NOT ORIGINAL (Lua), as in Reset and Set
             _overlay[Key(scope, section, key)] = new List<string>(values); Generation++;
             _store.Save(scope, section, key, values);
         }
@@ -641,6 +646,7 @@ namespace HP1.UEScript
         // dropping the saved overlay of that section (or of one key) makes the shipped values the answer again.
         public void Reset(string scope, string section, string key = null)
         {
+            if (UEModGuard.Refuses("saving settings")) return;
             string prefix = Key(scope, section, key ?? "");
             var drop = new List<string>();
             foreach (string k in _overlay.Keys)
@@ -653,6 +659,7 @@ namespace HP1.UEScript
 
         public void Set(string scope, string section, string key, string value)
         {
+            if (UEModGuard.Refuses("saving settings")) return;
             if (TryGetIni(scope, section, key, out string old) && WcsicmpEq(old, value ?? ""))
                 return;
             // FConfigCacheIni::SetString: the pair Find answers (the newest = the last) takes the value, or one is added.

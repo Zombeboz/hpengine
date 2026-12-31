@@ -29,13 +29,9 @@ Core reads `Textures`, `Sounds`, `Music` only if present (`UETextureSource.cs`, 
 `UEMusicCatalog.cs`), so they are not install markers. `System/0/Default.ini` and a specific map are NOT markers
 either: the engine already fails loudly without them (`FileNotFoundException` with the path).
 
-**Name case.** Core opens exactly `System` and `Maps`. `InstallRoot` asks the file system with the same path
-(`Directory.Exists`), so its answer matches what the engine sees:
-
-- Linux / Steam Deck (case-sensitive): a `system/` or `MAPS/` directory does NOT work — neither for the engine nor
-  for `InstallRoot`; the error names the variant found. The same applies to file names inside (`Lev_Tut1.unr`,
-  `Engine.u`): on Linux the install must be copied preserving the original case.
-- Windows, macOS (APFS is case-insensitive by default): any case works — as for the engine.
+**Name case.** Folder and file names are found in any case, as on Windows: `InstallRoot` and Core ask
+`UEInstallPath` (HP1.Core), so `system/` or `MAPS/` works on Linux, the Steam Deck and phones too. Of two entries that
+differ only by case in one folder the exact spelling is taken, else the first one the system lists.
 
 The directory case of a particular user install is unknown here; the author's is `HARRY_POTTER_US_/System`, `/Maps`.
 
@@ -368,14 +364,14 @@ PASS exe_dir_missing_both
 PASS root_arg_nonexistent
 PASS system_is_file_not_dir
   branch: the file system is case-sensitive
-PASS case_variant_matches_filesystem
+PASS game_sub_folders_in_any_case
 PASS publish_check_accepts_each_rid
 PASS publish_check_rejects_bad_outputs
 TOTAL: passed 13, failed 0
 ```
 
-The `case_variant_matches_filesystem` branch for a case-insensitive FS (macOS/Windows) was NOT executed here — the
-test prints which branch ran. On Windows the tests refuse (code 2): they need `sh`.
+`game_sub_folders_in_any_case` needs a case-sensitive file system and is SKIPPED elsewhere (macOS: set `TMPDIR` to a
+folder on a case-sensitive volume). On Windows the tests refuse (code 2): they need `sh`.
 
 Red mutations: `bash hpengine/tests/PackagingTests/redtest.sh` (sed of exactly one line, restore with `cp` + `cmp`, base
 before and after; output verbatim):

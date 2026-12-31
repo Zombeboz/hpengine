@@ -84,7 +84,7 @@ namespace HP1.UEScript
                 System.IO.Path.GetFullPath(systemDir)), "Maps");
             PlayWorldConfig cfg = ConfigFromInstall(systemDir);
             cfg.Options = "";
-            LoadEntryWorld(interp, System.IO.Path.Combine(maps, "Entry.unr"), cfg);
+            LoadEntryWorld(interp, UEInstallPath.OnDisk(System.IO.Path.Combine(maps, "Entry.unr")), cfg);
         }
 
         // GEntry->Tick(LEVELTICK_All, DeltaSeconds) — after the game level.

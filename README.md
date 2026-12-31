@@ -88,6 +88,7 @@ Finnish, Polish, Czech, Russian, Japanese, Korean, Chinese); the Thai discs are 
 - **Smooth**: the game logic holds 60 ticks per second (Prisoner of Azkaban: up to 90) and smooth motion follows your
   display's refresh rate; made to run
   well on a Steam Deck and on weak hardware.
+- **Lua mods** for Harry Potter 2: [docs/lua.md](docs/lua.md).
 - **Gamepad** support, mods, and the original's developer console and cheats.
 
 Everything HPEngine does differently from the original is listed, marked "not original", in
@@ -219,7 +220,8 @@ versions.
 **Is this legal?** HPEngine contains no code, data or assets of the games; it runs a copy you own. See [Legal](#legal).
 
 **Does it go online?** Only to check GitHub for a new HPEngine version and, on computers, to download a signed update
-(a phone only tells you and opens the release page). It sends no statistics and collects no data.
+(a phone only tells you and opens the release page). It sends no statistics and collects no data. A Lua mod can also
+reach the hosts it lists, after you have allowed it ([docs/lua.md](docs/lua.md#network)).
 
 ## More
 

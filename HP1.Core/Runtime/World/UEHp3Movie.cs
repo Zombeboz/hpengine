@@ -281,7 +281,9 @@ namespace HP1.UEScript
             if (codec == 1) throw new NotSupportedException($"HP3 UMovie::execPlay {name}: a RoQ movie (FRoQMovie is not ported; none is shipped)");
             if (codec != 0) return null;
             string system = UELocalization.SystemDir ?? throw new InvalidOperationException("HP3 UMovie::execPlay: no System directory (UELocalization.SystemDir)");
-            string path = System.IO.Path.Combine(system, "..", "Movies", name.Replace('\\', System.IO.Path.DirectorySeparatorChar));
+            string movies = System.IO.Path.Combine(system, "..", "Movies");
+            // NOT ORIGINAL (UESafePath): only a file of the Movies folder. Another name: a movie whose file does not open.
+            string path = UESafePath.Inside(movies, movies, name) ?? System.IO.Path.Combine(movies, "not a movie");
             return Open(path, useSound, lvl);
         }
 

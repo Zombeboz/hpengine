@@ -1120,10 +1120,14 @@ public sealed partial class MainWindow : Window
             if (m.Enabled) name.Children.Add(new TextBlock { Name = "ModOrder_" + m.Name, Text = (i + 1).ToString(), FontSize = 11, Foreground = Th.Dim, MinWidth = 12, VerticalAlignment = VerticalAlignment.Center });
             name.Children.Add(new TextBlock { Text = m.Name, Foreground = m.Enabled ? Th.Text : Th.Dim, TextTrimming = TextTrimming.CharacterEllipsis });
             if (!m.Present) name.Children.Add(new TextBlock { Text = Tr.T("folder missing"), FontSize = 12, Foreground = Th.Warn, VerticalAlignment = VerticalAlignment.Center });
+            if (ModsIni.RunsScripts(ModsGame, m))   // NOT ORIGINAL (Lua)
+                name.Children.Add(new Border { Name = "ModScripts_" + m.Name, CornerRadius = new CornerRadius(99), Padding = new Thickness(8, 1), BorderThickness = new Thickness(1), BorderBrush = Th.Stroke,
+                    VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = Tr.T("runs scripts"), FontSize = 11, Foreground = Th.Dim } });
             Control label = name;
-            if (_hp2Tab && ModsIni.NewerEngine(ModsGame, m) is string newer)   // HP2: under the mod, the line Play refuses with
-                label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4), Children = { name,
-                    new TextBlock { Name = "ModNewer_" + m.Name, Text = newer, FontSize = 12, Foreground = Th.Warn, TextWrapping = TextWrapping.Wrap } } };
+            void Under(string id, string line) => label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4), Children = { label,
+                new TextBlock { Name = id + m.Name, Text = line, FontSize = 12, Foreground = Th.Warn, TextWrapping = TextWrapping.Wrap } } };
+            if (_hp2Tab && ModsIni.NewerEngine(ModsGame, m) is string newer) Under("ModNewer_", newer);   // HP2: under the mod, the line Play refuses with
+            if (OtherGame(m) is string other) Under("ModOtherGame_", other);   // NOT ORIGINAL (Lua)
             var remove = Chevron("Remove_" + m.Name, "M3,3 L11,11 M11,3 L3,11", !_playing && m.Present);
             Avalonia.Automation.AutomationProperties.SetName(remove, Tr.F("Remove %@", m.Name)); ToolTip.SetTip(remove, Tr.F("Remove %@", m.Name));
             remove.Click += (_, _) => _ = RemoveMod(m.Name);
@@ -1144,12 +1148,18 @@ public sealed partial class MainWindow : Window
     }
 
     // Add (button or a drop on the Mods page): ModsIni.Add, the mod listed switched off.
-    void AddMod(string source)
+    public void AddMod(string source)
     {
         if (!ModsReady || _playing) return;
-        SetupError(ModsIni.Add(ModsGame, source));
+        var had = _mods.Select(m => m.Name).ToHashSet();
+        string error = ModsIni.Add(ModsGame, source);
+        LoadMods();
+        // NOT ORIGINAL (Lua): added, but on the wrong tab: said at once, not only on its row.
+        SetupError(error ?? _mods.Where(m => !had.Contains(m.Name)).Select(OtherGame).FirstOrDefault(t => t != null));
         Refresh();
     }
+
+    string OtherGame(ModEntry m) => ModsIni.OtherGame(ModsGame, _hp2Tab ? 2 : 1, m);
 
     async Task RemoveMod(string name)
     {

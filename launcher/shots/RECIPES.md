@@ -91,20 +91,23 @@ The README header `public/images/hpengine-banner.jpg` (3840x1920) is composed fr
 
 ## Behind the touch controls editor (launcher/shots/editor)
 
-Eight frames as the player sees them while using a control set: the play camera, Harry on the screen. Common switches as
+Eight frames of the game a control set is used in, Harry on the screen. The broom, duel, lesson and HP3 frames are the
+play camera's; HP1's and HP2's on foot are a placed camera on a standing Harry (author 2026-12-31: the play camera only
+shows his back): `--warm <tick> --dt 0.016666666666666666 --cam <camera> --probe-settle 2 --shot <out.png>` instead of
+a window script, as "library" above. Common switches as
 above (`--hidden-game --null-audio`, `SDL_VIDEO_ALLOW_SCREENSAVER=1`, `HP1_SHOT_NO_TEXT=1` or `HP3_SHOT_SKIP_SCREEN`),
 `--size 3840x2160`, a fresh `<scratch>`, no save. HP2 here is the English install, HP3 the US retail.
 
 | picture | game, map | script line (tick: verb) or switches | tick |
 |---|---|---|---|
-| hp1_foot | HP1, Lev_Tut1 | none | 3600 |
+| hp1_foot | HP1, Lev_Tut1 | `--cam -781.3,-1207.6,-286.5,4.30,-9.71` | 3750 |
 | hp1_broom | HP1, Lev2_Quid1 | none | 4470 |
-| hp2_foot | HP2, Adv3DungeonQuest | none | 600 |
+| hp2_foot | HP2, Ch4Spongify | `--cam -1947.2,45.2,-206.5,5.19,-156.21` | 2400 |
 | hp2_broom | HP2, Quidditch | none | 2850 |
 | hp2_duel | HP2, Duel01 | `90 exec trigger CutScene0` | 1950 |
 | hp2_lesson | HP2, Grandstaircase_hub | `40 exec trigger SpellLessonTrigger0` | 1700 |
-| hp3_foot | HP3, HP3_GroundsHub | none | 1500 |
-| hp3_flight | HP3, HP3_COMC | `--hp3-key 1800:Space:8 --hp3-key 1860:Space:8` (Buckbeak takes off) | 2050 |
+| hp3_foot | HP3, HP3_DarkTower (it travels to the entrance hall by itself) | none | 3550 |
+| hp3_flight | HP3, HP3_COMC | `--hp3-key 1800:Space:8 --hp3-key 1860:Space:8` (Buckbeak takes off) | 2010 |
 
 Then `python3 -I launcher/shots/make_editor_shots.py <folder>` with the frames named `<picture>.png` in `<folder>`: it cuts
 the game's HUD off (the parts it keeps are in the script) and writes the 1920x1080 JPEGs. No frame has text in it; check

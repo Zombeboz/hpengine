@@ -1,5 +1,5 @@
-// NOT ORIGINAL: the phone's on-screen controls over HP3's presented picture (Input/TouchControls.cs: the discs HP1/HP2
-// draw in their 2D pass, the same geometry and texture). Drawn onto the swapchain after the frame's blit, through the
+// NOT ORIGINAL: the phone's on-screen controls over HP3's presented picture (Input/TouchControls.cs: the controls HP1/HP2
+// draw in their 2D pass, the same geometry and look, Input/TouchLook.cs). Drawn onto the swapchain after the frame's blit, through the
 // engine's 2D shader (Hud/shaders/hud.hlsl, the CanvasTile branch, alpha blended), so the frame (EndFrame's pixels: shots,
 // the judges' input) never has them. The buttons' symbols (OverlayDisc.Glyph) are a second draw over the discs, from the
 // symbols' texture. Android; iOS still shows UIKit views (ios/Hp3Touch.cs, from PR #49).
@@ -21,7 +21,8 @@ namespace HPEngine.Hp3
         readonly float[] _touchVerts = new float[TouchMax * 2 * 6 * 8];   // a disc and its symbol
         readonly Dictionary<SDL_GPUTextureFormat, nint> _touchPipes = new();
         SDL_GPUShader* _touchVs, _touchFs;
-        SDL_GPUTexture* _touchDisc, _touchGlyphs;
+        SDL_GPUTexture* _touchLook, _touchGlyphs;
+        SDL_GPUSampler* _touchSampler;
         SDL_GPUBuffer* _touchVb;
         SDL_GPUTransferBuffer* _touchUp;
         bool _touchFailSaid;
@@ -45,6 +46,13 @@ namespace HPEngine.Hp3
             }
         }
 
+        SDL_GPUTexture* TouchTexture((int W, int H, byte[] Rgba)[] levels)
+        {
+            var mips = new byte[levels.Length][];
+            for (int i = 0; i < mips.Length; i++) mips[i] = levels[i].Rgba;
+            return UploadNow(new UE2TextureImage { D3DFormat = UE2TextureData.D3DFMT_A8R8G8B8, Width = levels[0].W, Height = levels[0].H, Mips = mips }, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+        }
+
         nint TouchPipe(SDL_GPUTextureFormat fmt)
         {
             if (_touchPipes.TryGetValue(fmt, out nint p)) return p;
@@ -53,17 +61,25 @@ namespace HPEngine.Hp3
                 var sf = HPEngine.Shaders.Pick(SDL_GetGPUShaderFormats(_dev));
                 _touchVs = TouchShader(sf, "vert", "vs_main", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_VERTEX, 0);
                 _touchFs = TouchShader(sf, "frag", "fs_main", SDL_GPUShaderStage.SDL_GPU_SHADERSTAGE_FRAGMENT, 1);
-                byte[] disc = TouchControls.DiscPixels(out int size);   // white: the same bytes as B8G8R8A8
-                _touchDisc = UploadNow(new UE2TextureImage { D3DFormat = UE2TextureData.D3DFMT_A8R8G8B8, Width = size, Height = size, Mips = new[] { disc } }, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, false);
-                byte[] glyphs = TouchControls.GlyphPixels(out int gw, out int gh);   // white with a dark rim: R = B up to the rim's grey
-                _touchGlyphs = UploadNow(new UE2TextureImage { D3DFormat = UE2TextureData.D3DFMT_A8R8G8B8, Width = gw, Height = gh, Mips = new[] { glyphs } }, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, false);
+                _touchLook = TouchTexture(TouchLook.Levels(3));
+                _touchGlyphs = TouchTexture(TouchControls.GlyphLevels());
                 var bci = new SDL_GPUBufferCreateInfo { usage = SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_VERTEX, size = (uint)(_touchVerts.Length * 4) };
                 _touchVb = SDL_CreateGPUBuffer(_dev, &bci);
                 var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = bci.size };
                 _touchUp = SDL_CreateGPUTransferBuffer(_dev, &tci);
-                GammaPipe(fmt);   // its linear clamped sampler
+                var si = new SDL_GPUSamplerCreateInfo
+                {
+                    min_filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                    mag_filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR,
+                    mipmap_mode = SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+                    max_lod = 1000,   // SdlHudPass._hudLinear's filter
+                    address_mode_u = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                    address_mode_v = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                    address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                };
+                _touchSampler = SDL_CreateGPUSampler(_dev, &si);
             }
-            if (_touchVs != null && _touchFs != null && _touchDisc != null && _touchGlyphs != null && _touchVb != null && _touchUp != null && _gammaSampler != null)
+            if (_touchVs != null && _touchFs != null && _touchLook != null && _touchGlyphs != null && _touchVb != null && _touchUp != null && _touchSampler != null)
             {
                 // the 2D pass's vertex (SdlHudPass.EnsureHud): pos, uv, colour; HudBlend.AlphaBlend's factors
                 var attrs = stackalloc SDL_GPUVertexAttribute[3];
@@ -103,26 +119,28 @@ namespace HPEngine.Hp3
         // Over dst (the swapchain's texture, already holding the frame), between passes of cmd.
         void DrawTouch(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst, SDL_GPUTextureFormat fmt)
         {
-            if (_touch.Count == 0) return;
-            nint pipe = TouchPipe(fmt);
-            if (pipe == 0) return;
+            if (!TouchControls.Enabled) return;
+            nint pipe = TouchPipe(fmt);   // made with the first presented frame, controls or none in it
+            if (pipe == 0 || _touch.Count == 0) return;
             int n = 0;
             void V(float x, float y, float u, float v, float r, float g, float b, float a)
             {
                 _touchVerts[n++] = x; _touchVerts[n++] = y; _touchVerts[n++] = u; _touchVerts[n++] = v;
                 _touchVerts[n++] = r; _touchVerts[n++] = g; _touchVerts[n++] = b; _touchVerts[n++] = a;
             }
-            void Quad(in TouchControls.OverlayDisc d, float u0, float u1, float r, float g, float b, float a)
+            void Quad(in TouchControls.OverlayDisc d, float half, float u0, float u1, float r, float g, float b, float a)
             {
-                float x0 = d.X - d.R, y0 = d.Y - d.R, x1 = d.X + d.R, y1 = d.Y + d.R;
+                float x0 = d.X - half, y0 = d.Y - half, x1 = d.X + half, y1 = d.Y + half;
                 V(x0, y0, u0, 0, r, g, b, a); V(x1, y0, u1, 0, r, g, b, a); V(x1, y1, u1, 1, r, g, b, a);
                 V(x0, y0, u0, 0, r, g, b, a); V(x1, y1, u1, 1, r, g, b, a); V(x0, y1, u0, 1, r, g, b, a);
             }
-            foreach (var d in _touch) Quad(d, 0, 1, d.Red, d.Green, d.Blue, d.Alpha);
+            foreach (var d in _touch)
+                Quad(d, d.R * TouchLook.Reach, (int)d.Look / (float)TouchLook.LookCount, ((int)d.Look + 1) / (float)TouchLook.LookCount, 1, 1, 1, d.Alpha);
             int discVerts = n / 8;
+            var tint = TouchLook.Symbol(3);
             foreach (var d in _touch)
                 if (d.Glyph != TouchControls.Glyph.None)   // the cell of AppendOverlay's symbol quad
-                    Quad(d, (int)d.Glyph / (float)TouchControls.GlyphCount, ((int)d.Glyph + 1) / (float)TouchControls.GlyphCount, 1, 1, 1, d.GlyphAlpha);
+                    Quad(d, d.R, (int)d.Glyph / (float)TouchControls.GlyphCount, ((int)d.Glyph + 1) / (float)TouchControls.GlyphCount, tint.R, tint.G, tint.B, d.GlyphAlpha);
             TouchSymbols = n / 8 / 6 - _touch.Count;
             new ReadOnlySpan<float>(_touchVerts, 0, n).CopyTo(new Span<float>((void*)SDL_MapGPUTransferBuffer(_dev, _touchUp, true), n));
             SDL_UnmapGPUTransferBuffer(_dev, _touchUp);
@@ -136,7 +154,7 @@ namespace HPEngine.Hp3
             SDL_BindGPUGraphicsPipeline(pass, (SDL_GPUGraphicsPipeline*)pipe);
             var vb = new SDL_GPUBufferBinding { buffer = _touchVb };
             SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-            var tsb = new SDL_GPUTextureSamplerBinding { texture = _touchDisc, sampler = _gammaSampler };
+            var tsb = new SDL_GPUTextureSamplerBinding { texture = _touchLook, sampler = _touchSampler };
             BindSamplers(pass, &tsb, 1);
             // the discs are in the frame's pixels; the swapchain may be another size (the vertex stage divides by `screen`)
             float* screen = stackalloc float[4] { Width, Height, 0, 0 };
@@ -159,7 +177,8 @@ namespace HPEngine.Hp3
             foreach (nint p in _touchPipes.Values) if (p != 0) SDL_ReleaseGPUGraphicsPipeline(_dev, (SDL_GPUGraphicsPipeline*)p);
             if (_touchVs != null) SDL_ReleaseGPUShader(_dev, _touchVs);
             if (_touchFs != null) SDL_ReleaseGPUShader(_dev, _touchFs);
-            if (_touchDisc != null) SDL_ReleaseGPUTexture(_dev, _touchDisc);
+            if (_touchLook != null) SDL_ReleaseGPUTexture(_dev, _touchLook);
+            if (_touchSampler != null) SDL_ReleaseGPUSampler(_dev, _touchSampler);
             if (_touchGlyphs != null) SDL_ReleaseGPUTexture(_dev, _touchGlyphs);
             if (_touchVb != null) SDL_ReleaseGPUBuffer(_dev, _touchVb);
             if (_touchUp != null) SDL_ReleaseGPUTransferBuffer(_dev, _touchUp);

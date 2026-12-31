@@ -12,11 +12,6 @@ namespace HPEngine
     {
         public const string SourceUrl = "https://github.com/artemnikonov/hpengine";
 
-        // The credit of hpengine/TouchIcons/LICENSE.md, as CC BY 3.0 asks: our words in the screen's language, the authors,
-        // the site, the licence's name and the addresses as they are.
-        static string IconCredit => Tr.F("Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.",
-            "Delapouite, Lorc", "https://game-icons.net", "CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/");
-
         // ── the check for a newer version ─────────────────────────────────────────────────────────────────────────
         static PhoneUpdates _updates;
         static Task<UpdateResult> _auto, _manual;
@@ -80,7 +75,6 @@ namespace HPEngine
             Paragraph(Tr.F("Version %@", AppVersion.Current), px, pal.Dim);
             Paragraph(Tr.T("HPEngine runs the Harry Potter PC games from your own copies. No game files are included."), px, pal.Text);
             Paragraph(Tr.T("Free software under the GNU GPL v3. It comes with no warranty."), px, pal.Text);
-            Paragraph(IconCredit, smallPx, pal.Dim);
             Paragraph("SDL3 (zlib) · SDL3-CS (MIT) · UELib (MIT) · .NET runtime (MIT)", smallPx, pal.Dim);
             Paragraph(Tr.F("Fonts: %@", "Philosopher, Belleza, Cormorant Garamond (SIL OFL 1.1)"), smallPx, pal.Dim);
 
@@ -121,7 +115,7 @@ namespace HPEngine
         // the app), the fonts' licences, then the program's own GPL.
         static IEnumerable<(string, bool)> LicenceSource()
         {
-            string[] app = { "SDL3 ", "SDL3-CS", "UELib", ".NET runtime", "Philosopher", "Belleza", "Cormorant", "Touch button icons" };
+            string[] app = { "SDL3 ", "SDL3-CS", "UELib", ".NET runtime", "Philosopher", "Belleza", "Cormorant" };
             bool wanted = false;
             foreach (string raw in Embedded("HPEngine.licences.THIRD_PARTY_NOTICES.md").Split('\n'))
             {

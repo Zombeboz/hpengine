@@ -14,6 +14,8 @@ tab has a **Mods** row that opens its Mods page:
    When two mods change the same file, the launcher numbers the enabled mods in apply order and the higher number wins;
    the Mods page names two enabled mods with the same file. **×** on a mod's row removes it (to the Trash / Recycle Bin).
 
+Mods written in Lua (Harry Potter 2): [lua.md](lua.md).
+
 A mod that adds its own maps: choose the map in **Start map** next to **Play** (without the launcher:
 `--map <map name>`).
 

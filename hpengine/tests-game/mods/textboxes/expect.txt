@@ -1,0 +1,6 @@
+[lua] refused while a mod runs: not typed: set harry Buoyancy 321
+[Script] tick 140 exec 'KEYBINDING K' -> 'JUMP'
+[Script] tick 140 exec 'KEYBINDING RightMouse' -> 'jump | Button bBroomAction | Button bDuelCycleSpell'
+[Script] tick 140 exec 'KEYBINDING Ctrl' -> 'BUTTON BBROOMACTION'
+[Script] tick 140 exec 'KEYBINDING Q' -> 'STRAFELEFT'
+[Script] tick 140 exec 'KEYBINDING Comma' -> ''

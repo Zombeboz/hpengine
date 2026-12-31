@@ -27,7 +27,7 @@ namespace HPEngine.Packaging
 
         // Where a game's mods are: the one place that says so (the launchers, the phones' start screen and the engine).
         public const string ModsDirName = "Mods";
-        public static string ModsDir(string install) => Path.Combine(install, ModsDirName);
+        public static string ModsDir(string install) => HP1.UEScript.UEInstallPath.OnDisk(Path.Combine(install, ModsDirName));
 
         public const string UnpackFirst = "Unpack it first, then add the folder or a .zip";
 

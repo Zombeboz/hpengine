@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.7.1 — 2026-12-31
+
+Added:
+
+- Experimental: mods written in Lua for Chamber of Secrets, on Windows, Linux and macOS. A mod folder with a `main.lua` can
+  react to what happens in the game, change its objects and keep data with a save. A mod reaches the internet only at the
+  hosts it lists, and only after you have allowed it. On phones the scripts do not run. Tried on macOS only so far;
+  install Lua mods only from people you trust. By dore0062 (#53). [How to write one](docs/lua.md).
+
+Changed:
+
+- Touch screens: the on-screen controls have a new look: dark glass in a round metal ring with the symbol in the same
+  metal, gold in Harry Potter 1, bronze in Chamber of Secrets, silver in Prisoner of Azkaban. Their sizes and what they
+  do are unchanged. On phones and tablets jump now stands higher by default, out of the screen's corner, and on a
+  phone with a notch the stick, jump and cast stand a little farther from its sides; a place you set yourself stays.
+- Phones: a counter or bar of the game steps aside when a touch button or the stick stands over it (Philosopher's Stone and
+  Chamber of Secrets).
+- Phones with a notch: in Chamber of Secrets the bean counter and the Quidditch gear stand in one column with the health
+  bolts instead of in the screen's rounded corner; the items at the right edge stand clear of the notch side too.
+- Touch screens: new symbols on the controls, drawn for this project: an open book for the menu, an arc for jump,
+  chevrons pointing right and left for boost and brake, a new wand, wing, skip sign and arrows. They replace the icons from
+  game-icons.net.
+- Phones, Chamber of Secrets: in a duel the stick stands clear of the game's spell pictures and wand by default. On every
+  phone the stick is paler until a finger is on it.
+- Mods: a file name given by a mod's scripts must stay inside the game's own folders (maps, saves, music, textures); a
+  name that leads elsewhere is refused. No file of the original games is affected.
+- Phones: four of the pictures behind the touch controls editor are new (on foot in each game, the flight in Prisoner of
+  Azkaban).
+
+Fixed:
+
+- Phones: a game folder whose `System`, `Maps` and other folders are named in lower or mixed case is accepted, as its
+  files already were.
+
 ## 1.7.0 — 2026-12-31
 
 Added:

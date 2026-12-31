@@ -12,10 +12,13 @@ character; in cut-scenes, menus, pauses and loading screens they are gone.
 |---|---|
 | left part of the screen | drag to move; the stick appears under your finger and follows it |
 | right part of the screen | drag to turn the camera |
-| green button | jump. A drag that starts on it also turns the camera |
-| blue button | cast; hold to charge. A drag that starts on it keeps casting and aims |
-| top right | menu |
+| the arc with an arrow head (bottom right) | jump. A drag that starts on it also turns the camera |
+| the wand, beside it | cast; hold to charge. A drag that starts on it keeps casting and aims |
+| the book, top right | menu |
 | below the menu button | **Skip**, shown only when there is something to skip |
+
+The controls are dark glass in a metal ring, in the colours of each game on the start screen: gold for Harry Potter 1,
+bronze for Chamber of Secrets, silver for Prisoner of Azkaban. A pressed button lights up.
 
 In a menu, tap what you want to click; drag to move a slider.
 A menu that has its own way out (a back arrow, **Resume**, **Exit**, yes / no) shows no menu button; it stays on the few
@@ -34,10 +37,11 @@ Prisoner of Azkaban's logo films at the start show no controls; a tap anywhere s
 
 Leaving a creature with Skip has not been tried in play.
 
-**On the broom** (Harry Potter 1 and Chamber of Secrets) the two buttons change: green is **boost** (and the broom's
-action, such as catching the Snitch), blue is **brake**.
+**On the broom** (Harry Potter 1 and Chamber of Secrets) the two buttons change: two chevrons pointing right are
+**boost** (and the broom's action, such as catching the Snitch), in jump's place; two pointing left are **brake**, in
+cast's.
 
-**Flying in Prisoner of Azkaban** (Buckbeak, the Draconifors dragon): the green button shows a wing and flaps (hold it to
+**Flying in Prisoner of Azkaban** (Buckbeak, the Draconifors dragon): jump's button shows a wing and flaps (hold it to
 keep flapping), and the movement stick's left and right turn. On Buckbeak there is no cast button; on the dragon it
 breathes fire.
 
@@ -123,7 +127,8 @@ The switch to 30 or 60 has not been confirmed on a device.
 Harry Potter 1 and 2: **Options → Mods** lists the mods, switches them on and off, orders them (a higher number wins)
 and removes them. **Add .zip…** and **Add Folder…** take a mod through the system's file picker; unpack `.7z` and `.rar`
 first, and a mod's installer (`.exe`) is never run. Harry Potter 1 has a **Start map** choice while an enabled mod adds
-maps. Mods are experimental; see [Mods](mods.md).
+maps. Mods are experimental; see [Mods](mods.md). The scripts of a [Lua mod](lua.md) do not run on phones and tablets; its
+other files are used.
 
 ## Saved games
 

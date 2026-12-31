@@ -630,7 +630,7 @@ namespace HPEngine.Hp3
                 if (shotNow is not null && last is not null) { Png.WriteOpaque(shotNow, dev.Width, dev.Height, last); Console.WriteLine($"[HP3] shot {shotNow} after tick {tick} (wide HUD groups={UE2HudAnchor.LastGroups} pictures={UE2HudAnchor.LastPictures} scaled={UE2HudAnchor.LastScaled} k={UE2HudAnchor.LastK})"); }
                 if (!between && checks.PresentShots.FirstOrDefault(s => s.Tick == tick).Png is { } presentShot)
                 {
-                    Png.WriteOpaque(presentShot, dev.Width, dev.Height, dev.PresentedPixels());
+                    Png.WriteOpaque(presentShot, dev.Width, dev.Height, dev.PresentedPixels(touchAudit));   // HP3_TOUCH_AUDIT=1: the on-screen controls too
                     Console.WriteLine($"[HP3] present shot {presentShot} after tick {tick} (gamma ramp {(dev.GammaRamp is null ? "none" : "applied")})");
                 }
                 presented?.Invoke($"tick {tick} {(between ? "between" : "frame")}");

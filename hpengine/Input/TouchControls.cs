@@ -37,17 +37,18 @@
 // pad's d-pad direction held, which HP2's pad defaults bind to Button bSpellLesson* (UEInput.Gamepad.cs); two fingers are
 // two keys.
 //
-// The buttons carry white symbols (GlyphPixels: Jump, Cast, Skip and the lesson's arrows are icons of game-icons.net, CC BY 3.0 — a jumping
-// figure, a wand, a next-track sign; Menu three bars; no text, the same in every language), on Linux too (author 2026-12-29).
+// The controls' look (glass, metal, one tone per game) is TouchLook.cs. The buttons carry symbols (GlyphPixels: an arc
+// with an arrow head for Jump, a wand for Cast, a next-track sign for Skip, an open book for Menu; no text, the same in
+// every language), on Linux too (author 2026-12-29). A duel button without its spell's picture shows its number.
 // On a phone's broom (HP1 and HP2; WorldFrame.PlayerOnBroom, author 2026-12-29) the two right-hand buttons
-// keep place, size and colour and are HP1's mouse buttons there (its DefUser.ini RightMouse=jump | Button
-// bBroomBoost, LeftMouse=AltFire | Button bBroomBrake): the green one is Boost — the pad's Boost key (RB) with Jump still
-// held under it, because the Jump alias carries Button bBroomAction (the Snitch grab, the bump of Malfoy); the blue one
-// is Brake — the pad's Brake key (LB), without AltFire, as on a pad. Their symbols are two chevrons up and two down.
+// keep place, size and look and are HP1's mouse buttons there (its DefUser.ini RightMouse=jump | Button
+// bBroomBoost, LeftMouse=AltFire | Button bBroomBrake): Jump's is Boost — the pad's Boost key (RB) with Jump still
+// held under it, because the Jump alias carries Button bBroomAction (the Snitch grab, the bump of Malfoy); Cast's
+// is Brake — the pad's Brake key (LB), without AltFire, as on a pad. Their symbols are two chevrons right and two left (faster, slower).
 // HP2's BroomHarry reads the same three bytes; its shipped mouse has no boost or brake, the pad defaults have.
 //
 // A phone's buttons and stick are where the player's TouchLayout puts them (the start screen's editor, TouchEditor.cs); its
-// defaults are the positions above, and Linux has only those. A phone's floating stick is tethered: its origin follows a
+// defaults are TouchLayout's, and Linux keeps the positions it had. A phone's floating stick is tethered: its origin follows a
 // finger that went further than the stick's radius, so pulling back reverses at once; Linux's stays where the finger landed.
 //
 // A phone with a keyboard (an iPad's keyboard case; author 2026-12-29): the last input wins. A keyboard key pressed in
@@ -96,12 +97,13 @@ namespace HPEngine.Input
         // PR #49's touch scheme, a phone's only (author 2026-12-29): the Steam Deck / Linux --touch-controls behaviour the
         // author accepted stays as it was, every difference below is behind this.
         static bool PhoneLook => !LinuxEnabled;
-        // Texture key the HUD pass resolves to its generated anti-aliased disc (SdlHudPass.HudTexture).
-        public const string CircleTexture = "$touch-circle";
+        // Texture key of the controls' look (TouchLook.Levels of the running game), one cell per TouchLook.Look in a row
+        // (SdlHudPass.HudTexture).
+        public const string LookTexture = "$touch-look";
         // Texture key of the buttons' symbols (GlyphPixels), one cell per Glyph in a row.
         public const string GlyphTexture = "$touch-glyphs";
-        internal enum Glyph { None = -1, Jump, Cast, Menu, Boost, Brake, Skip, Wing, ArrowUp, ArrowDown, ArrowLeft, ArrowRight }
-        internal const int GlyphCount = 11;
+        internal enum Glyph { None = -1, Jump, Cast, Menu, Boost, Brake, Skip, Wing, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Duel1, Duel2, Duel3 }
+        internal const int GlyphCount = 14;
 
         enum Role { Move, Look, Draw, Jump, Cast, Menu, Skip, Spell, Arrow, Pointer, Trackpad, None }
         sealed class Finger { public Role Role; public float OX, OY, X, Y; public long Down; public bool Moved; public int Spell, Arrow; }
@@ -257,7 +259,7 @@ namespace HPEngine.Input
             return -1;
         }
 
-        // The window's safe area for Menu's and Skip's default places (TouchLayout.SafeInsets). SDL reports it in window
+        // The window's safe area for the default places (TouchLayout.SafeInsets). SDL reports it in window
         // coordinates; it is kept as fractions, so it holds for the pixel size the overlay is laid out in.
         internal static bool SafeAreaGiven;   // a check's --touch-safe-area
         internal static unsafe void ReadSafeArea(SDL_Window* window)
@@ -692,31 +694,35 @@ namespace HPEngine.Input
             return true;
         }
 
-        // Glyph: the symbol drawn white over the disc at GlyphAlpha (HP1/HP2's AppendOverlay; HP3's devices draw the discs only).
-        internal readonly record struct OverlayDisc(float X, float Y, float R, float Red, float Green, float Blue, float Alpha,
+        // Look: how it is drawn (TouchLook.cs), at Alpha. Glyph: the symbol over it, at GlyphAlpha.
+        internal readonly record struct OverlayDisc(float X, float Y, float R, TouchLook.Look Look, float Alpha,
             Glyph Glyph = Glyph.None, float GlyphAlpha = 0f, string Icon = null);   // Icon: a game texture's path drawn on the disc (a duel spell's), null none
 
-        // part: whose opacity the player set (TouchLayout.OpacityOf), the defaults' .7 being the colours' own alpha.
+        // part: whose opacity the player set (TouchLayout.OpacityOf), the defaults' .7 being the look's own alpha.
         static float Fade(TouchPart part) => Layout.OpacityOf(part) / .7f;
-        static void AddDisc(List<OverlayDisc> discs, TouchPart part, float x, float y, float r, float red, float green, float blue, float a) =>
-            discs.Add(new OverlayDisc(x, y, r, red, green, blue, a * Fade(part)));
+        // 0.9 at rest, 1 pressed, 0.5 for the stick's resting place: pale until a finger is on it (it was 0.75; author 2026-12-31;
+        // by eye on the rendered picture, NOT ORIGINAL).
+        const float Rest = 0.9f, Down = 1f, Waiting = 0.5f;
+        static float Opaque(TouchPart part, float a) => MathF.Min(1f, a * Fade(part));
+        static void AddDisc(List<OverlayDisc> discs, TouchPart part, float x, float y, float r, TouchLook.Look look, float a = Rest) =>
+            discs.Add(new OverlayDisc(x, y, r, look, Opaque(part, a)));
 
-        // A button: its disc and its symbol. The symbol's opacity (0.9, pressed 1, chosen by eye on the rendered
-        // picture, NOT ORIGINAL) follows the part's Opacity as the disc's does.
-        static void AddButton(List<OverlayDisc> discs, TouchPart part, float red, float green, float blue, float a, Glyph glyph, bool held)
+        // A button at its circle: its look and its symbol (or icon), both at the part's Opacity.
+        static void AddButton(List<OverlayDisc> discs, TouchPart part, (float X, float Y, float R) at, Glyph glyph, bool held, string icon = null)
         {
-            var b = Layout.Circle(part, _w, _h);
-            discs.Add(new OverlayDisc(b.X, b.Y, b.R, red, green, blue, a * Fade(part), glyph, MathF.Min(1f, (held ? 1f : 0.9f) * Fade(part))));
+            float a = Opaque(part, held ? Down : Rest);
+            discs.Add(new OverlayDisc(at.X, at.Y, at.R, held ? TouchLook.Look.Pressed : TouchLook.Look.Button, a, glyph, a, icon));
         }
+        static void AddButton(List<OverlayDisc> discs, TouchPart part, Glyph glyph, bool held) => AddButton(discs, part, Layout.Circle(part, _w, _h), glyph, held);
 
         static void AddMenu(List<OverlayDisc> discs)
         {
-            if (!MenuHidden) AddButton(discs, TouchPart.Pause, 1, 1, 1, Held(Role.Menu) ? 0.5f : 0.2f, Glyph.Menu, Held(Role.Menu));
+            if (!MenuHidden) AddButton(discs, TouchPart.Pause, Glyph.Menu, Held(Role.Menu));
         }
 
         static void AddSkip(List<OverlayDisc> discs)
         {
-            if (_skip >= 0) AddButton(discs, TouchPart.Skip, 1f, 0.85f, 0.4f, Held(Role.Skip) ? 0.6f : 0.3f, Glyph.Skip, Held(Role.Skip));   // amber, chosen by eye (NOT ORIGINAL)
+            if (_skip >= 0) AddButton(discs, TouchPart.Skip, Glyph.Skip, Held(Role.Skip));
         }
 
         // Linux updates this before polling events, while the Core thread is idle, so a release can be queued safely.
@@ -748,6 +754,7 @@ namespace HPEngine.Input
                 _duel.Reset();
             }
             _duelSpells = duelSpells; _duelSpell = duelSpell; _duelAiming = duelAiming;
+            if (duelSpells == 0) { TouchLayout.DuelStickAside = 0; _duelAsideSet = false; }
             if (arrows != _arrows)   // the lesson's arrows came or went: what a finger held under the other set lets go
                 foreach (var f in _fingers.Values)
                     if (f.Role == Role.Arrow || (PhoneLook && f.Role is Role.Move or Role.Jump or Role.Cast)) f.Role = Role.None;
@@ -793,7 +800,7 @@ namespace HPEngine.Input
             if (tracing || !control)
             {
                 foreach (var g in _fingers.Values)
-                    if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
+                    if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, TouchLook.Look.Field);
                 AddMenu(discs);
                 AddSkip(discs);
                 return;
@@ -805,8 +812,7 @@ namespace HPEngine.Input
                     var b = ArrowButton(k);
                     bool held = false;
                     foreach (var g in _fingers.Values) if (g.Role == Role.Arrow && g.Arrow == k) held = true;
-                    discs.Add(new OverlayDisc(b.X, b.Y, b.R, 1, 1, 1, (held ? 0.5f : 0.2f) * Fade(TouchPart.Lesson), ArrowGlyph[k],
-                        MathF.Min(1f, (held ? 1f : 0.9f) * Fade(TouchPart.Lesson))));
+                    AddButton(discs, TouchPart.Lesson, b, ArrowGlyph[k], held);
                 }
                 AddMenu(discs);
                 AddSkip(discs);
@@ -819,35 +825,32 @@ namespace HPEngine.Input
                 if (f is null)
                 {
                     // where to touch; the editor shows it as under a finger resting in its middle, disc and knob
-                    if (role == Role.Move) AddDisc(discs, TouchPart.Move, MoveRest.X, MoveRest.Y, StickRadius, 1, 1, 1, editing ? 0.15f : 0.12f);
-                    if (role == Role.Move && editing) AddDisc(discs, TouchPart.Move, MoveRest.X, MoveRest.Y, StickRadius * 0.45f, 1, 1, 1, 0.35f);
+                    if (role == Role.Move) AddDisc(discs, TouchPart.Move, MoveRest.X, MoveRest.Y, StickRadius, TouchLook.Look.Field, editing ? Rest : Waiting);
+                    if (role == Role.Move && editing) AddDisc(discs, TouchPart.Move, MoveRest.X, MoveRest.Y, StickRadius * 0.45f, TouchLook.Look.Knob);
                     continue;
                 }
                 var (sx, sy) = Stick(role);
-                AddDisc(discs, TouchPart.Move, f.OX, f.OY, StickRadius, 1, 1, 1, 0.15f);
-                AddDisc(discs, TouchPart.Move, f.OX + sx * StickRadius, f.OY + sy * StickRadius, StickRadius * 0.45f, 1, 1, 1, 0.35f);
+                AddDisc(discs, TouchPart.Move, f.OX, f.OY, StickRadius, TouchLook.Look.Field);
+                AddDisc(discs, TouchPart.Move, f.OX + sx * StickRadius, f.OY + sy * StickRadius, StickRadius * 0.45f, TouchLook.Look.Knob);
             }
-            foreach (var g in _fingers.Values)   // a drawing finger: a blue ring under it (Cast is held)
-                if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, 0.45f, 0.6f, 1f, 0.45f);
+            foreach (var g in _fingers.Values)   // a drawing finger: a ring under it (Cast is held)
+                if (g.Role == Role.Draw) AddDisc(discs, TouchPart.Cast, g.X, g.Y, 0.05f * Unit, TouchLook.Look.Field);
             if (Duel)
             {
-                // attack orange, the second spell violet, the shield light blue (by eye, NOT ORIGINAL)
+                // Each with the game's own picture of its spell (WorldFrame.DuelIcons); the button behind it is the pressable
+                // place and shows the press.
                 for (int k = 0; k < 3; k++)
                     if ((_duelSpells & 1 << k) != 0)
                     {
-                        var (r, g, b) = k == 0 ? (1f, 0.55f, 0.25f) : k == 1 ? (0.7f, 0.45f, 0.95f) : (0.4f, 0.75f, 1f);
-                        var at = SpellButton(k);
-                        // the game's own picture of the spell (WorldFrame.DuelIcons); the disc behind it is the pressable place and shows the press
-                        float fade = Fade(TouchPart.Attack + k);
-                        discs.Add(new OverlayDisc(at.X, at.Y, at.R, r, g, b, (_duel.Held(k) ? 0.6f : 0.3f) * fade,
-                            Glyph.None, MathF.Min(1f, (_duel.Held(k) ? 1f : 0.9f) * fade), k < _duelIcons.Count ? _duelIcons[k] : null));
+                        string icon = k < _duelIcons.Count ? _duelIcons[k] : null;
+                        AddButton(discs, TouchPart.Attack + k, SpellButton(k), icon is null ? Glyph.Duel1 + k : Glyph.None, _duel.Held(k), icon);
                     }
             }
             else
             {
-                AddButton(discs, TouchPart.Jump, 0.35f, 0.85f, 0.45f, Held(Role.Jump) ? 0.6f : 0.3f, Broom ? Glyph.Boost : Flying ? Glyph.Wing : Glyph.Jump, Held(Role.Jump));   // green
+                AddButton(discs, TouchPart.Jump, Broom ? Glyph.Boost : Flying ? Glyph.Wing : Glyph.Jump, Held(Role.Jump));
                 if (!NoCast)
-                    AddButton(discs, TouchPart.Cast, 0.45f, 0.6f, 1f, Held(Role.Cast) ? 0.6f : 0.3f, Broom ? Glyph.Brake : Glyph.Cast, Held(Role.Cast));    // blue
+                    AddButton(discs, TouchPart.Cast, Broom ? Glyph.Brake : Glyph.Cast, Held(Role.Cast));
             }
             AddMenu(discs);
             AddSkip(discs);
@@ -959,63 +962,22 @@ namespace HPEngine.Input
                 + At("wand at its limit", _stroke.LimitTick) + At("lesson left Draw with the finger down", _stroke.LeftTick));
         }
 
-        // The discs' texture: white with an anti-aliased edge in alpha, RGBA rows (HP1/HP2's 2D pass, HP3's device).
-        internal static byte[] DiscPixels(out int size)
-        {
-            const int cs = 128;
-            size = cs;
-            var disc = new byte[cs * cs * 4];
-            for (int y = 0; y < cs; y++)
-                for (int x = 0; x < cs; x++)
-                {
-                    float dx = x + 0.5f - cs / 2f, dy = y + 0.5f - cs / 2f;
-                    float a = Math.Clamp(cs / 2f - MathF.Sqrt(dx * dx + dy * dy), 0f, 1f);
-                    int o = (y * cs + x) * 4;
-                    disc[o] = disc[o + 1] = disc[o + 2] = 255; disc[o + 3] = (byte)(a * 255);
-                }
-            return disc;
-        }
-
-        // The buttons' symbols: GlyphCount cells of GlyphCell x GlyphCell in a row, RGBA rows, drawn over a button's disc
-        // (the cell is the disc's square): white, with a thin dark rim in alpha so that it also reads over a bright
-        // picture. No font, no text. Author 2026-12-29:
-        //   Jump, Cast, Skip,  icons of game-icons.net (CC BY 3.0; hpengine/TouchIcons/LICENSE.md): jump-across
-        //   Wing, ArrowUp,     (Delapouite), fairy-wand (Lorc), next-button, liberty-wing and, turned four ways for the
-        //   ArrowDown, Left,   lesson, plain-arrow (Delapouite), rasterised by tools/touch_icons.py into distance fields
-        //   Right              (the embedded touch_icons.sdf.z);
-        //   Menu, Boost, Brake own drawing: a few round-ended strokes (three bars; two chevrons up / down).
-        // Both kinds get the same white fill and rim from the distance to the shape's edge. The strokes' shapes and sizes
-        // are chosen by eye on the rendered picture (NOT ORIGINAL); their numbers are in 128ths of the cell.
+        // The buttons' symbols: GlyphCount cells of GlyphCell x GlyphCell in a row, RGBA rows, drawn over a button
+        // (the cell is its circle's square): a flat white silhouette, tinted where it is drawn (TouchLook.Symbol). No font:
+        // the project's own art (hpengine/TouchIcons/LICENSE.md, author 2026-12-31), rasterised by tools/touch_icons.py into
+        // distance fields (the embedded touch_icons.sdf.z), one per Glyph in its order; filled from the distance to the
+        // shape's edge.
         const int GlyphCell = 256;
-        const float GlyphUnit = GlyphCell / 128f;
-        static readonly (float AX, float AY, float BX, float BY, float HalfWidth)[][] GlyphStrokes =
-        {
-            null,                                                                                                                // Jump: icon 0
-            null,                                                                                                                // Cast: icon 1
-            new[] { (41f, 44f, 87f, 44f, 5.5f), (41f, 64f, 87f, 64f, 5.5f), (41f, 84f, 87f, 84f, 5.5f) },                        // Menu: three bars
-            new[] { (40f, 60f, 64f, 36f, 6f), (64f, 36f, 88f, 60f, 6f), (40f, 90f, 64f, 66f, 6f), (64f, 66f, 88f, 90f, 6f) },    // Boost: two chevrons up
-            new[] { (40f, 38f, 64f, 62f, 6f), (64f, 62f, 88f, 38f, 6f), (40f, 68f, 64f, 92f, 6f), (64f, 92f, 88f, 68f, 6f) },    // Brake: two chevrons down
-            null,                                                                                                                // Skip: icon 2
-            null,                                                                                                                // Wing: icon 3
-            null,                                                                                                                // ArrowUp: icon 4
-            null,                                                                                                                // ArrowDown: icon 5
-            null,                                                                                                                // ArrowLeft: icon 6
-            null,                                                                                                                // ArrowRight: icon 7
-        };
-        static readonly int[] GlyphIcon = { 0, 1, -1, -1, -1, 2, 3, 4, 5, 6, 7 };   // the cell's icon in touch_icons.sdf.z, -1 own strokes
-        const int IconCount = 8;
-        const float GlyphRim = 3f * GlyphUnit, GlyphRimAlpha = 0.6f;
-
-        // tools/touch_icons.py's output: IconCount fields of GlyphCell x GlyphCell bytes, round(128 + 16 x distance to the
+        // tools/touch_icons.py's output: GlyphCount fields of GlyphCell x GlyphCell bytes, round(128 + 16 x distance to the
         // shape's edge in pixels), negative inside.
         static byte[] IconFields()
         {
             using var res = typeof(TouchControls).Assembly.GetManifestResourceStream("HPEngine.TouchIcons.touch_icons.sdf.z")
                 ?? throw new InvalidOperationException("the touch buttons' icons are not embedded (hpengine/TouchIcons/touch_icons.sdf.z)");
             using var z = new System.IO.Compression.ZLibStream(res, System.IO.Compression.CompressionMode.Decompress);
-            var data = new byte[IconCount * GlyphCell * GlyphCell];
+            var data = new byte[GlyphCount * GlyphCell * GlyphCell];
             z.ReadExactly(data);
-            if (z.ReadByte() != -1) throw new InvalidOperationException("touch_icons.sdf.z is not IconCount cells of GlyphCell");
+            if (z.ReadByte() != -1) throw new InvalidOperationException("touch_icons.sdf.z is not GlyphCount cells of GlyphCell");
             return data;
         }
 
@@ -1028,45 +990,75 @@ namespace HPEngine.Input
                 for (int y = 0; y < GlyphCell; y++)
                     for (int x = 0; x < GlyphCell; x++)
                     {
-                        float d = float.MaxValue;   // distance to the symbol's edge, negative inside
-                        if (GlyphIcon[g] >= 0) d = (icons[(GlyphIcon[g] * GlyphCell + y) * GlyphCell + x] - 128) / 16f;
-                        else
-                            foreach (var (ax, ay, bx, by, hw) in GlyphStrokes[g])
-                            {
-                                float vx = (bx - ax) * GlyphUnit, vy = (by - ay) * GlyphUnit, wx = x + 0.5f - ax * GlyphUnit, wy = y + 0.5f - ay * GlyphUnit, len2 = vx * vx + vy * vy;
-                                float t = len2 > 0f ? Math.Clamp((wx * vx + wy * vy) / len2, 0f, 1f) : 0f;
-                                float ex = wx - vx * t, ey = wy - vy * t;
-                                d = MathF.Min(d, MathF.Sqrt(ex * ex + ey * ey) - hw * GlyphUnit);
-                            }
-                        float white = Math.Clamp(0.5f - d, 0f, 1f), rim = Math.Clamp(0.5f + GlyphRim - d, 0f, 1f) * GlyphRimAlpha;
-                        float a = white + (1f - white) * rim;   // white over the rim
+                        float d = (icons[(g * GlyphCell + y) * GlyphCell + x] - 128) / 16f;   // to the shape's edge, negative inside
                         int o = (y * width + g * GlyphCell + x) * 4;
-                        px[o] = px[o + 1] = px[o + 2] = a > 0f ? (byte)MathF.Round(255f * white / a) : (byte)255;
-                        px[o + 3] = (byte)MathF.Round(255f * a);
+                        px[o] = px[o + 1] = px[o + 2] = 255;
+                        px[o + 3] = (byte)MathF.Round(255f * Math.Clamp(0.5f - d, 0f, 1f));
                     }
             return px;
         }
 
+        // GlyphPixels and its halvings (a small Menu button shows a cell at a quarter of its size), for the GPU's sampler.
+        internal static (int W, int H, byte[] Rgba)[] GlyphLevels()
+        {
+            var levels = new (int W, int H, byte[] Rgba)[4];
+            levels[0].Rgba = GlyphPixels(out levels[0].W, out levels[0].H);
+            for (int l = 1; l < levels.Length; l++)
+            {
+                var (uw, uh, up) = levels[l - 1];
+                int w = uw / 2, h = uh / 2;
+                var px = new byte[w * h * 4];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int o = (y * w + x) * 4, u = (2 * y * uw + 2 * x) * 4 + 3;
+                        px[o] = px[o + 1] = px[o + 2] = 255;
+                        px[o + 3] = (byte)((up[u] + up[u + 4] + up[u + uw * 4] + up[u + uw * 4 + 4] + 2) / 4);
+                    }
+                levels[l] = (w, h, px);
+            }
+            return levels;
+        }
+
         static readonly List<OverlayDisc> _overlayDiscs = new();
+
+        // The controls' boxes, screen pixels, as the last drawn frame shows them (the player's own places too): the input of
+        // UEWorldFrameProducer.SetScreen, the games' HUD elements stand clear of them. The stick is its resting place also while a
+        // finger holds it elsewhere (Floating), so the HUD does not follow the thumb. None: nothing drawn, or not a phone.
+        internal static UETouchBoxes ControlBoxes()
+        {
+            UETouchBoxes boxes = default;
+            if (!Phone || _overlayDiscs.Count == 0) return boxes;
+            foreach (var d in _overlayDiscs)
+                if (d.Glyph != Glyph.None || d.Icon is not null) boxes.Add(new(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R));
+            if (_control && !_tracing && !Arrows) { var m = MoveRest; boxes.Add(new(m.X - m.R, m.Y - m.R, m.X + m.R, m.Y + m.R)); }
+            return boxes;
+        }
 
         // The editor's controls (TouchEditor.cs): CollectOverlay's, as in play, with Skip there to be placed; broom or duel:
         // that set of HP1's / HP2's; flight: HP3's, with the dragon's Cast.
         internal static void CollectLayout(List<OverlayDisc> discs, int w, int h, bool broom, bool duel, bool flight = false, bool lesson = false) =>
             CollectOverlay(discs, w, h, false, true, broom, lesson ? -1 : UEInput.PadEast, duel ? 7 : 0, editing: true, flying: flight, canFire: flight, arrows: lesson);
 
+        // HP1's or HP2's look (HP3 has its own drawers): the game that runs.
+        internal static int LookGame => UEGameProfile.Current.Game == UEEdition.Game.HP2 ? 2 : 1;
+
         // Drawn over the frame's 2D layer.
         public static void AppendOverlay(List<HudQuad> quads, int w, int h, bool tracing, bool control, bool broom = false, int skip = -1,
             int duelSpells = 0, int duelSpell = -1, bool duelAiming = false, bool loading = false,
             IReadOnlyList<string> duelIcons = null, IReadOnlyList<HudQuad> hud = null, bool arrows = false, bool menuExit = false)
         {
+            if (duelSpells != 0 && hud is not null && !_duelAsideSet && !LinuxEnabled) SetDuelStickAside(hud, w, h, duelIcons);
             CollectOverlay(_overlayDiscs, w, h, tracing, control, broom, skip, duelSpells, duelSpell, duelAiming, loading, duelIcons, arrows: arrows, menuExit: menuExit);
+            var tint = TouchLook.Symbol(LookGame);
             foreach (var d in _overlayDiscs)
             {
-                quads.Add(new HudQuad(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R, 0, 0, 1, 1, d.Red, d.Green, d.Blue, d.Alpha,
-                    HudBlend.AlphaBlend, false, CircleTexture, HudQuadSource.Fill, -1, smooth: true));
+                float reach = d.R * TouchLook.Reach;
+                quads.Add(new HudQuad(d.X - reach, d.Y - reach, d.X + reach, d.Y + reach, (float)d.Look / TouchLook.LookCount, 0, ((float)d.Look + 1) / TouchLook.LookCount, 1,
+                    1, 1, 1, d.Alpha, HudBlend.AlphaBlend, false, LookTexture, HudQuadSource.Fill, -1, smooth: true));
                 if (d.Glyph != Glyph.None)
                     quads.Add(new HudQuad(d.X - d.R, d.Y - d.R, d.X + d.R, d.Y + d.R, (float)d.Glyph / GlyphCount, 0, ((float)d.Glyph + 1) / GlyphCount, 1,
-                        1, 1, 1, d.GlyphAlpha, HudBlend.AlphaBlend, false, GlyphTexture, HudQuadSource.Fill, -1, smooth: true));
+                        tint.R, tint.G, tint.B, d.GlyphAlpha, HudBlend.AlphaBlend, false, GlyphTexture, HudQuadSource.Fill, -1, smooth: true));
                 if (d.Icon is not null && hud is not null)
                     // The game's picture as this frame's HUD draws it (hud: the frame's built 2D quads): the tile of that
                     // texture gives the texels' window, colour, blending and filter; only the place and size are the
@@ -1081,6 +1073,34 @@ namespace HPEngine.Input
                         }
             }
         }
+        // HP2's duel, a phone: the default stick moves inward until its disc is clear of the game's own pictures that begin on
+        // its outer side (the spell selector's column, the wand): TouchLayout.DuelStickAside. Taken once a duel, from the first
+        // frame whose HUD draws a spell's picture, so the stick does not move while the selection changes; at most a quarter of
+        // the height. A stick the player placed stays. NOT ORIGINAL (author 2026-12-31).
+        static bool _duelAsideSet;
+        static void SetDuelStickAside(IReadOnlyList<HudQuad> hud, int w, int h, IReadOnlyList<string> duelIcons)
+        {
+            bool drawn = false;
+            if (duelIcons is not null)
+                foreach (HudQuad q in hud)
+                    foreach (string icon in duelIcons) if (q.Source == HudQuadSource.Tile && q.Texture == icon) drawn = true;
+            if (!drawn) return;
+            _duelAsideSet = true;
+            if (!Layout.AtDefault(TouchPart.Move)) return;
+            var c = Layout.Circle(TouchPart.Move, w, h);
+            bool right = c.X > w / 2f;   // a left-handed layout: mirrored
+            float cx = right ? w - c.X : c.X, gap = .015f * h, aside = 0;
+            foreach (HudQuad q in hud)
+            {
+                if (q.Source != HudQuadSource.Tile || q.X1 <= q.X0 || q.Y1 <= q.Y0 || q.X1 - q.X0 > .5f * h || q.Y1 - q.Y0 > .5f * h) continue;
+                float x0 = right ? w - q.X1 : q.X0, x1 = right ? w - q.X0 : q.X1;
+                if (x0 >= cx || x1 >= w / 2f) continue;
+                float dy = c.Y - Math.Clamp(c.Y, q.Y0 - gap, q.Y1 + gap);
+                if (MathF.Abs(dy) < c.R) aside = MathF.Max(aside, x1 + gap + MathF.Sqrt(c.R * c.R - dy * dy) - cx);
+            }
+            TouchLayout.DuelStickAside = MathF.Min(aside, .25f * h) / h;
+        }
+
         // The last overlay's discs, for a snapshot's journal ([TouchHud], --shot with --touch-controls).
         internal static void PrintOverlay()
         {

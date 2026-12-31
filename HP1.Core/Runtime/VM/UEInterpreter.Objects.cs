@@ -166,7 +166,7 @@ namespace HP1.UEScript
         internal static object MapObject(object v)
             => v is not UEObject && (v is UEMapRef || v is UEResourceRef { ObjectPath: not null }) && PackageObject is { } po ? po(v) : v;
 
-        static UEObject TextureProxyFor(object refVal)
+        internal static UEObject TextureProxyFor(object refVal)
         {
             if (refVal == null || refVal is UEObject) return null;
             // Only texture-family refs get a proxy. Every UE1 texture class name

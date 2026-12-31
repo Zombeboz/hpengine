@@ -99,7 +99,7 @@ namespace HP1.UEScript
             bool forceSurfaceLightmapsInFrame = true, BootStops stops = null, string saveDir = null,
             IReadOnlyList<string> mods = null, int? saveSlot = null, IUEInstalledFiles savedFiles = null)
         {
-            string systemDir = Path.Combine(gameRoot, "System");
+            string systemDir = UEInstallPath.OnDisk(Path.Combine(gameRoot, "System"));
             UEClassRegistry.Shared = new UEClassRegistry();
             var interp = new UEInterpreter();
             UEObject.DefaultInterp = interp;

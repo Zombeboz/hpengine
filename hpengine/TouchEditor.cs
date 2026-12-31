@@ -4,8 +4,8 @@
 // the controls in place over a picture of the game, one for each set of each game, dimmed (author 2026-12-30; it was a plain
 // black screen, author 2026-12-29); a tap on one opens a card beside it (size, opacity, for the stick also where it
 // appears); a drag moves it; a row at the bottom: On foot / On the broom (/ Duel / Lesson, HP2) or HP3's On foot
-// / In flight, Settings (a sheet: camera speed, hand, stick, pointer, reset), Done. The controls are TouchControls' own overlay (CollectLayout: the discs,
-// colours, opacity and symbols the game draws), only composed on the CPU as the rest of the start screen.
+// / In flight, Settings (a sheet: camera speed, hand, stick, pointer, reset), Done. The controls are TouchControls' own overlay (CollectLayout: the places,
+// look, opacity and symbols the game draws), only composed on the CPU as the rest of the start screen.
 //
 // Gamepad and keyboard: a direction moves the cursor over the controls and the row (to the nearest one that way); A opens
 // the card or presses; in a card or the sheet Up/Down choose the row and Left/Right change it; the card's "Move" row lets
@@ -55,7 +55,7 @@ namespace HPEngine
         // The finger (or the mouse) that is down: the item under it, where it went down, the control's centre then.
         static (string Item, float X, float Y, float CX, float CY, bool Dragged)? _press;
         static ulong _pressFinger;
-        static byte[] _glyphs; static int _glyphsW, _glyphsH;
+        static (int W, int H, byte[] Rgba)[] _glyphs;   // TouchControls.GlyphLevels
         static readonly List<(string Id, float X, float Y, float W, float H)> Rows = new();   // a card's or the sheet's rows, for the cursor's ring
         static (float X, float Y, float W) _slider;
 
@@ -651,11 +651,24 @@ namespace HPEngine
             return whole;
         }
 
-        // A symbol of TouchControls.GlyphPixels over a disc's square, filtered as the GPU's linear sampler does.
+        // A control as the game on the stage draws it (Input/TouchLook.cs), at the screen's own pixels.
+        static void Look(TouchControls.OverlayDisc d)
+        {
+            for (int j = (int)MathF.Floor(d.Y - d.R - 1); j <= (int)MathF.Ceiling(d.Y + d.R); j++)
+                for (int i = (int)MathF.Floor(d.X - d.R - 1); i <= (int)MathF.Ceiling(d.X + d.R); i++)
+                {
+                    var c = TouchLook.At(_sel + 1, d.Look, (i + 0.5f - d.X) / d.R, (j + 0.5f - d.Y) / d.R, 1f / d.R);
+                    if (c.A > 0f) Blend(i, j, new Rgb(c.R, c.G, c.B), c.A * d.Alpha);
+                }
+        }
+        static Rgb SymbolTint() { var c = TouchLook.Symbol(_sel + 1); return new Rgb(c.R, c.G, c.B); }
+
+        // A symbol of TouchControls.GlyphLevels over a control's square, filtered as the GPU's linear sampler does.
         static void Symbol(TouchControls.OverlayDisc d)
         {
-            _glyphs ??= TouchControls.GlyphPixels(out _glyphsW, out _glyphsH);
-            int cell = _glyphsH;
+            _glyphs ??= TouchControls.GlyphLevels();
+            var (width, cell, texels) = _glyphs[Math.Clamp((int)MathF.Round(MathF.Log2(_glyphs[0].H / (2 * d.R))), 0, _glyphs.Length - 1)];
+            var tint = SymbolTint();
             float x0 = d.X - d.R, y0 = d.Y - d.R, scale = cell / (2 * d.R);
             for (int j = (int)MathF.Floor(y0); j < (int)MathF.Ceiling(d.Y + d.R); j++)
                 for (int i = (int)MathF.Floor(x0); i < (int)MathF.Ceiling(d.X + d.R); i++)
@@ -663,12 +676,10 @@ namespace HPEngine
                     float u = Math.Clamp((i + 0.5f - x0) * scale - 0.5f, 0, cell - 1), v = Math.Clamp((j + 0.5f - y0) * scale - 0.5f, 0, cell - 1);
                     int u0 = (int)u, v0 = (int)v, u1 = Math.Min(u0 + 1, cell - 1), v1 = Math.Min(v0 + 1, cell - 1), left = (int)d.Glyph * cell;
                     float fu = u - u0, fv = v - v0;
-                    float At(int c) => (_glyphs[(v0 * _glyphsW + left + u0) * 4 + c] * (1 - fu) + _glyphs[(v0 * _glyphsW + left + u1) * 4 + c] * fu) * (1 - fv)
-                        + (_glyphs[(v1 * _glyphsW + left + u0) * 4 + c] * (1 - fu) + _glyphs[(v1 * _glyphsW + left + u1) * 4 + c] * fu) * fv;
-                    float a = At(3) / 255f;
+                    float A(int u, int v) => texels[(v * width + left + u) * 4 + 3];
+                    float a = ((A(u0, v0) * (1 - fu) + A(u1, v0) * fu) * (1 - fv) + (A(u0, v1) * (1 - fu) + A(u1, v1) * fu) * fv) / 255f;
                     if (a <= 0) continue;
-                    float white = At(0) / 255f;   // the symbol is white with a dark rim: one channel says all three
-                    Blend(i, j, new Rgb(white, white, white), a * d.GlyphAlpha);
+                    Blend(i, j, tint, a * d.GlyphAlpha);
                 }
         }
 
@@ -723,7 +734,7 @@ namespace HPEngine
             TouchControls.CollectLayout(EdDiscs, _w, _h, _set == ControlSet.Broom, _set == ControlSet.Duel, _set == ControlSet.Flight, _set == ControlSet.Lesson);
             foreach (var d in EdDiscs)
             {
-                Round(d.X - d.R, d.Y - d.R, 2 * d.R, 2 * d.R, d.R, new Rgb(d.Red, d.Green, d.Blue), d.Alpha);
+                Look(d);
                 if (d.Glyph != TouchControls.Glyph.None) Symbol(d);
             }
             var shown = Shown();
@@ -732,13 +743,6 @@ namespace HPEngine
             foreach (var (id, part) in shown)
             {
                 var c = Controls.Circle(part, _w, _h);
-                // the duel's buttons show the game's pictures, which the app does not carry: their number here
-                if (part is TouchPart.Attack or TouchPart.Second or TouchPart.Shield)
-                {
-                    string n = (part - TouchPart.Attack + 1).ToString(CultureInfo.InvariantCulture);
-                    int px = (int)MathF.Round(c.R);
-                    Text(n, c.X - Measure(n, px, false) / 2, c.Y - LineHeight(px) / 2f, px, false, White, MathF.Min(1f, 0.9f * Controls.OpacityOf(part) / .7f));
-                }
                 Item_(id, c.X - c.R, c.Y - c.R, 2 * c.R, 2 * c.R, c.R);
                 if (Controls.Crowded(part, _w, _h, parts)) { crowded.Add(id); CircleRing(c, 2 * k, 3 * k, Warning, 1f); Fired.Add("editor crowded"); }
                 if (_part == part) CircleRing(c, 7 * k, 2.5f * k, pal.Title, 1f);

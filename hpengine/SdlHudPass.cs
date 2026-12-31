@@ -19,7 +19,7 @@ namespace HPEngine
     {
         SDL_GPUGraphicsPipeline*[] _hudPipe;
         SDL_GPUSampler* _hudSampler, _hudLinear, _hudLinearClamp;
-        SDL_GPUTexture* _hudWhite, _hudCircle, _hudGlyphs;
+        SDL_GPUTexture* _hudWhite, _hudTouchLook, _hudGlyphs;
         SDL_GPUBuffer* _hvb; uint _hvbCap;
         SDL_GPUTransferBuffer* _hudUp; uint _hudUpCap;
         readonly Dictionary<string, nint> _hudTex = new(StringComparer.OrdinalIgnoreCase);
@@ -58,13 +58,19 @@ namespace HPEngine
                 var (src, dst) = HudBlendStates.Factors(hb);
                 var blend = new SDL_GPUColorTargetBlendState
                 {
-                    enable_blend = true, color_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD, alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
-                    src_color_blendfactor = F(src), dst_color_blendfactor = F(dst), src_alpha_blendfactor = F(src), dst_alpha_blendfactor = F(dst),
+                    enable_blend = true,
+                    color_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+                    alpha_blend_op = SDL_GPUBlendOp.SDL_GPU_BLENDOP_ADD,
+                    src_color_blendfactor = F(src),
+                    dst_color_blendfactor = F(dst),
+                    src_alpha_blendfactor = F(src),
+                    dst_alpha_blendfactor = F(dst),
                 };
                 var ctd = new SDL_GPUColorTargetDescription { format = _colorFmt, blend_state = blend };
                 var ci = new SDL_GPUGraphicsPipelineCreateInfo
                 {
-                    vertex_shader = vs, fragment_shader = fs,
+                    vertex_shader = vs,
+                    fragment_shader = fs,
                     vertex_input_state = new SDL_GPUVertexInputState { vertex_buffer_descriptions = &vbd, num_vertex_buffers = 1, vertex_attributes = attrs, num_vertex_attributes = 3 },
                     primitive_type = SDL_GPUPrimitiveType.SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
                     rasterizer_state = new SDL_GPURasterizerState { fill_mode = SDL_GPUFillMode.SDL_GPU_FILLMODE_FILL, cull_mode = SDL_GPUCullMode.SDL_GPU_CULLMODE_NONE },
@@ -76,10 +82,13 @@ namespace HPEngine
             }
             var si = new SDL_GPUSamplerCreateInfo
             {
-                min_filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST, mag_filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST,
+                min_filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST,
+                mag_filter = SDL_GPUFilter.SDL_GPU_FILTER_NEAREST,
                 mipmap_mode = SDL_GPUSamplerMipmapMode.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
-                address_mode_u = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT, address_mode_v = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
-                address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT, max_lod = 1000,
+                address_mode_u = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+                address_mode_v = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+                address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+                max_lod = 1000,
             };
             _hudSampler = SDL_CreateGPUSampler(_dev, &si);
             // D3DDrv DrawTile: MAG/MINFILTER LINEAR, MIPFILTER POINT (corona tiles, HudQuad.Smooth).
@@ -92,17 +101,20 @@ namespace HPEngine
             si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE; _hudLinearClamp = SDL_CreateGPUSampler(_dev, &si);
             _hudWhite = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 1, 1, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
             UploadLevels(_hudWhite, new[] { (1, 1, new byte[] { 255, 255, 255, 255 }) });
-            // NOT ORIGINAL: the touch controls' disc (Input/TouchControls.cs), white with an anti-aliased edge in alpha.
+            // NOT ORIGINAL: the touch controls' look for this game (Input/TouchLook.cs) and the buttons' symbols.
             if (HPEngine.Input.TouchControls.Enabled)
             {
-                byte[] disc = HPEngine.Input.TouchControls.DiscPixels(out int cs);
-                _hudCircle = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, cs, cs, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
-                UploadLevels(_hudCircle, new[] { (cs, cs, disc) });
-                byte[] glyphs = HPEngine.Input.TouchControls.GlyphPixels(out int gw, out int gh);   // the buttons' symbols
-                _hudGlyphs = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, gw, gh, 1, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
-                UploadLevels(_hudGlyphs, new[] { (gw, gh, glyphs) });
+                _hudTouchLook = Levels(HPEngine.Input.TouchLook.Levels(HPEngine.Input.TouchControls.LookGame));
+                _hudGlyphs = Levels(HPEngine.Input.TouchControls.GlyphLevels());
             }
             return true;
+        }
+
+        SDL_GPUTexture* Levels((int W, int H, byte[] Rgba)[] levels)
+        {
+            var tex = Tex(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, levels[0].W, levels[0].H, levels.Length, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            UploadLevels(tex, levels);
+            return tex;
         }
 
         static SDL_GPUBlendFactor F(HudBlendFactor f) => f switch
@@ -122,8 +134,16 @@ namespace HPEngine
             byte[] ep = System.Text.Encoding.UTF8.GetBytes(entry + "\0");
             fixed (byte* c = code) fixed (byte* e = ep)
             {
-                var ci = new SDL_GPUShaderCreateInfo { code_size = (nuint)code.Length, code = c, entrypoint = e,
-                    format = _shaderFmt, stage = stage, num_samplers = SetSamplers(samplers), num_uniform_buffers = uniforms };
+                var ci = new SDL_GPUShaderCreateInfo
+                {
+                    code_size = (nuint)code.Length,
+                    code = c,
+                    entrypoint = e,
+                    format = _shaderFmt,
+                    stage = stage,
+                    num_samplers = SetSamplers(samplers),
+                    num_uniform_buffers = uniforms
+                };
                 var sh = SDL_CreateGPUShader(_dev, &ci);
                 if (sh == null) Console.Error.WriteLine($"hud shader {entry}: {SDL_GetError()}");
                 return sh;
@@ -178,7 +198,7 @@ namespace HPEngine
         nint HudTexture(string path, HudQuadSource source, float pagePixels)
         {
             if (string.IsNullOrEmpty(path)) return (nint)_hudWhite;
-            if (path == HPEngine.Input.TouchControls.CircleTexture) return (nint)_hudCircle;
+            if (path == HPEngine.Input.TouchControls.LookTexture) return (nint)_hudTouchLook;
             if (path == HPEngine.Input.TouchControls.GlyphTexture) return (nint)_hudGlyphs;
             // Runtime texture (CreateTextureFromBMP, SavePics): pixels from the Core registry; version is in the key:
             // the script recreates the object under the same name (slot pictures on every UpdateSlots).

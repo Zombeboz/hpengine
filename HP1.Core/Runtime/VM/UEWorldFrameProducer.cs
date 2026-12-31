@@ -23,6 +23,31 @@ namespace HP1.UEScript
         void SetViewport(bool present);
     }
 
+    // A rectangle of the screen or the canvas, pixels; empty: nothing there.
+    public readonly record struct UEScreenBox(float Left, float Top, float Right, float Bottom)
+    {
+        public bool Empty => !(Right > Left && Bottom > Top);
+        public UEScreenBox Over(int scale) => new(Left / scale, Top / scale, Right / scale, Bottom / scale);
+        public bool Meets(float left, float top, float right, float bottom) => !Empty && left < Right && right > Left && top < Bottom && bottom > Top;
+    }
+
+    // The boxes of a phone's on-screen controls: a value (no allocation), at most Max of them.
+    public struct UETouchBoxes
+    {
+        public const int Max = 8;   // the stick, the lesson's four arrows or the duel's three spells or Jump and Cast, Menu, Skip
+        [System.Runtime.CompilerServices.InlineArray(Max)] struct Boxes { UEScreenBox _first; }
+        Boxes _boxes;
+        public int Count { get; private set; }
+        public readonly UEScreenBox this[int i] => _boxes[i];
+        public void Add(UEScreenBox box) { if (!box.Empty) _boxes[Count++] = box; }
+        public readonly UETouchBoxes Over(int scale)
+        {
+            UETouchBoxes o = default;
+            for (int i = 0; i < Count; i++) o.Add(_boxes[i].Over(scale));
+            return o;
+        }
+    }
+
     public sealed partial class UEWorldFrameProducer
     {
         // Viewport dims are FRONTEND state: the headless takes
@@ -35,15 +60,16 @@ namespace HP1.UEScript
         readonly Hp1FontCatalog _fonts;
 
         // A plain viewport (headless, SetRes) has no interface scale: its canvas, world frame and screen are one size.
-        public void SetViewport(int x, int y) { _viewportX = x; _viewportY = y; _screenX = x; _screenY = y; _canvasScale = 1; _standardCanvasY = y; SafeLeft = 0; }
+        public void SetViewport(int x, int y) { _viewportX = x; _viewportY = y; _screenX = x; _screenY = y; _canvasScale = 1; _standardCanvasY = y; SafeLeft = SafeRight = 0; Touch = default; }
         // The window's pixel size before a step: Core picks the interface scale (NOT ORIGINAL, D-44 Interface Size:
         // UEConfig.UIScaleFor by the height and [HPEngine] UIScaleStep) and makes the canvas screen / scale. The scale
         // is read here once and travels with the frames built on that canvas (WorldFrame.CanvasScale).
         // Round UP: with an odd remainder (Retina 1257 / 2) rounding the canvas down gave 628·2 = 1256, and cutscene
         // bars drawn by script to the canvas edge left the bottom screen row open.
         // safeLeft: the screen pixels at the left edge outside the device's safe area (a phone's rounded corner or camera
-        // cut-out); 0 where the window has none.
-        public void SetScreen(int screenW, int screenH, int safeLeft = 0)
+        // cut-out); 0 where the window has none; safeRight: the same at the right edge. touch: a phone's on-screen controls as
+        // they are on the screen now, screen pixels; none without them.
+        public void SetScreen(int screenW, int screenH, int safeLeft = 0, int safeRight = 0, UETouchBoxes touch = default)
         {
             int scale = CanvasScaleFor(screenH);
             SetViewport((screenW + scale - 1) / scale, (screenH + scale - 1) / scale);
@@ -52,6 +78,8 @@ namespace HP1.UEScript
             int standard = UEConfig.UIScaleFor(screenH, 0);
             _standardCanvasY = (screenH + standard - 1) / standard;
             SafeLeft = (safeLeft + scale - 1) / scale;
+            SafeRight = (safeRight + scale - 1) / scale;
+            Touch = touch.Over(scale);
         }
         // The interface scale SetScreen picks for a window screenH pixels high (a frontend prepares the native fonts' glyph
         // pages at it before the first SetScreen: the first level's prepare comes before the first step).
@@ -63,6 +91,10 @@ namespace HP1.UEScript
         // SetScreen's safeLeft in canvas pixels, rounded up: the place of HP2's health bolts (NOT ORIGINAL, DECISIONS 2026-12-29
         // "Phones: HP2's health bolts", UEPortScriptOverrides.Hp2Hud).
         public int SafeLeft { get; private set; }
+        // SetScreen's safeRight and touch in canvas pixels: what the games' HUD elements stand clear of (NOT ORIGINAL, DECISIONS
+        // 2026-12-31 "Phones: a HUD element steps aside of a control over it", UEPortScriptOverrides.HudAside).
+        public int SafeRight { get; private set; }
+        public UETouchBoxes Touch { get; private set; }
 
         // THE WORLD FRAME IS THE WINDOW, NOT THE CANVAS. Shipped DrawWorld gets the viewport's FSceneNode (Engine.dll.c
         // 117935-117939), the same size as the canvas, i.e. the window pixels. D-44 scales only the interface: the canvas

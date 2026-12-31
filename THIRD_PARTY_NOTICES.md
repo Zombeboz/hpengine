@@ -80,6 +80,58 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Lua-CSharp 0.5.8 — MIT
+
+`Lua.dll` and `Lua.Annotations.dll`, NuGet `LuaCSharp` and `LuaCSharp.Annotations`: runs Lua mods. https://github.com/nuskey8/Lua-CSharp
+
+```
+Copyright (c) 2025 Yusuke Nakada
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Lua — MIT
+
+`HPEngine.Lua/LuaPattern.cs` follows the pattern matching of Lua 5.2 (`lstrlib.c`). https://www.lua.org
+
+```
+Copyright © 1994–2026 Lua.org, PUC-Rio.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## .NET runtime — MIT
 
 The self-contained release packages include the .NET runtime. https://github.com/dotnet/runtime
@@ -215,17 +267,6 @@ next to the font and is embedded in the Launcher with it. The macOS Launcher bun
 `launcher/fonts/CormorantGaramond-Bold.ttf` (unmodified, license text `launcher/fonts/OFL.txt`, copied into the app's
 Resources with it).
 https://github.com/CatharsisFonts/Cormorant
-
-## Touch button icons (game-icons.net) — CC BY 3.0
-
-Button icons by Delapouite and Lorc from game-icons.net (https://game-icons.net), licensed under CC BY 3.0
-(https://creativecommons.org/licenses/by/3.0/). Modified: recoloured, background removed, rasterised, outlined.
-The icons (jump-across, next-button, liberty-wing and plain-arrow by Delapouite, fairy-wand by Lorc) are on the touch controls'
-Jump, Skip and Cast buttons, in flight on Jump and on the arrows of the spell lesson; their outlines and the data made from them are in `hpengine/TouchIcons/` with a licence note, embedded in HPEngine.
-
-# Launcher for Windows and Linux
-
-`HPEngine Launcher.exe` (Windows) and `HPEngine-Launcher` (Linux) are single files that bundle the components below.
 
 ## Avalonia 11.3.23 — MIT
 

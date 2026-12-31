@@ -48,7 +48,6 @@ namespace HPEngine.Packaging
             ("no System/%@", []),
             ("it has System/%@: it is the third game", []),
             ("%@; %@", [0, 1]),   // InstallRoot.Missing's list; no words of its own, so no table entry
-            ("no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)", []),
             ("no directory %@/", []),
         };
 

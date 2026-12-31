@@ -70,6 +70,11 @@ static partial class T
             foreach (var l in ModsIni.Conflicts(args[1], args.Length == 3 ? args[2] : null)) Console.WriteLine(l);
             return 0;
         }
+        if (args.Length == 3 && args[0] == "--mods-lua")   // the owner of launcher/Launcher.swift runsScripts / otherGame
+        {
+            foreach (var m in ModsIni.Load(args[1])) Console.WriteLine($"{m.Name}|{(ModsIni.RunsScripts(args[1], m) ? 1 : 0)}|{ModsIni.OtherGame(args[1], int.Parse(args[2]), m) ?? "-"}");
+            return 0;
+        }
         if (args.Length == 3 && args[0] == "--newer-package")   // the owner of launcher/Launcher.swift newerPackage
         { Console.WriteLine(HPEngine.Packaging.ModOverlay.NewerPackage(args[1], int.Parse(args[2])) ?? "-"); return 0; }
         if (args.Length == 3 && args[0] == "--language-shot")
@@ -123,7 +128,7 @@ static partial class T
         }
         // The checks below run the preview build's HP2 tab; Hp2Off checks the release switch off.
         bool releaseDefault = Hp2Release.Available; Hp2Release.Available = true;
-        DataLocationCases(); DataReviewCases(); DataDebtCases(); Protocol(); Ini(); Dirs(); Releases(); Removal(); Smoke(); DataWindowCases(); DataDebtWindowCases(); Hp2Off(releaseDefault); Notice(); Errors(); ModProblems(); ModConflicts(); StartMaps(); OwnGame(); PadResetRule(); PadCases(); ScopeCases(); SelfUpdateCases(); SingleInstanceCases(); SteamCases(); TitleCases(); Languages(); LanguagesFolder(); Hp2Tab(); Hp2Install(); ErrorBannerWindow(); ModAdd(); Hp2Mods(); Hp3Tab(); Hp3Install(); InstallDirCases(); Hp3Teaser(); ReadOnlyInstall(); DiscLanguages(); Redesign();
+        DataLocationCases(); DataReviewCases(); DataDebtCases(); Protocol(); Ini(); Dirs(); Releases(); Removal(); Smoke(); DataWindowCases(); DataDebtWindowCases(); Hp2Off(releaseDefault); Notice(); Errors(); ModProblems(); ModConflicts(); StartMaps(); OwnGame(); PadResetRule(); PadCases(); ScopeCases(); SelfUpdateCases(); SingleInstanceCases(); SteamCases(); TitleCases(); Languages(); LanguagesFolder(); Hp2Tab(); Hp2Install(); ErrorBannerWindow(); ModAdd(); LuaMods(); Hp2Mods(); Hp3Tab(); Hp3Install(); InstallDirCases(); Hp3Teaser(); ReadOnlyInstall(); DiscLanguages(); Redesign();
         Console.WriteLine("branches: " + string.Join(" ", fired.OrderBy(x => x)));
         if (fails > 0) return 1;
         foreach (var b in new[] { "language:overlay", "language:window", "language:missing", "language:stale", "language:default", "language:readonly", "language:edition" })
@@ -136,7 +141,7 @@ static partial class T
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
         if (CanLink && !fired.Contains("rm:symlink")) { Console.WriteLine("NOVERDICT: branch did not execute: rm:symlink"); return 3; }
         if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess && !fired.Contains("upd:cleanup-denied")) { Console.WriteLine("NOVERDICT: branch did not execute: upd:cleanup-denied"); return 3; }
-        foreach (var b in new[] { "hp2:tab", "hp2:hp1-unchanged", "hp2:mods", "mods:add", "hp2:newer-engine", "hp3:folder", "hp3:off", "hp3:tab", "hp3:menu", "hp3:remove", "hp3:chosen-hp1", "hp3:own" })
+        foreach (var b in new[] { "hp2:tab", "hp2:hp1-unchanged", "hp2:mods", "mods:add", "mods:lua", "hp2:newer-engine", "hp3:folder", "hp3:off", "hp3:tab", "hp3:menu", "hp3:remove", "hp3:chosen-hp1", "hp3:own" })
             if (!fired.Contains(b)) { Console.WriteLine("NOVERDICT: branch did not execute: " + b); return 3; }
         if (!fired.Contains("disclang:default")) { Console.WriteLine("NOVERDICT: branch did not execute: disclang:default"); return 3; }
         foreach (var b in new[] { "hp2:play-args", "hp2:install", "hp3:play", "hp3:install", "hp3:install-dir", "hp3:setup-error", "hp3:remove-copy", "disclang:TabHp3", "disclang:TabHp1", "disclang:TabHp2" })

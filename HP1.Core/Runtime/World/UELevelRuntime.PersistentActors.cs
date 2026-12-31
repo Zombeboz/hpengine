@@ -64,6 +64,13 @@ namespace HP1.UEScript
             return (b, Path.Combine(mapsDir ?? "", b), Path.Combine(slotDir ?? "", "cache", stem + "_pa." + save));
         }
 
+        // NOT ORIGINAL (UESafePath): the map and its PA file are both plain names; a script can write LevelEnterText.
+        static bool IsPaName(string map, string paFile) => UESafePath.IsPlain(map) && UESafePath.IsPlain(Path.GetFileName(paFile));
+
+        // NOT ORIGINAL (Lua): whether SavePersistentActors(mapArg) stores under the name of the map that is loaded.
+        internal bool IsLoadedMap(string mapArg)
+            => LoadedMapPath is not null && string.Equals(Hp2PaPaths("", "", mapArg).Base, Path.GetFileName(LoadedMapPath), StringComparison.OrdinalIgnoreCase);
+
         // GFileManager->FileSize (INDEX_NONE when absent) of MapPath.
         static int MapSize(string mapPath) => UEInstallPath.File(mapPath) is { } f ? (int)new FileInfo(f).Length : -1;
 
@@ -150,6 +157,7 @@ namespace HP1.UEScript
             Action<UEObject, PaRecord> serialize)
         {
             var (b, mapPath, pa) = Hp2PaPaths(slotDir, mapsDir, mapArg);
+            if (!IsPaName(b, pa)) { Log($"save_persistent_actors map={b} not_a_map"); return null; }   // NOT ORIGINAL (UESafePath)
             var f = new PaFile { Base = b };
             foreach (UEObject a in actors)
                 if (a is not null && !a.Destroyed && a.GetZ("bPersistent"))
@@ -282,6 +290,7 @@ namespace HP1.UEScript
             Action<UEObject> destroy, Action<string> log)
         {
             var (b, mapPath, paFile) = Hp2PaPaths(slotDir, mapsDir, mapArg);
+            if (!IsPaName(b, paFile)) { log($"load_persistent_actors map={b} not_a_map"); return; }   // NOT ORIGINAL (UESafePath)
             string file = UEFileManager.FindFile(paFile);   // Win32: the map's file under any case, the newest variant
             if (file is null || new FileInfo(file).Length == 0) { log($"load_persistent_actors file={Path.GetFileName(paFile)} missing"); return; }
             var map = new List<UEObject>();

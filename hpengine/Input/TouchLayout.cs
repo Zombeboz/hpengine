@@ -11,8 +11,11 @@ namespace HPEngine.Input;
 // has a place of its own: moving the stick no longer moves it, and moving it never moves the stick.
 internal enum TouchPart { Move, Jump, Cast, Pause, Skip, Attack, Second, Shield, Lesson }
 
-// Positions use screen fractions. Untouched controls keep their original edge
-// anchors in units of screen height, even on a different aspect ratio.
+// Positions use screen fractions. An untouched control stands at its default place, in units of screen height, on any
+// aspect ratio. The stick and the action buttons (author 2026-12-31, DECISIONS "Touch: default places of the stick and the
+// buttons"; NOT ORIGINAL): from the PHYSICAL edges, moved inward by a third of the side's safe-area inset (SafeInsets), as
+// the Delta emulator's standard skin places its pad on an iPhone with a notch; the rim at least DefaultFloor from the
+// physical edge. The Linux / Steam Deck touch mode keeps the places it had (TouchControls.LinuxEnabled).
 //
 // Menu (Pause) and Skip (author 2026-12-29, DECISIONS "Touch: Menu top right, Skip below it"): the default place of Menu
 // is the TOP RIGHT corner, inside the device's safe area (SafeInsets) and clear of the screen's rounded corner (iOS reports
@@ -41,8 +44,8 @@ internal sealed class TouchLayout
     public bool LeftHanded { get; private set; }
     // The device's safe-area insets as fractions of the surface (left and right of its width, top and bottom of its
     // height): rounded corners, the camera cut-out, the home bar. The frontend sets it from SDL_GetWindowSafeArea
-    // (TouchControls.ReadSafeArea; the editor from the start screen's); zero where the window has none. Used by Menu's and
-    // Skip's default places, and passed to Core as the left inset (HPEngineProgram.PrepareStep: HP2's health bolts).
+    // (TouchControls.ReadSafeArea; the editor from the start screen's); zero where the window has none. Used by the
+    // default places, and passed to Core as the side insets (HPEngineProgram.PrepareStep: HP2's HUD).
     internal static (float Left, float Top, float Right, float Bottom) SafeInsets;
     // The gap between Menu and Skip, of the screen's height (by eye, NOT ORIGINAL).
     const float SkipGap = .02f;
@@ -50,11 +53,37 @@ internal sealed class TouchLayout
     // 2026-12-29's move to .11 / .13 (the author asked for that move while the old editor showed Menu elsewhere than the
     // game; with one placement for both he asked for it back near the edge the same day; by eye, NOT ORIGINAL).
     const float MenuFromRight = .07f, MenuFromTop = .07f;
+    // The default centres of the stick, Jump and Cast from the physical side edge and bottom edge, of the screen's height
+    // (the stick from the left, the two buttons from the right; mirrored for a left-handed layout). The side distances and
+    // the stick's and Cast's heights are the ones the controls always had; Jump's height (it was .15, in the corner: author
+    // 2026-12-31 "too close to the edge") is the upper button's of the Delta emulator's standard landscape skin
+    // (rileytestut/GBADeltaCore, Controller Skin/info.json: A 52 / 110 of 375 points from the right / bottom edge, B 128 /
+    // 52, the pad 96 / 96, that is .14 / .29, .34 / .14 and .25 / .25). NOT ORIGINAL.
+    const float MoveFromSide = .22f, MoveFromBottom = .24f, JumpFromSide = .14f, JumpFromBottom = .29f, CastFromSide = .34f, CastFromBottom = .13f;
+    // The share of the side's safe-area inset the three move inward by: the same skin for an iPhone with a notch (inset 44
+    // points) stands 14 (the pad) and 16 points (the buttons) farther from the side edge, and no higher.
+    const float InsetShare = 1 / 3f;
+    // The least gap between a default control's rim and the physical edge, of the screen's height: for a control made
+    // larger. Not Menu's and Skip's (their places are older).
+    const float DefaultFloor = .04f;
 
     // The parts on the screen together: on foot and on the broom the same; in HP2's duel Jump and Cast give way to the three.
     internal static readonly TouchPart[] PlayParts = [TouchPart.Move, TouchPart.Jump, TouchPart.Cast, TouchPart.Pause, TouchPart.Skip];
     internal static readonly TouchPart[] DuelParts = [TouchPart.Move, TouchPart.Attack, TouchPart.Second, TouchPart.Shield, TouchPart.Pause, TouchPart.Skip];
     internal static readonly TouchPart[] LessonParts = [TouchPart.Lesson, TouchPart.Pause];
+
+    // HP2's duel: how far inward of its default place the stick stands, of the screen's height, clear of the game's own
+    // pictures on its side of the screen (the spell selector's column, the wand). TouchControls.AppendOverlay sets it once a
+    // duel from that frame's HUD and UpdateContext clears it when the duel is over; the editor shows the place without it.
+    // NOT ORIGINAL (author 2026-12-31).
+    internal static float DuelStickAside;
+
+    // The player has placed neither the part nor the one its place is derived from.
+    internal bool AtDefault(TouchPart part) => parts[(int)part].X < 0 && part switch
+    {
+        TouchPart.Second => AtDefault(TouchPart.Jump) && AtDefault(TouchPart.Cast),
+        _ => Parent(part) == part || AtDefault(Parent(part)),
+    };
 
     static TouchPart Parent(TouchPart part) => part switch
     {
@@ -143,12 +172,12 @@ internal sealed class TouchLayout
     public (float X, float Y, float R) Circle(TouchPart part, float width, float height)
     {
         float scale = Scale(part), x, y, r;
+        bool linux = TouchControls.LinuxEnabled;   // the accepted bottom-anchored places of the physical edges
         switch (part)
         {
-            // the same expressions as before the layout existed (bottom-anchored), so the defaults are those pixels exactly
-            case TouchPart.Move: (x, y, r) = (.22f * height, height - .24f * height, .12f); break;
-            case TouchPart.Jump: (x, y, r) = (width - .14f * height, height - .15f * height, .085f); break;
-            case TouchPart.Cast: (x, y, r) = (width - .34f * height, height - .13f * height, .075f); break;
+            case TouchPart.Move: (x, y) = linux ? (.22f * height, height - .24f * height) : FromCorner(LeftHanded, MoveFromSide, MoveFromBottom, width, height); r = .12f; if (!linux) x += (LeftHanded ? -1 : 1) * DuelStickAside * height; break;
+            case TouchPart.Jump: (x, y) = linux ? (width - .14f * height, height - .15f * height) : FromCorner(!LeftHanded, JumpFromSide, JumpFromBottom, width, height); r = .085f; break;
+            case TouchPart.Cast: (x, y) = linux ? (width - .34f * height, height - .13f * height) : FromCorner(!LeftHanded, CastFromSide, CastFromBottom, width, height); r = .075f; break;
             case TouchPart.Pause: (x, y, r) = (width - SafeInsets.Right * width - MenuFromRight * height, SafeInsets.Top * height + MenuFromTop * height, .045f); break;
             // Skip: Menu's column, directly below it; above it when Menu was moved to the bottom of the screen.
             case TouchPart.Skip:
@@ -176,15 +205,28 @@ internal sealed class TouchLayout
         }
         var saved = parts[(int)part];
         // the derived places (Skip, the duel's) follow parts that are mirrored or not already
-        if (LeftHanded && part is TouchPart.Move or TouchPart.Jump or TouchPart.Cast) x = width - x;
+        if (linux && LeftHanded && part is TouchPart.Move or TouchPart.Jump or TouchPart.Cast) x = width - x;
         if (saved.X >= 0) (x, y) = (saved.X * width, saved.Y * height);
         float radius = r * height * scale;
         float margin = radius + .015f * height;
-        // the whole cross stays inside the safe area
-        var (left, top, right, bottom) = part == TouchPart.Lesson ? SafeInsets : default;
-        float x0 = left * width + margin, y0 = top * height + margin;
-        return (Math.Clamp(x, x0, Math.Max(x0, width - right * width - margin)),
-                Math.Clamp(y, y0, Math.Max(y0, height - bottom * height - margin)), radius);
+        // A default of Menu and Skip stays inside the safe area; one of the stick and the buttons DefaultFloor from the
+        // physical edge; a place the player chose only on the screen. The lesson's whole cross stays inside the safe area
+        // wherever it is.
+        bool atDefault = !linux && AtDefault(part), menu = part is TouchPart.Pause or TouchPart.Skip;
+        var (left, top, right, bottom) = atDefault && menu || part == TouchPart.Lesson ? SafeInsets : default;
+        float floor = atDefault && !menu ? radius + DefaultFloor * height : 0;
+        float Least(float inset) => Math.Max(inset + margin, floor);
+        float x0 = Least(left * width), y0 = Least(top * height);
+        return (Math.Clamp(x, x0, Math.Max(x0, width - Least(right * width))),
+                Math.Clamp(y, y0, Math.Max(y0, height - Least(bottom * height))), radius);
+    }
+
+    // A default centre: `side` of the screen's height from the right or left edge plus InsetShare of that side's inset,
+    // `up` from the bottom edge.
+    static (float X, float Y) FromCorner(bool right, float side, float up, float width, float height)
+    {
+        float x = (right ? SafeInsets.Right : SafeInsets.Left) * width * InsetShare + side * height;
+        return (right ? width - x : x, height - up * height);
     }
 
     public bool IsMovement(float x, float y, float width, float height)

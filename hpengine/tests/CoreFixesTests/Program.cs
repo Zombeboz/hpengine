@@ -35,6 +35,7 @@ static class Program
             Run("7 install path case", () => InstallPathCase(tmp));
             Run("8 Interface Size steps", InterfaceSizeSteps);
             Run("9 brush tracker PC64 answers from double", CertainPc64Answers);
+            Run("10 file names of scripts", () => ScriptFileNames(tmp));
         }
         finally { Directory.Delete(tmp, true); }
         Console.WriteLine($"CoreFixesTests: passed {_pass}, failed {_fail}");
@@ -386,6 +387,85 @@ static class Program
         Check("7 missing file", UEInstallPath.File(Path.Combine(tex, "NoSuch.utx")) is null, "not null");
         Console.WriteLine(caseSensitive ? "     case fallback EXECUTED (case-sensitive file system)"
             : "     case fallback NOT EXECUTED (case-insensitive file system): verdict only on the exact branch here");
+    }
+    // ── 10. A file name that a script gives stays inside its folder, with no Lua mod loaded (NOT ORIGINAL, author 2026-12-30;
+    //    DECISIONS 2026-12-31). At each place a file inside the folder is found by the kind of name the shipped scripts give, and
+    //    a file that EXISTS outside is not. Not here: the map of a travel URL and the HP3 DLL probe need a level / packages.
+    static void ScriptFileNames(string tmp)
+    {
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        Check("10 no mod host", !UEModGuard.Loaded, "a mod host is loaded: the check says nothing about ordinary mods");
+        string game = Path.Combine(tmp, "names", "game"), system = Path.Combine(game, "System"), save = Path.Combine(game, "Save");
+        void Write(string file, string text) { file = Path.Combine(game, file); Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllText(file, text); }
+        foreach (string folder in new[] { "", "../" })   // the same files in the game and beside it
+            foreach (string file in new[] { "x.u", "x.unr", "x.bmp", "x.ogg", "x.txt", "x.int", "x.usa", "x.hp1sav", "GameSaveInfo1" }) Write(folder + file, "[S]\r\nK=out\r\n");
+        foreach (string file in new[] { "System/x.u", "Maps/x.unr", "Save/x.bmp", "System/x.bmp", "System/Thumbnails/x.bmp", "Music/x.ogg", "System/x.txt", "System/Cutscenes/x.int" })
+            Write(file, "[S]\r\nK=in\r\n");
+
+        Check("10 package", UEInstallPath.ScriptPackageFile(game, "x") is not null, "null");
+        Check("10 package outside", UEInstallPath.ScriptPackageFile(game, "../../x") is null && UEInstallPath.ScriptPackageFile(game, "..\\..\\x") is null, "found");
+
+        var ext = typeof(UEUrl).GetProperty(nameof(UEUrl.DefaultMapExt));
+        object extBefore = ext.GetValue(null);
+        ext.SetValue(null, "unr");
+        try
+        {
+            Check("10 map list", UEInstallPath.GetMapName(game, "", "", 0) == "x.unr", UEInstallPath.GetMapName(game, "", "", 0));
+            Check("10 map list outside", UEInstallPath.GetMapName(game, "..\\", "", 0) == "", UEInstallPath.GetMapName(game, "..\\", "", 0));
+        }
+        finally { ext.SetValue(null, extBefore); }
+
+        string systemBefore = UELocalization.SystemDir, device = UEHp3ActorNatives.RenderDevice;
+        UELocalization.SystemDir = system;
+        UEHp3ActorNatives.RenderDevice = "D3DDrv.D3DRenderDevice";
+        try
+        {
+            string In(string package) => UELocalization.Localize("S", "K", package, true);
+            Check("10 text file", In("Cutscenes\\x") == "in", In("Cutscenes\\x"));
+            Check("10 text file outside", In("..\\x") == "" && In("..\\..\\x") == "" && In(Path.Combine(tmp, "names", "x")) == "", In("..\\x"));
+
+            Check("10 text lines", UEHp3GameNatives.LoadStringArray("..\\System\\x.txt").Count == 2, "not read");
+            Check("10 text lines outside", UEHp3GameNatives.LoadStringArray("..\\..\\x.txt").Count == 0
+                && UEHp3GameNatives.LoadStringArray(Path.Combine(tmp, "names", "x.txt")).Count == 0, "read");
+
+            // A movie is only opened when the file is found: its path tells which file that would be.
+            var movie = typeof(UEHp3Movie).GetMethod("GetNewMovie", hidden);
+            string Movie(string name) => Path.GetFullPath(((UEHp3Movie)movie.Invoke(null, new object[] { 0, name, 0, null })).Path);
+            Check("10 movie", Movie("x.bik") == Path.Combine(game, "Movies", "x.bik"), Movie("x.bik"));
+            Check("10 movie outside", Movie("..\\..\\x.bik") == Path.Combine(game, "Movies", "not a movie"), Movie("..\\..\\x.bik"));
+        }
+        finally { UELocalization.SystemDir = systemBefore; UEHp3ActorNatives.RenderDevice = device; }
+
+        var isPaName = typeof(UELevelRuntime).GetMethod("IsPaName", hidden);
+        bool Stored(string map) => (bool)isPaName.Invoke(null, new object[] { map, map + "_pa.usa" });
+        Check("10 stored level", Stored("Entryhall_hub"), "refused");
+        Check("10 stored level outside", !Stored("..\\x") && !Stored("../x") && !Stored("C:\\x"), "allowed");
+
+        Check("10 save info", UELevelRuntime.GameSaveInfoPath(save, "GameSaveInfo1") == Path.Combine(save, "GameSaveInfo1"), "refused");
+        Check("10 save info outside", UELevelRuntime.GameSaveInfoPath(save, "..\\GameSaveInfo1") is null && UELevelRuntime.GameSaveInfoPath(save, "../GameSaveInfo1") is null, "allowed");
+        Check("10 save", UELevelRuntime.SaveBodyPath(save, "save99") == Path.Combine(save, "save99.hp1sav"), "refused");
+        Check("10 save outside", UELevelRuntime.SaveBodyPath(save, "../x") is null, "allowed");
+
+        string picture = Path.Combine(save, "Save0.bmp");
+        UELevelRuntime.SetThumbnailForSaveSlot(save, "x.unr", system);
+        Check("10 slot picture", File.Exists(picture), "not copied");
+        File.Delete(picture);
+        UELevelRuntime.SetThumbnailForSaveSlot(save, "../../x", system);
+        Check("10 slot picture outside", !File.Exists(picture), "copied");
+
+        UEMusicCatalog.Shared.SetSource(game);
+        Check("10 music", UEMusicCatalog.Shared.OggFileExists("..\\Music\\x.ogg"), "not found");
+        Check("10 music outside", !UEMusicCatalog.Shared.OggFileExists("..\\..\\x.ogg") && !UEMusicCatalog.Shared.OggFileExists("..\\x.ogg"), "found");
+
+        // A text is no picture: which message comes tells whether the file was opened.
+        bool Opened(string name)
+        {
+            var log = new List<string>();
+            UETextureImport.CreateTextureFromBMP(null, "Pic", name, system, log.Add);
+            return log.Contains("Bad image format for texture import");
+        }
+        Check("10 picture", Opened("..\\Save\\x.bmp") && Opened("x.bmp"), "not opened");
+        Check("10 picture outside", !Opened("..\\x.bmp") && !Opened("..\\..\\x.bmp") && !Opened(Path.Combine(tmp, "names", "x.bmp")), "opened");
     }
     // ── 8. Interface Size offers only steps that change the scale (author decision 2026-11-12, D-44, not original): the
     //    scale is an integer >= 1 = max(1, H/480 + step), so below 960 px Smaller equals Standard and is hidden. Larger

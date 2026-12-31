@@ -160,6 +160,7 @@ namespace HP1.UEScript
             if (config is null)
                 throw new InvalidOperationException("SaveConfig without the process GConfig (UELevelRuntime.AppInit was not called)");
             if (obj?.Class is null) throw new ArgumentNullException(nameof(obj));
+            if (UEModGuard.Refuses("saving settings")) return;   // NOT ORIGINAL (Lua), as in ResetConfig
             UClass cls = Canon(obj.Class);
             bool perObject = isInstance && (ClassFlags(cls) & CLASS_PerObjectConfig) != 0;
             string scope = ScopeFor(ConfigFile(obj, cls, perObject));
@@ -204,6 +205,7 @@ namespace HP1.UEScript
         public static void ResetConfig(UEConfig config, UClass cls, UEInterpreter interp, IEnumerable<UEObject> actors)
         {
             if (config is null) throw new InvalidOperationException("ResetConfig without the process GConfig");
+            if (UEModGuard.Refuses("saving settings")) return;
             UClass c = Canon(cls) ?? throw new ArgumentNullException(nameof(cls));
             string cfgName = c.ConfigName?.ToString();
             if (!string.Equals(cfgName, "System", StringComparison.OrdinalIgnoreCase)

@@ -64,6 +64,8 @@ namespace HP1.UEScript
 
         static string ResolveUncached(string root, string name, string lang, out int index)
         {
+            index = -1;
+            if (!UESafePath.IsPlain(name + ".u")) return null;   // NOT ORIGINAL (UESafePath): a package is a file of its folder
             for (index = 0; index < PackagePaths.Length; index++)
             {
                 string plain = string.Format(PackagePaths[index], name);
@@ -137,6 +139,7 @@ namespace HP1.UEScript
         {
             string wildcard = "*." + (UEUrl.DefaultMapExt ?? throw new InvalidOperationException("GetMapName: FURL::StaticInit has not run (DefaultMapExt)"));
             var names = new List<string>();
+            if (prefix.IndexOfAny(new[] { '\\', '/', ':' }) >= 0) return "";   // NOT ORIGINAL (UESafePath): names of the maps' folder only
             foreach (string entry in PackagePaths)
             {
                 string path = "../" + string.Format(entry, "*");

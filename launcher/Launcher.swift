@@ -864,6 +864,27 @@ final class LineReader: @unchecked Sendable {
   nonisolated static func child(_ dir: URL, _ name: String, dir wantDir: Bool) -> URL? {
     entries(dir).first { $0.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame && isDir($0) == wantDir }
   }
+  // Lua mods (NOT ORIGINAL (Lua)): a main.lua directly in the folder. Its .lua files and mod.ini are not for the game.
+  // MIRRORS hpengine/packaging/ModOverlay.cs IsLuaMod / IsLua and Mods.cs ModsIni.OtherGame (the owners).
+  nonisolated static func isLuaMod(_ dir: URL) -> Bool { child(dir, "main.lua", dir: false) != nil }
+  nonisolated static func isLua(_ file: URL) -> Bool { file.pathExtension.lowercased() == "lua" }
+  nonisolated static func runsScripts(game: URL, mod: String) -> Bool { child(game.appendingPathComponent("Mods"), mod, dir: true).map(isLuaMod) ?? false }
+  // The line of a mod whose mod.ini names other games than this one (1 or 2), or of a Lua mod that names none (HP2's); nil: none.
+  nonisolated static func otherGame(game: URL, _ number: Int, mod: String) -> String? {
+    guard let dir = child(game.appendingPathComponent("Mods"), mod, dir: true) else { return nil }
+    var games = isLuaMod(dir) ? ["HP2"] : []
+    if let ini = child(dir, "mod.ini", dir: false), let d = try? Data(contentsOf: ini), d.count <= 64 << 10 {
+      var inMod = false
+      for raw in String(decoding: d, as: UTF8.self).components(separatedBy: .newlines) {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.hasPrefix("[") { inMod = line.lowercased() == "[mod]"; continue }
+        guard inMod, let eq = line.firstIndex(of: "="), line[..<eq].trimmingCharacters(in: .whitespaces).lowercased() == "game" else { continue }
+        games = line[line.index(after: eq)...].components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty }
+      }
+    }
+    guard !games.isEmpty, games.allSatisfy({ ["HP1", "HP2", "HP3"].contains($0) }), !games.contains("HP\(number)") else { return nil }
+    return tr("%@ is made for %@, not for this game", mod, games.joined(separator: ", "))
+  }
   // names: these mods instead of the enabled ones.
   nonisolated static func placedFiles(game: URL, ini: URL? = nil, names: [String]? = nil) -> [(mod: String, rels: [String])]? {
     let fm = FileManager.default
@@ -890,10 +911,12 @@ final class LineReader: @unchecked Sendable {
     for m in mods {
       var rels: [String] = []
       guard let folder = child(game.appendingPathComponent("Mods"), m, dir: true) else { return nil }
+      let lua = isLuaMod(folder)
       for e in entries(folder) {
+        if lua && !isDir(e) && (isLua(e) || e.lastPathComponent.lowercased() == "mod.ini") { continue }
         if isDir(e) {
           for case let f as URL in fm.enumerator(at: e, includingPropertiesForKeys: [.isRegularFileKey]) ?? FileManager.DirectoryEnumerator()
-          where ((try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false) && !f.lastPathComponent.hasPrefix(".") {
+          where ((try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false) && !f.lastPathComponent.hasPrefix(".") && !(lua && isLua(f)) {
             rels.append(([e.lastPathComponent] + f.pathComponents.dropFirst(e.pathComponents.count)).joined(separator: "/"))
           }
         } else if !e.lastPathComponent.hasPrefix(".") {
@@ -902,7 +925,7 @@ final class LineReader: @unchecked Sendable {
           rels.append(to + "/" + e.lastPathComponent)
         }
       }
-      if rels.isEmpty { return nil }
+      if rels.isEmpty && !lua { return nil }
       placed.append((m, rels))
     }
     return placed
@@ -1057,12 +1080,12 @@ final class LineReader: @unchecked Sendable {
     let gameDirs = subfolders(game).map { $0.lowercased() }.filter { !["mods", "hpenginedata", "hpengine"].contains($0) }
     var lines: [String] = []
     for m in mods where m.enabled && !m.missing {
-      let dir = game.appendingPathComponent("Mods").appendingPathComponent(m.name)
+      let dir = game.appendingPathComponent("Mods").appendingPathComponent(m.name), lua = isLuaMod(dir)
       var n = 0
       for sub in ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
       where ((try? sub.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false) && !gameDirs.contains(sub.lastPathComponent.lowercased()) {
         for case let f as URL in fm.enumerator(at: sub, includingPropertiesForKeys: [.isRegularFileKey]) ?? FileManager.DirectoryEnumerator()
-        where ((try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false) && !f.lastPathComponent.hasPrefix(".") { n += 1 }
+        where ((try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false) && !f.lastPathComponent.hasPrefix(".") && !(lua && isLua(f)) { n += 1 }
       }
       if n > 0 {
         lines.append((n == 1 ? "1 file of \(m.name) is" : "\(n) files of \(m.name) are")
@@ -2230,13 +2253,11 @@ enum Tr {
     "it has System/%@: it is the third game": "в ней есть System/%@: это третья игра",
     "the directory does not exist": "такой папки нет",
     "no directory %@/": "нет папки %@/",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "нет папки %@/ (есть «%@/», но движок открывает имя «%@» с точным регистром, а файловая система различает регистр)",
     "the app is not allowed to read it": "приложению не разрешено её читать",
     "The folder %@ in %@ is not this game (%@).": "Папка %@ в %@ — не эта игра (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Выберите папку установленной PC-игры (в ней лежат System и Maps). Она будет скопирована в приложение.",
     "Copy your installed PC game folder into %@ and name it %@.": "Скопируйте папку установленной PC-игры в %@ и назовите её %@.",
     "HPEngineData/Default.ini is not writable": "HPEngineData/Default.ini недоступен для записи",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Значки кнопок: %@, game-icons.net (%@), лицензия %@ (%@). Изменены: перекрашены, убран фон, растрированы, обведены.",
     "Fonts: %@": "Шрифты: %@",
     "HPEngine %@ is available": "Доступна HPEngine %@", "Downloading Launcher %@…": "Загрузка лаунчера %@…", "What's new": "Что нового",
     "Update": "Обновить", "Quit the game first": "Сначала закройте игру", "Open log": "Открыть журнал", "Dismiss": "Закрыть", "Selected": "Выбрано",
@@ -2268,6 +2289,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Переместите HPEngine Launcher в папку «Программы», откройте его оттуда и попробуйте снова.",
     // mods
     "Add Mod…": "Добавить мод…", "Open Mods Folder": "Открыть папку модов", "Refresh": "Обновить список", "folder missing": "нет папки",
+    "runs scripts": "выполняет скрипты", "Its Lua scripts do not run on phones": "Его Lua-скрипты не работают на телефонах", "%@ is made for %@, not for this game": "Мод %@ сделан для %@, а не для этой игры",
     "Move %@ up": "Поднять %@", "Move %@ down": "Опустить %@", "Remove %@": "Удалить %@",
     "Enabled mods apply in number order: a higher number wins": "Включённые моды применяются по номерам: побеждает больший номер",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Модов пока нет. Перетащите сюда папку или архив мода (.zip, .7z, .rar) или нажмите «Добавить мод»: он появится здесь, его можно будет включать и выключать.",
@@ -2423,13 +2445,11 @@ enum Tr {
     "it has System/%@: it is the third game": "il contient System/%@ : c'est le troisième jeu",
     "the directory does not exist": "le dossier n'existe pas",
     "no directory %@/": "pas de dossier %@/",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "pas de dossier %@/ (il y a « %@/ », mais le moteur ouvre le nom « %@ » avec la casse exacte, et le système de fichiers distingue la casse)",
     "the app is not allowed to read it": "l'application n'a pas le droit de le lire",
     "The folder %@ in %@ is not this game (%@).": "Le dossier %@ dans %@ n'est pas ce jeu (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Choisissez le dossier de votre jeu PC installé (celui qui contient System et Maps). Il est copié dans l'application.",
     "Copy your installed PC game folder into %@ and name it %@.": "Copiez le dossier de votre jeu PC installé dans %@ et nommez-le %@.",
     "HPEngineData/Default.ini is not writable": "HPEngineData/Default.ini n'est pas accessible en écriture",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Icônes des boutons par %@, game-icons.net (%@), sous licence %@ (%@). Modifiées : recolorées, fond supprimé, pixellisées, détourées.",
     "Fonts: %@": "Polices : %@",
     "HPEngine %@ is available": "HPEngine %@ est disponible", "Downloading Launcher %@…": "Téléchargement du lanceur %@…", "What's new": "Nouveautés",
     "Update": "Mettre à jour", "Quit the game first": "Quittez d'abord le jeu", "Open log": "Ouvrir le journal", "Dismiss": "Fermer", "Selected": "Sélectionné",
@@ -2461,6 +2481,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Déplacez HPEngine Launcher dans le dossier Applications, ouvrez-le depuis cet emplacement et réessayez.",
     // mods
     "Add Mod…": "Ajouter un mod…", "Open Mods Folder": "Ouvrir le dossier des mods", "Refresh": "Actualiser", "folder missing": "dossier absent",
+    "runs scripts": "exécute des scripts", "Its Lua scripts do not run on phones": "Ses scripts Lua ne fonctionnent pas sur téléphone", "%@ is made for %@, not for this game": "%@ est fait pour %@, pas pour ce jeu",
     "Move %@ up": "Monter %@", "Move %@ down": "Descendre %@", "Remove %@": "Supprimer %@",
     "Enabled mods apply in number order: a higher number wins": "Les mods activés s'appliquent dans l'ordre des numéros : le plus grand l'emporte",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Aucun mod pour l'instant. Déposez ici le dossier ou l'archive d'un mod (.zip, .7z, .rar), ou utilisez Ajouter un mod ; il apparaîtra ici pour être activé ou désactivé.",
@@ -2616,13 +2637,11 @@ enum Tr {
     "it has System/%@: it is the third game": "er enthält System/%@: Das ist das dritte Spiel",
     "the directory does not exist": "der Ordner existiert nicht",
     "no directory %@/": "der Ordner %@/ fehlt",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "der Ordner %@/ fehlt (es gibt „%@/“, aber die Engine öffnet den Namen „%@“ mit genauer Groß-/Kleinschreibung, und das Dateisystem unterscheidet sie)",
     "the app is not allowed to read it": "die App darf ihn nicht lesen",
     "The folder %@ in %@ is not this game (%@).": "Der Ordner %@ in %@ ist nicht dieses Spiel (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Wähle den Ordner deines installierten PC-Spiels (mit System und Maps darin). Er wird in die App kopiert.",
     "Copy your installed PC game folder into %@ and name it %@.": "Kopiere den Ordner deines installierten PC-Spiels nach %@ und nenne ihn %@.",
     "HPEngineData/Default.ini is not writable": "HPEngineData/Default.ini ist nicht beschreibbar",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Tastensymbole von %@ von game-icons.net (%@), lizenziert unter %@ (%@). Geändert: neu eingefärbt, Hintergrund entfernt, gerastert, umrandet.",
     "Fonts: %@": "Schriften: %@",
     "HPEngine %@ is available": "HPEngine %@ ist verfügbar", "Downloading Launcher %@…": "Launcher %@ wird heruntergeladen…", "What's new": "Neuigkeiten",
     "Update": "Aktualisieren", "Quit the game first": "Beende zuerst das Spiel", "Open log": "Protokoll öffnen", "Dismiss": "Schließen", "Selected": "Ausgewählt",
@@ -2654,6 +2673,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Bewege HPEngine Launcher in den Ordner „Programme“, öffne ihn von dort und versuche es erneut.",
     // mods
     "Add Mod…": "Mod hinzufügen…", "Open Mods Folder": "Mod-Ordner öffnen", "Refresh": "Aktualisieren", "folder missing": "Ordner fehlt",
+    "runs scripts": "führt Skripte aus", "Its Lua scripts do not run on phones": "Seine Lua-Skripte laufen nicht auf Telefonen", "%@ is made for %@, not for this game": "%@ ist für %@ gemacht, nicht für dieses Spiel",
     "Move %@ up": "%@ nach oben", "Move %@ down": "%@ nach unten", "Remove %@": "%@ entfernen",
     "Enabled mods apply in number order: a higher number wins": "Aktive Mods gelten in der Reihenfolge ihrer Nummern: Die höhere Nummer gewinnt",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Noch keine Mods. Ziehe den Ordner oder das Archiv (.zip, .7z, .rar) eines Mods hierher oder nutze „Mod hinzufügen“; er erscheint dann hier zum Ein- und Ausschalten.",
@@ -2809,13 +2829,11 @@ enum Tr {
     "it has System/%@: it is the third game": "contiene System/%@: è il terzo gioco",
     "the directory does not exist": "la cartella non esiste",
     "no directory %@/": "manca la cartella %@/",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "manca la cartella %@/ (c'è «%@/», ma il motore apre il nome «%@» con le maiuscole esatte e il file system le distingue)",
     "the app is not allowed to read it": "l'app non ha il permesso di leggerla",
     "The folder %@ in %@ is not this game (%@).": "La cartella %@ in %@ non è questo gioco (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Scegli la cartella del gioco per PC installato (quella con System e Maps). Viene copiata nell'app.",
     "Copy your installed PC game folder into %@ and name it %@.": "Copia la cartella del gioco per PC installato in %@ e chiamala %@.",
     "HPEngineData/Default.ini is not writable": "HPEngineData/Default.ini non è scrivibile",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Icone dei pulsanti di %@ da game-icons.net (%@), con licenza %@ (%@). Modificate: ricolorate, sfondo rimosso, rasterizzate, contornate.",
     "Fonts: %@": "Font: %@",
     "HPEngine %@ is available": "HPEngine %@ è disponibile", "Downloading Launcher %@…": "Download del launcher %@…", "What's new": "Novità",
     "Update": "Aggiorna", "Quit the game first": "Chiudi prima il gioco", "Open log": "Apri registro", "Dismiss": "Chiudi", "Selected": "Selezionato",
@@ -2847,6 +2865,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Sposta HPEngine Launcher nella cartella Applicazioni, aprilo da lì e riprova.",
     // mods
     "Add Mod…": "Aggiungi mod…", "Open Mods Folder": "Apri cartella delle mod", "Refresh": "Aggiorna elenco", "folder missing": "cartella mancante",
+    "runs scripts": "esegue script", "Its Lua scripts do not run on phones": "I suoi script Lua non funzionano sui telefoni", "%@ is made for %@, not for this game": "%@ è fatta per %@, non per questo gioco",
     "Move %@ up": "Sposta su %@", "Move %@ down": "Sposta giù %@", "Remove %@": "Rimuovi %@",
     "Enabled mods apply in number order: a higher number wins": "Le mod attive si applicano in ordine di numero: vince il numero più alto",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Ancora nessuna mod. Trascina qui la cartella o l'archivio di una mod (.zip, .7z, .rar), oppure usa Aggiungi mod; comparirà qui per attivarla e disattivarla.",
@@ -3002,13 +3021,11 @@ enum Tr {
     "it has System/%@: it is the third game": "tiene System/%@: es el tercer juego",
     "the directory does not exist": "la carpeta no existe",
     "no directory %@/": "falta la carpeta %@/",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "falta la carpeta %@/ (está «%@/», pero el motor abre el nombre «%@» con mayúsculas exactas y el sistema de archivos las distingue)",
     "the app is not allowed to read it": "la app no tiene permiso para leerla",
     "The folder %@ in %@ is not this game (%@).": "La carpeta %@ en %@ no es este juego (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Elige la carpeta de tu juego de PC instalado (la que contiene System y Maps). Se copia en la app.",
     "Copy your installed PC game folder into %@ and name it %@.": "Copia la carpeta de tu juego de PC instalado en %@ y llámala %@.",
     "HPEngineData/Default.ini is not writable": "No se puede escribir en HPEngineData/Default.ini",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Iconos de botones de %@ de game-icons.net (%@), con licencia %@ (%@). Modificados: recoloreados, sin fondo, rasterizados, con contorno.",
     "Fonts: %@": "Fuentes: %@",
     "HPEngine %@ is available": "HPEngine %@ está disponible", "Downloading Launcher %@…": "Descargando el launcher %@…", "What's new": "Novedades",
     "Update": "Actualizar", "Quit the game first": "Cierra primero el juego", "Open log": "Abrir registro", "Dismiss": "Cerrar", "Selected": "Seleccionado",
@@ -3040,6 +3057,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Mueve HPEngine Launcher a la carpeta Aplicaciones, ábrelo desde allí y vuelve a intentarlo.",
     // mods
     "Add Mod…": "Añadir mod…", "Open Mods Folder": "Abrir carpeta de mods", "Refresh": "Actualizar", "folder missing": "falta la carpeta",
+    "runs scripts": "ejecuta scripts", "Its Lua scripts do not run on phones": "Sus scripts Lua no funcionan en teléfonos", "%@ is made for %@, not for this game": "%@ está hecho para %@, no para este juego",
     "Move %@ up": "Subir %@", "Move %@ down": "Bajar %@", "Remove %@": "Quitar %@",
     "Enabled mods apply in number order: a higher number wins": "Los mods activados se aplican por orden de número: gana el número más alto",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Aún no hay mods. Arrastra aquí la carpeta o el archivo de un mod (.zip, .7z, .rar), o usa Añadir mod; aparecerá aquí para activarlo y desactivarlo.",
@@ -3195,13 +3213,11 @@ enum Tr {
     "it has System/%@: it is the third game": "tem System/%@: é o terceiro jogo",
     "the directory does not exist": "a pasta não existe",
     "no directory %@/": "falta a pasta %@/",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "falta a pasta %@/ (existe “%@/”, mas o motor abre o nome “%@” com maiúsculas exatas, e o sistema de arquivos as diferencia)",
     "the app is not allowed to read it": "o app não tem permissão para lê-la",
     "The folder %@ in %@ is not this game (%@).": "A pasta %@ em %@ não é este jogo (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Escolha a pasta do seu jogo de PC instalado (a que tem System e Maps). Ela é copiada para o app.",
     "Copy your installed PC game folder into %@ and name it %@.": "Copie a pasta do seu jogo de PC instalado para %@ e dê a ela o nome %@.",
     "HPEngineData/Default.ini is not writable": "Não é possível gravar em HPEngineData/Default.ini",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Ícones dos botões de %@ de game-icons.net (%@), sob a licença %@ (%@). Modificados: recoloridos, sem fundo, rasterizados, com contorno.",
     "Fonts: %@": "Fontes: %@",
     "HPEngine %@ is available": "HPEngine %@ está disponível", "Downloading Launcher %@…": "Baixando o inicializador %@…", "What's new": "Novidades",
     "Update": "Atualizar", "Quit the game first": "Feche o jogo primeiro", "Open log": "Abrir registro", "Dismiss": "Fechar", "Selected": "Selecionado",
@@ -3233,6 +3249,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Mova o HPEngine Launcher para a pasta Aplicativos, abra-o de lá e tente novamente.",
     // mods
     "Add Mod…": "Adicionar mod…", "Open Mods Folder": "Abrir pasta de mods", "Refresh": "Atualizar", "folder missing": "pasta ausente",
+    "runs scripts": "executa scripts", "Its Lua scripts do not run on phones": "Os scripts Lua dele não funcionam em celulares", "%@ is made for %@, not for this game": "%@ foi feito para %@, não para este jogo",
     "Move %@ up": "Mover %@ para cima", "Move %@ down": "Mover %@ para baixo", "Remove %@": "Remover %@",
     "Enabled mods apply in number order: a higher number wins": "Os mods ativados são aplicados em ordem numérica: o número maior prevalece",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Ainda não há mods. Arraste para cá a pasta ou o arquivo compactado de um mod (.zip, .7z, .rar) ou use Adicionar mod; ele aparece aqui para ser ativado e desativado.",
@@ -3388,13 +3405,11 @@ enum Tr {
     "it has System/%@: it is the third game": "zawiera System/%@: to trzecia gra",
     "the directory does not exist": "folder nie istnieje",
     "no directory %@/": "brak folderu %@/",
-    "no directory %@/ (there is \"%@/\", but the engine opens the name \"%@\" with exact case, and the file system is case-sensitive)": "brak folderu %@/ (jest „%@/”, ale silnik otwiera nazwę „%@” z dokładną wielkością liter, a system plików ją rozróżnia)",
     "the app is not allowed to read it": "aplikacja nie ma prawa go odczytać",
     "The folder %@ in %@ is not this game (%@).": "Folder %@ w %@ to nie ta gra (%@).",
     "Choose the folder of your installed PC game (the one with System and Maps inside). It is copied into the app.": "Wybierz folder zainstalowanej gry na PC (ten z System i Maps w środku). Zostanie skopiowany do aplikacji.",
     "Copy your installed PC game folder into %@ and name it %@.": "Skopiuj folder zainstalowanej gry na PC do %@ i nazwij go %@.",
     "HPEngineData/Default.ini is not writable": "Nie można zapisać HPEngineData/Default.ini",
-    "Button icons by %@ from game-icons.net (%@), licensed under %@ (%@). Modified: recoloured, background removed, rasterised, outlined.": "Ikony przycisków: %@ z game-icons.net (%@), licencja %@ (%@). Zmienione: przekolorowane, usunięte tło, zrasteryzowane, obrysowane.",
     "Fonts: %@": "Czcionki: %@",
     "HPEngine %@ is available": "Dostępna jest wersja HPEngine %@", "Downloading Launcher %@…": "Pobieranie launchera %@…", "What's new": "Co nowego",
     "Update": "Aktualizuj", "Quit the game first": "Najpierw zamknij grę", "Open log": "Otwórz dziennik", "Dismiss": "Zamknij", "Selected": "Wybrano",
@@ -3426,6 +3441,7 @@ enum Tr {
     "Move HPEngine Launcher to the Applications folder, open it from there and try again.": "Przenieś HPEngine Launcher do folderu Programy, otwórz go stamtąd i spróbuj ponownie.",
     // mods
     "Add Mod…": "Dodaj mod…", "Open Mods Folder": "Otwórz folder modów", "Refresh": "Odśwież", "folder missing": "brak folderu",
+    "runs scripts": "uruchamia skrypty", "Its Lua scripts do not run on phones": "Jego skrypty Lua nie działają na telefonach", "%@ is made for %@, not for this game": "%@ jest przeznaczony dla %@, a nie dla tej gry",
     "Move %@ up": "Przesuń %@ w górę", "Move %@ down": "Przesuń %@ w dół", "Remove %@": "Usuń %@",
     "Enabled mods apply in number order: a higher number wins": "Włączone mody działają w kolejności numerów: wygrywa wyższy numer",
     "No mods yet. Drop a mod's folder or archive (.zip, .7z, .rar) here, or use Add Mod; it shows up here to switch on and off.": "Nie ma jeszcze modów. Upuść tutaj folder lub archiwum moda (.zip, .7z, .rar) albo użyj przycisku Dodaj mod; pojawi się tutaj do włączania i wyłączania.",
@@ -4827,9 +4843,16 @@ struct MainView: View {
         HStack(spacing: 10) {
           Text(m.name).foregroundStyle(m.enabled ? p.text : p.dim).lineLimit(1)
           if m.missing { Text(tr("folder missing")).font(.system(size: 12)).foregroundStyle(p.warn) }
+          if let game = b.modsGame, Launcher.runsScripts(game: game, mod: m.name) {   // NOT ORIGINAL (Lua)
+            Text(tr("runs scripts")).font(.system(size: 11)).foregroundStyle(p.dim)
+              .padding(.horizontal, 8).padding(.vertical, 1).overlay(Capsule().stroke(p.dim.opacity(0.4)))
+          }
         }
         // HP2: the line Play refuses with, under the mod
         if b.hp2Tab, let game = b.modsGame, let line = Launcher.newerEngineLine(game: game, mod: m.name) {
+          Text(line).font(.system(size: 12)).foregroundStyle(p.warn).fixedSize(horizontal: false, vertical: true)
+        }
+        if let game = b.modsGame, let line = Launcher.otherGame(game: game, b.hp2Tab ? 2 : 1, mod: m.name) {   // NOT ORIGINAL (Lua)
           Text(line).font(.system(size: 12)).foregroundStyle(p.warn).fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -5424,6 +5447,12 @@ struct MainView: View {
     case "--add-mod" where a.count == 5:
       // <HP1Setup> <install> <source>: the Mods page's Add (runAddMod), its error or "OK" (launcher/test_update.sh).
       print(Launcher.runAddMod(tool: URL(fileURLWithPath: a[2]), install: a[3], source: a[4]) ?? "OK"); exit(0)
+    case "--mods-lua" where a.count == 4:
+      // <game dir> <1|2>: "<mod>|<runs scripts>|<the other game's line or ->" per mod folder (launcher/test_update.sh, against the same
+      // mode of launcher/Desktop.Tests, which runs ModsIni).
+      let g = URL(fileURLWithPath: a[2])
+      for m in Launcher.modList(game: g) { print("\(m.name)|\(Launcher.runsScripts(game: g, mod: m.name) ? 1 : 0)|\(Launcher.otherGame(game: g, Int(a[3]) ?? 0, mod: m.name) ?? "-")") }
+      exit(0)
     case "--mods-order" where a.count == 3 || a.count == 4:
       // <game dir> [Mods.ini]: each listed mod as "<name>=<order number or ->", "|"-separated (launcher/test_update.sh);
       // the Mods.ini given: HP2's layout (modsIni).

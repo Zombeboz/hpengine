@@ -62,8 +62,8 @@
   </ItemGroup>
   <ItemGroup Condition="'$(BuildForIos)' == 'true' or '$(BuildForAndroid)' == 'true'">
     <!-- TrimMode=copy alone still trims these on iOS (UELib's UPackage lost the constructor UnrealPackage.CreateObject
-         activates); rooting keeps every type and member of the engine, Core and the package reader. -->
-    <TrimmerRootAssembly Include="Eliot.UELib;HP1.Core;HPEngine" />
+         activates); rooting keeps every type and member of the engine, Core and the package reader (and of the Lua host and its library). -->
+    <TrimmerRootAssembly Include="Eliot.UELib;HP1.Core;HPEngine;HPEngine.Lua;Lua" />
   </ItemGroup>
   <ItemGroup Condition="'$(BuildForIos)' == 'true' and Exists('$(SdlIosFramework)')">
     <NativeReference Include="$(SdlIosFramework)" Kind="Framework" />
@@ -105,7 +105,7 @@
     <!-- ...its title serif (Cormorant Garamond Bold, SIL OFL 1.1, with its licence) and its pictures at full width (launcher/shots/wide). -->
     <EmbeddedResource Include="../launcher/fonts/CormorantGaramond-Bold.ttf" LogicalName="HPEngine.fonts.CormorantGaramond-Bold.ttf" />
     <EmbeddedResource Include="../launcher/fonts/OFL.txt" LogicalName="HPEngine.fonts.CormorantGaramond-OFL.txt" />
-    <!-- The touch buttons' icons: game-icons.net, CC BY 3.0 (TouchIcons/LICENSE.md), rasterised by tools/touch_icons.py -->
+    <!-- The touch buttons' glyphs: the project's own art (TouchIcons/LICENSE.md), rasterised by tools/touch_icons.py -->
     <EmbeddedResource Include="TouchIcons/touch_icons.sdf.z" LogicalName="HPEngine.TouchIcons.touch_icons.sdf.z" />
     <EmbeddedResource Include="../launcher/shots/wide/*.jpg" LogicalName="HPEngine.shots.%(Filename)%(Extension)" />
     <!-- The same pictures 1920 wide for a phone (author 2026-12-30: phones 1920, tablets 4K; a 4K picture decodes 3.5x longer). -->
@@ -140,7 +140,7 @@
     </PropertyGroup>
     <ItemGroup>
       <_R2RGenericsInput Include="@(ResolvedFileToPublish->WithMetadataValue('PostprocessAssembly', 'true'))" />
-      <_R2RGenericsApp Include="@(_R2RGenericsInput)" Condition="'%(Filename)' == 'HPEngine' or '%(Filename)' == 'HP1.Core' or '%(Filename)' == 'Eliot.UELib' or '%(Filename)' == 'SDL3-CS'" />
+      <_R2RGenericsApp Include="@(_R2RGenericsInput)" Condition="'%(Filename)' == 'HPEngine' or '%(Filename)' == 'HP1.Core' or '%(Filename)' == 'Eliot.UELib' or '%(Filename)' == 'SDL3-CS' or '%(Filename)' == 'HPEngine.Lua' or '%(Filename)' == 'Lua'" />
     </ItemGroup>
     <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(MSBuildProjectDirectory)/packaging/r2r_generics/r2r_generics.csproj&quot; -c Release -o &quot;$(_R2RGenericsTool)&quot; &quot;-p:BaseIntermediateOutputPath=$(_R2RGenericsTool)_obj/&quot; -nologo -v q" EnvironmentVariables="RuntimeIdentifier=;SelfContained=" />
     <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(_R2RGenericsTool)/r2r_generics.dll&quot; &quot;$(_R2RGenericsOut)&quot; &quot;$(_R2RGenericsPrepare)&quot; @(_R2RGenericsApp->'&quot;%(FullPath)&quot;', ' ')" />
@@ -152,6 +152,7 @@
   <ItemGroup>
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <ProjectReference Include="../HP1.Core/HP1.Core.csproj" />
+    <ProjectReference Include="../HPEngine.Lua/HPEngine.Lua.csproj" /> <!-- NOT ORIGINAL (Lua) -->
     <Reference Include="Eliot.UELib">
       <HintPath>../HP1.Core/ThirdParty/Eliot.UELib.dll</HintPath>
     </Reference>

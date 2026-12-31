@@ -20,14 +20,10 @@
 // Core reads `Textures`, `Sounds`, `Music` only if present (UETextureSource,
 // UESoundCatalog, UEMusicCatalog), so they are not install markers.
 //
-// NAME CASE. Core opens exactly "System" and "Maps" (Path.Combine with a literal). The check here does
-// THE SAME (Directory.Exists on the same path), so its answer matches what Core sees on this file system:
-// on a case-sensitive one (Linux, Steam Deck) a `system` directory works for neither Core nor us; on a
-// case-insensitive one (Windows, default APFS) it works for both. If the exact name is missing but a
-// different-case variant exists, the error names it explicitly instead of accepting it silently.
-// HP3 (D-93): its installs ship lowercase `system/` and `maps/`, and Core's HP3 loader opens install paths through
-// UEInstallPath (any case, as Windows does). An install whose System/ holds kwGame.u (IsHp3, found the same way) is
-// checked through UEInstallPath too, so the answer is again what Core sees; HP1/HP2 keep the exact-case check.
+// NAME CASE. The original ran on Windows, where names have no case, and phones, Linux and the Steam Deck have a
+// case-sensitive file system where a copy may arrive as system/ or MAPS/. So the check, like Core, finds install folders
+// and files in any case through UEInstallPath, the one owner of that lookup (two entries differing only by case: the
+// exact spelling, else the first one listed).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -106,15 +102,8 @@ namespace HPEngine.Packaging
         {
             if (!Directory.Exists(dir)) return "the directory does not exist";
             var problems = new List<string>();
-            bool hp3 = IsHp3(dir);
             foreach (string sub in RequiredDirs)
-            {
-                if (hp3 ? UEInstallPath.Dir(Path.Combine(dir, sub)) is not null : Directory.Exists(Path.Combine(dir, sub))) continue;
-                string variant = CaseVariant(dir, sub);
-                problems.Add(variant is null
-                    ? $"no directory {sub}/"
-                    : $"no directory {sub}/ (there is \"{variant}/\", but the engine opens the name \"{sub}\" with exact case, and the file system is case-sensitive)");
-            }
+                if (UEInstallPath.Dir(Path.Combine(dir, sub)) is null) problems.Add($"no directory {sub}/");
             return problems.Count == 0 ? null : string.Join("; ", problems);
         }
 
@@ -137,14 +126,7 @@ namespace HPEngine.Packaging
         public static bool Hp2Valid(string r) => r != null && IsHp2(r);
 
         // A file of the game's System folder, any case (some HP2 copies ship system/hgame.u in lower case).
-        public static bool HasSystemFile(string dir, string file)
-        {
-            string sys = Path.Combine(dir, "System");
-            if (!Directory.Exists(sys)) return false;
-            foreach (string f in Directory.EnumerateFiles(sys))
-                if (string.Equals(Path.GetFileName(f), file, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
+        public static bool HasSystemFile(string dir, string file) => UEInstallPath.File(Path.Combine(dir, "System", file)) is not null;
 
         // ---- read-only files (issue #19) ----
         // A copy keeps its source's read-only attribute (Windows CopyFile; .NET File.Copy on Unix keeps the mode): the game
@@ -196,16 +178,6 @@ namespace HPEngine.Packaging
             int n = (File.Exists(Path.Combine(root, SetupMarker)) ? ClearReadOnly(root) : 0) + (saveDir is null ? 0 : ClearReadOnly(saveDir));
             File.WriteAllText(stamp, "");
             return n;
-        }
-
-        static string CaseVariant(string dir, string sub)
-        {
-            foreach (string d in Directory.EnumerateDirectories(dir))
-            {
-                string name = Path.GetFileName(d);
-                if (string.Equals(name, sub, StringComparison.OrdinalIgnoreCase)) return name;
-            }
-            return null;
         }
     }
 }

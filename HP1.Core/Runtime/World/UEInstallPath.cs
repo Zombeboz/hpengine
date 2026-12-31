@@ -26,6 +26,15 @@ namespace HP1.UEScript
             return r is not null && Directory.Exists(r) ? r : null;
         }
 
+        // path as the disk spells it, for the plain file API: the entry found in any case; for one that is not there (yet)
+        // the folders above it spelled as on disk, so a new file lands in them and an error names the asked leaf.
+        public static string OnDisk(string path)
+        {
+            if (Entry(path) is { } found) return found;
+            string parent = Path.GetDirectoryName(path);
+            return string.IsNullOrEmpty(parent) ? path : Path.Combine(OnDisk(parent), Path.GetFileName(path));
+        }
+
         static string Entry(string path)
         {
             if (System.IO.File.Exists(path) || Directory.Exists(path)) return path;

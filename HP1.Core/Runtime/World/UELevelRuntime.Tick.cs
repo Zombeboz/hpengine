@@ -369,7 +369,8 @@ namespace HP1.UEScript
                     // Empty Tick (HP1 Actor.uc) — nothing to execute; checked HERE to avoid
                     // paying the Guard closure + args array + dt boxing for each of ~2k
                     // actors per tick.
-                    if (tickFn is not null && !UEInterpreter.IsEmptyScriptBody(tickFn))
+                    // NOT ORIGINAL (Lua): the hook.
+                    if (tickFn is not null && (!UEInterpreter.IsEmptyScriptBody(tickFn) || UEInterpreter.HasHook(tickFn)))
                         GuardInvoke(interp, actor, tickFn, dt, "Tick");
                 }
                 // State slot is Core, unconditionally (stage 7D step 1.1).
